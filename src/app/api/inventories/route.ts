@@ -1,0 +1,89 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { requireRoles } from "@/lib/auth";
+
+export async function GET(request: NextRequest) {
+  try {
+    const { session, errorResponse } = await requireRoles([
+      "pharmacist",
+      "cashier_admin",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
+
+    const { searchParams } = new URL(request.url);
+    const requestedBranchId = searchParams.get("branchId");
+    const q = (searchParams.get("q") || "").trim().toLowerCase();
+
+    // Branch staff are restricted to their assigned branch
+    let effectiveBranchId = requestedBranchId;
+    if (session.role !== "super_admin") {
+      effectiveBranchId = session.branchId;
+    }
+
+    const where =
+      effectiveBranchId && effectiveBranchId !== "all"
+        ? { branchId: effectiveBranchId }
+        : {};
+
+    const inventories = await prisma.branchInventory.findMany({
+      where,
+      include: {
+        product: true,
+        branch: { select: { id: true, code: true, shortName: true, name: true } },
+      },
+      orderBy: [{ branch: { code: "asc" } }, { product: { sku: "asc" } }],
+    });
+
+    const filtered = inventories.filter((inv) => {
+      if (!q) return true;
+      return (
+        inv.product.name.toLowerCase().includes(q) ||
+        inv.product.sku.toLowerCase().includes(q) ||
+        inv.product.brand.toLowerCase().includes(q) ||
+        inv.batchNo.toLowerCase().includes(q)
+      );
+    });
+
+    const totalValuation = filtered.reduce(
+      (sum, i) => sum + i.stockQty * i.buyPriceHpp,
+      0
+    );
+    const lowStockCount = filtered.filter((i) => i.stockQty < i.minStockAlert).length;
+
+    return NextResponse.json({
+      kpi: {
+        totalValuation,
+        totalSku: filtered.length,
+        lowStockCount,
+      },
+      inventories: filtered.map((inv) => ({
+        id: inv.id,
+        branchId: inv.branchId,
+        branchCode: inv.branch.code,
+        branchShortName: inv.branch.shortName,
+        productId: inv.productId,
+        sku: inv.product.sku,
+        name: inv.product.name,
+        brand: inv.product.brand,
+        unit: inv.product.unit,
+        category: inv.product.category,
+        drugClassification: inv.product.drugClassification,
+        batchNo: inv.batchNo,
+        expiredDate: inv.expiredDate,
+        stockQty: inv.stockQty,
+        minStockAlert: inv.minStockAlert,
+        buyPriceHpp: inv.buyPriceHpp,
+        sellPrice: inv.sellPrice,
+        valuation: inv.stockQty * inv.buyPriceHpp,
+        isLowStock: inv.stockQty < inv.minStockAlert,
+      })),
+    });
+  } catch (error) {
+    console.error("GET /api/inventories error:", error);
+    return NextResponse.json(
+      { error: "Gagal memuat data inventori cabang" },
+      { status: 500 }
+    );
+  }
+}

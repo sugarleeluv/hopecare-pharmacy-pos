@@ -1,0 +1,31 @@
+# Dependencies
+node_modules
+.pnp
+.pnp.js
+
+# Next.js build output
+.next
+out
+build
+
+# Environment files (keep .env.example only)
+.env
+.env.*
+!.env.example
+
+# Local SQLite database
+prisma/*.db
+prisma/*.db-journal
+prisma/*.db-shm
+prisma/*.db-wal
+
+# Patient uploaded prescription files (sensitive medical data)
+public/uploads/*
+!public/uploads/.gitkeep
+
+# Logs & OS junk
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db

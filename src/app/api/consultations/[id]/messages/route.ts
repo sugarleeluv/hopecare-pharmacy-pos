@@ -1,0 +1,132 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { generateChatbotResponse } from "@/lib/chatbot";
+import { parseJsonArray } from "@/lib/format";
+import { assertBranchAccess, requireRoles } from "@/lib/auth";
+
+const postMessageSchema = z.object({
+  sender: z.enum(["user", "pharmacist"]),
+  content: z.string().min(1, "Pesan tidak boleh kosong"),
+  recommendedProductId: z.string().optional().nullable(),
+  isRxApproved: z.boolean().optional().default(false),
+  signaNote: z.string().optional().nullable(),
+  attachmentUrl: z.string().optional().nullable(),
+});
+
+export async function POST(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await context.params;
+    const body = await request.json();
+    const parsed = postMessageSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Pesan tidak valid", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const consultation = await prisma.consultation.findUnique({
+      where: { id },
+      include: { branch: true },
+    });
+
+    if (!consultation) {
+      return NextResponse.json({ error: "Sesi konsultasi tidak ditemukan" }, { status: 404 });
+    }
+
+    const data = parsed.data;
+
+    // Strict Segregation of Duties: ONLY licensed Pharmacist may send clinical replies as pharmacist
+    if (data.sender === "pharmacist") {
+      const { session, errorResponse } = await requireRoles(["pharmacist"]);
+      if (errorResponse) return errorResponse;
+      const branchErr = assertBranchAccess(session, consultation.branchId);
+      if (branchErr) return branchErr;
+    }
+
+    // 1. Save sender message
+    const createdMessage = await prisma.consultationMessage.create({
+      data: {
+        consultationId: id,
+        sender: data.sender,
+        content: data.content,
+        recommendedProductId: data.recommendedProductId ?? null,
+        isRxApproved: data.isRxApproved ?? false,
+        signaNote: data.signaNote ?? null,
+        attachmentUrl: data.attachmentUrl ?? null,
+      },
+    });
+
+    const newMessages = [createdMessage];
+    let aiRecommendedProducts: unknown[] = [];
+
+    // 2. If user sent message while in chatbot mode, auto-reply using Layer 1 symptom engine
+    if (data.sender === "user" && consultation.mode === "chatbot") {
+      const aiResult = await generateChatbotResponse(consultation.branchId, data.content);
+      aiRecommendedProducts = aiResult.recommendedProducts;
+
+      const primaryRec = aiResult.recommendedProducts[0];
+      const aiMessage = await prisma.consultationMessage.create({
+        data: {
+          consultationId: id,
+          sender: "ai",
+          content: aiResult.replyText,
+          recommendedProductId: primaryRec?.productId ?? null,
+        },
+      });
+      newMessages.push(aiMessage);
+
+      // If second product also matched, add as quick follow-up card
+      if (aiResult.recommendedProducts[1]) {
+        const secondRec = aiResult.recommendedProducts[1];
+        const secondMsg = await prisma.consultationMessage.create({
+          data: {
+            consultationId: id,
+            sender: "ai",
+            content: `Alternatif / pelengkap yang juga tersedia di Cabang ${consultation.branch.shortName}:`,
+            recommendedProductId: secondRec.productId,
+          },
+        });
+        newMessages.push(secondMsg);
+      }
+
+      if (aiResult.recommendedProducts.length > 0) {
+        const currentRecs = parseJsonArray<string>(consultation.recommendedProductIds);
+        for (const p of aiResult.recommendedProducts) {
+          if (!currentRecs.includes(p.productId)) currentRecs.push(p.productId);
+        }
+        await prisma.consultation.update({
+          where: { id },
+          data: {
+            recommendedProductIds: JSON.stringify(currentRecs),
+            updatedAt: new Date(),
+          },
+        });
+      }
+    } else {
+      await prisma.consultation.update({
+        where: { id },
+        data: { updatedAt: new Date() },
+      });
+    }
+
+    return NextResponse.json(
+      {
+        messages: newMessages,
+        aiRecommendedProducts,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("POST /api/consultations/[id]/messages error:", error);
+    return NextResponse.json(
+      { error: "Gagal mengirim pesan konsultasi" },
+      { status: 500 }
+    );
+  }
+}

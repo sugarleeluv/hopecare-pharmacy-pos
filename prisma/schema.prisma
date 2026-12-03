@@ -1,0 +1,200 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Branch {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  name            String
+  shortName       String   @map("short_name")
+  address         String
+  phone           String
+  siaNumber       String   @map("sia_number")
+  pharmacistName  String   @map("pharmacist_name")
+  sipaNumber      String   @map("sipa_number")
+  openTime        String   @default("08:00") @map("open_time")
+  closeTime       String   @default("21:00") @map("close_time")
+  isCurrentlyOpen Boolean  @default(true) @map("is_currently_open")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  users              User[]
+  inventories        BranchInventory[]
+  consultations      Consultation[]
+  transactions       Transaction[]
+  accountingJournals AccountingJournal[]
+
+  @@map("branches")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  phone        String?
+  role         String   // customer | pharmacist | cashier_admin | super_admin
+  branchId     String?  @map("branch_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  branch                  Branch?        @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  customerConsultations   Consultation[] @relation("CustomerConsultations")
+  pharmacistConsultations Consultation[] @relation("PharmacistConsultations")
+  transactions            Transaction[]
+
+  @@map("users")
+}
+
+model Product {
+  id                 String   @id @default(cuid())
+  sku                String   @unique
+  name               String
+  brand              String
+  unit               String
+  category           String
+  drugClassification String   @map("drug_classification") // bebas | bebas_terbatas | keras
+  indication         String
+  symptomTags        String   @map("symptom_tags") // JSON array of symptom keywords
+  imageUrl           String?  @map("image_url")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  inventories      BranchInventory[]
+  transactionItems TransactionItem[]
+
+  @@map("products")
+}
+
+model BranchInventory {
+  id            String   @id @default(cuid())
+  branchId      String   @map("branch_id")
+  productId     String   @map("product_id")
+  batchNo       String   @map("batch_no")
+  expiredDate   String   @map("expired_date")
+  stockQty      Int      @default(0) @map("stock_qty")
+  minStockAlert Int      @default(15) @map("min_stock_alert")
+  buyPriceHpp   Int      @map("buy_price_hpp")
+  sellPrice     Int      @map("sell_price")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  branch  Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([branchId, productId])
+  @@map("branch_inventories")
+}
+
+model Consultation {
+  id                    String   @id @default(cuid())
+  rxCode                String?  @unique @map("rx_code")
+  customerId            String?  @map("customer_id")
+  customerName          String   @map("customer_name")
+  customerPhone         String?  @map("customer_phone")
+  branchId              String   @map("branch_id")
+  pharmacistId          String?  @map("pharmacist_id")
+  mode                  String   @default("chatbot") // chatbot | pharmacist_live
+  status                String   @default("active") // active | closed
+  prescriptionImageUrl  String?  @map("prescription_image_url")
+  prescriptionNotes     String?  @map("prescription_notes")
+  prescriptionStatus    String   @default("none") @map("prescription_status") // none | pending | approved | rejected
+  recommendedProductIds String   @default("[]") @map("recommended_product_ids") // JSON array of product IDs
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  customer   User?                 @relation("CustomerConsultations", fields: [customerId], references: [id], onDelete: SetNull)
+  pharmacist User?                 @relation("PharmacistConsultations", fields: [pharmacistId], references: [id], onDelete: SetNull)
+  branch     Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  messages   ConsultationMessage[]
+
+  @@map("consultations")
+}
+
+model ConsultationMessage {
+  id                   String   @id @default(cuid())
+  consultationId       String   @map("consultation_id")
+  sender               String   // user | ai | pharmacist | system
+  content              String
+  recommendedProductId String?  @map("recommended_product_id")
+  isRxApproved         Boolean  @default(false) @map("is_rx_approved")
+  signaNote            String?  @map("signa_note")
+  attachmentUrl        String?  @map("attachment_url")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+
+  @@map("consultation_messages")
+}
+
+model Transaction {
+  id              String   @id @default(cuid())
+  invoiceNumber   String   @unique @map("invoice_number")
+  branchId        String   @map("branch_id")
+  customerId      String?  @map("customer_id")
+  customerName    String   @map("customer_name")
+  customerPhone   String?  @map("customer_phone")
+  deliveryAddress String?  @map("delivery_address")
+  clinicalNotes   String?  @map("clinical_notes")
+  channel         String   // web_online | pos_offline
+  deliveryMethod  String   @map("delivery_method") // instant_courier | pickup_store | scheduled | walk_in
+  paymentMethod   String   @map("payment_method") // qris | va_bank | e_wallet | cash_counter | cash_pos | qris_pos | debit_pos
+  subtotal        Int
+  discount        Int      @default(0)
+  shippingFee     Int      @default(0) @map("shipping_fee")
+  packagingFee    Int      @default(0) @map("packaging_fee")
+  totalSales      Int      @map("total_sales")
+  totalHpp        Int      @map("total_hpp")
+  cashReceived    Int?     @map("cash_received")
+  changeAmount    Int?     @map("change_amount")
+  status          String   @default("pending_queue") // pending_queue | preparing | ready | completed | scheduled_next_day | cancelled
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  branch             Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  customer           User?               @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items              TransactionItem[]
+  accountingJournals AccountingJournal[]
+
+  @@map("transactions")
+}
+
+model TransactionItem {
+  id             String @id @default(cuid())
+  transactionId  String @map("transaction_id")
+  productId      String @map("product_id")
+  productName    String @map("product_name")
+  unit           String
+  qty            Int
+  unitSellPrice  Int    @map("unit_sell_price")
+  unitBuyHpp     Int    @map("unit_buy_hpp")
+  lineTotalSales Int    @map("line_total_sales")
+  lineTotalHpp   Int    @map("line_total_hpp")
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@map("transaction_items")
+}
+
+model AccountingJournal {
+  id            String   @id @default(cuid())
+  journalRef    String   @map("journal_ref")
+  branchId      String   @map("branch_id")
+  transactionId String?  @map("transaction_id")
+  entryDate     DateTime @default(now()) @map("entry_date")
+  accountCode   String   @map("account_code") // 1-101 | 1-102 | 1-103 | 2-101 | 3-101 | 4-101 | 5-101 | 6-101
+  accountName   String   @map("account_name")
+  debit         Int      @default(0)
+  credit        Int      @default(0)
+  description   String
+  entryType     String   @map("entry_type") // opening | sales | cogs | restock | expense
+
+  branch      Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([branchId, entryDate])
+  @@index([accountCode])
+  @@map("accounting_journals")
+}

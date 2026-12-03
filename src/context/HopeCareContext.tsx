@@ -1,0 +1,439 @@
+"use client";
+
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import type { AuthUserDTO, BranchDTO, CatalogProductDTO, CartItem } from "@/types/hopecare";
+
+interface ToastState {
+  visible: boolean;
+  message: string;
+  type: "success" | "error" | "info";
+}
+
+interface HopeCareContextValue {
+  user: AuthUserDTO | null;
+  loadingAuth: boolean;
+  refreshAuth: () => Promise<AuthUserDTO | null>;
+  logout: () => Promise<void>;
+
+  branches: BranchDTO[];
+  activeBranch: BranchDTO | null;
+  activeBranchId: string;
+  loadingBranches: boolean;
+  setActiveBranchId: (id: string) => void;
+  toggleActiveBranchOpen: () => Promise<void>;
+  refreshBranches: () => Promise<void>;
+
+  products: CatalogProductDTO[];
+  loadingProducts: boolean;
+  refreshProducts: () => Promise<void>;
+
+  cart: CartItem[];
+  cartCount: number;
+  cartSubtotal: number;
+  isCartOpen: boolean;
+  setIsCartOpen: (open: boolean) => void;
+  addToCart: (
+    item: Omit<CartItem, "qty">,
+    qty?: number,
+    options?: { openDrawer?: boolean }
+  ) => boolean;
+  updateCartQty: (productId: string, delta: number) => void;
+  removeFromCart: (productId: string) => void;
+  clearCart: () => void;
+
+  isChatOpen: boolean;
+  chatInitialMode: "chatbot" | "pharmacist_live";
+  openChat: (mode?: "chatbot" | "pharmacist_live") => void;
+  closeChat: () => void;
+
+  isRxModalOpen: boolean;
+  rxModalProduct: CatalogProductDTO | null;
+  openRxModal: (product?: CatalogProductDTO | null) => void;
+  closeRxModal: () => void;
+
+  activeConsultationId: string | null;
+  setActiveConsultationId: (id: string | null) => void;
+
+  toast: ToastState;
+  showToast: (message: string, type?: "success" | "error" | "info") => void;
+}
+
+const HopeCareContext = createContext<HopeCareContextValue | undefined>(undefined);
+
+const CART_STORAGE_KEY = "hopecare_cart_v1";
+const BRANCH_STORAGE_KEY = "hopecare_branch_v1";
+
+export function HopeCareProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<AuthUserDTO | null>(null);
+  const [loadingAuth, setLoadingAuth] = useState(true);
+
+  const [branches, setBranches] = useState<BranchDTO[]>([]);
+  const [activeBranchId, setActiveBranchIdState] = useState<string>("");
+  const [loadingBranches, setLoadingBranches] = useState(true);
+
+  const [products, setProducts] = useState<CatalogProductDTO[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(true);
+
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [chatInitialMode, setChatInitialMode] = useState<"chatbot" | "pharmacist_live">("chatbot");
+  const [activeConsultationId, setActiveConsultationId] = useState<string | null>(null);
+
+  const [isRxModalOpen, setIsRxModalOpen] = useState(false);
+  const [rxModalProduct, setRxModalProduct] = useState<CatalogProductDTO | null>(null);
+
+  const [toast, setToast] = useState<ToastState>({
+    visible: false,
+    message: "",
+    type: "success",
+  });
+
+  const showToast = useCallback(
+    (message: string, type: "success" | "error" | "info" = "success") => {
+      setToast({ visible: true, message, type });
+      setTimeout(() => {
+        setToast((prev) => ({ ...prev, visible: false }));
+      }, 3600);
+    },
+    []
+  );
+
+  const refreshAuth = useCallback(async (): Promise<AuthUserDTO | null> => {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!res.ok) {
+        setUser(null);
+        return null;
+      }
+      const data = await res.json();
+      const loadedUser: AuthUserDTO | null = data.user || null;
+      setUser(loadedUser);
+
+      // Lock branch-assigned staff to their assigned branch
+      if (
+        loadedUser &&
+        (loadedUser.role === "pharmacist" || loadedUser.role === "cashier_admin") &&
+        loadedUser.branchId
+      ) {
+        setActiveBranchIdState(loadedUser.branchId);
+      }
+      return loadedUser;
+    } catch {
+      setUser(null);
+      return null;
+    } finally {
+      setLoadingAuth(false);
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      setUser(null);
+      showToast("Anda telah keluar dari sesi.", "info");
+    } catch {
+      showToast("Gagal logout", "error");
+    }
+  }, [showToast]);
+
+  const refreshBranches = useCallback(async () => {
+    try {
+      const res = await fetch("/api/branches", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list: BranchDTO[] = data.branches || [];
+      setBranches(list);
+
+      setActiveBranchIdState((prev) => {
+        if (prev && list.some((b) => b.id === prev)) return prev;
+        if (typeof window !== "undefined") {
+          const saved = window.localStorage.getItem(BRANCH_STORAGE_KEY);
+          if (saved && list.some((b) => b.id === saved)) return saved;
+        }
+        return list[0]?.id || "";
+      });
+    } catch (err) {
+      console.error("Failed loading branches", err);
+    } finally {
+      setLoadingBranches(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshAuth();
+    refreshBranches();
+    if (typeof window !== "undefined") {
+      try {
+        const rawCart = window.localStorage.getItem(CART_STORAGE_KEY);
+        if (rawCart) {
+          const parsed = JSON.parse(rawCart);
+          if (Array.isArray(parsed)) setCart(parsed);
+        }
+      } catch {
+        // ignore storage error
+      }
+    }
+  }, [refreshAuth, refreshBranches]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+      } catch {
+        // ignore
+      }
+    }
+  }, [cart]);
+
+  const activeBranch = branches.find((b) => b.id === activeBranchId) || branches[0] || null;
+
+  const refreshProducts = useCallback(async () => {
+    if (!activeBranchId) return;
+    setLoadingProducts(true);
+    try {
+      const res = await fetch(`/api/products?branchId=${encodeURIComponent(activeBranchId)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list: CatalogProductDTO[] = data.products || [];
+      setProducts(list);
+
+      setCart((prevCart) =>
+        prevCart
+          .map((ci) => {
+            const match = list.find((p) => p.id === ci.productId);
+            if (!match) return ci;
+            const cappedQty = match.stockQty > 0 ? Math.min(ci.qty, match.stockQty) : 0;
+            return {
+              ...ci,
+              sellPrice: match.sellPrice,
+              buyPriceHpp: match.buyPriceHpp,
+              stockQty: match.stockQty,
+              qty: cappedQty,
+            };
+          })
+          .filter((ci) => ci.qty > 0)
+      );
+    } catch (err) {
+      console.error("Failed loading products", err);
+    } finally {
+      setLoadingProducts(false);
+    }
+  }, [activeBranchId]);
+
+  useEffect(() => {
+    refreshProducts();
+  }, [refreshProducts]);
+
+  const setActiveBranchId = useCallback(
+    (id: string) => {
+      // Branch-assigned staff cannot switch away from their branch
+      if (
+        user &&
+        (user.role === "pharmacist" || user.role === "cashier_admin") &&
+        user.branchId &&
+        id !== user.branchId
+      ) {
+        showToast("Anda hanya berwenang mengakses cabang penugasan Anda.", "error");
+        return;
+      }
+
+      setActiveBranchIdState(id);
+      setActiveConsultationId(null);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(BRANCH_STORAGE_KEY, id);
+      }
+      const target = branches.find((b) => b.id === id);
+      if (target) {
+        showToast(`Cabang aktif dialihkan ke ${target.name}`, "info");
+      }
+    },
+    [branches, showToast, user]
+  );
+
+  const toggleActiveBranchOpen = useCallback(async () => {
+    if (!activeBranch) return;
+    try {
+      const res = await fetch(`/api/branches/${activeBranch.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ toggleOpen: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal mengubah status jam operasional cabang", "error");
+        return;
+      }
+      const updated: BranchDTO = data.branch;
+      setBranches((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+      if (updated.isCurrentlyOpen) {
+        showToast(
+          `Status Cabang ${updated.shortName}: BUKA (Kurir Instan & Live Apoteker aktif)`,
+          "success"
+        );
+      } else {
+        showToast(
+          `Status Cabang ${updated.shortName}: TUTUP (Checkout dialihkan ke Scheduled Order besok ${updated.openTime} WIB)`,
+          "info"
+        );
+      }
+    } catch {
+      showToast("Terjadi kesalahan saat mengubah status cabang", "error");
+    }
+  }, [activeBranch, showToast]);
+
+  const addToCart = useCallback(
+    (
+      item: Omit<CartItem, "qty">,
+      qty = 1,
+      options?: { openDrawer?: boolean }
+    ): boolean => {
+      if (item.stockQty <= 0) {
+        showToast(`Maaf, stok ${item.name} sedang habis di cabang ini`, "error");
+        return false;
+      }
+
+      let added = true;
+      setCart((prev) => {
+        const existing = prev.find((ci) => ci.productId === item.productId);
+        if (existing) {
+          if (existing.qty + qty > item.stockQty) {
+            added = false;
+            return prev;
+          }
+          return prev.map((ci) =>
+            ci.productId === item.productId
+              ? { ...ci, qty: ci.qty + qty, stockQty: item.stockQty }
+              : ci
+          );
+        }
+        if (qty > item.stockQty) {
+          added = false;
+          return prev;
+        }
+        return [...prev, { ...item, qty }];
+      });
+
+      if (!added) {
+        showToast(`Stok maksimal cabang untuk ${item.name} hanya ${item.stockQty} unit`, "error");
+        return false;
+      }
+
+      if (options?.openDrawer !== false) {
+        setIsCartOpen(true);
+      }
+      showToast(`${item.name} ditambahkan ke keranjang`, "success");
+      return true;
+    },
+    [showToast]
+  );
+
+  const updateCartQty = useCallback(
+    (productId: string, delta: number) => {
+      setCart((prev) => {
+        const target = prev.find((ci) => ci.productId === productId);
+        if (!target) return prev;
+        const nextQty = target.qty + delta;
+        if (nextQty > target.stockQty) {
+          showToast(
+            `Stok maksimal cabang untuk ${target.name} hanya ${target.stockQty} unit`,
+            "error"
+          );
+          return prev;
+        }
+        if (nextQty <= 0) {
+          return prev.filter((ci) => ci.productId !== productId);
+        }
+        return prev.map((ci) =>
+          ci.productId === productId ? { ...ci, qty: nextQty } : ci
+        );
+      });
+    },
+    [showToast]
+  );
+
+  const removeFromCart = useCallback((productId: string) => {
+    setCart((prev) => prev.filter((ci) => ci.productId !== productId));
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setCart([]);
+  }, []);
+
+  const openChat = useCallback((mode: "chatbot" | "pharmacist_live" = "chatbot") => {
+    setChatInitialMode(mode);
+    setIsChatOpen(true);
+  }, []);
+
+  const closeChat = useCallback(() => {
+    setIsChatOpen(false);
+  }, []);
+
+  const openRxModal = useCallback((product: CatalogProductDTO | null = null) => {
+    setRxModalProduct(product);
+    setIsRxModalOpen(true);
+  }, []);
+
+  const closeRxModal = useCallback(() => {
+    setIsRxModalOpen(false);
+    setRxModalProduct(null);
+  }, []);
+
+  const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
+  const cartSubtotal = cart.reduce((sum, item) => sum + item.sellPrice * item.qty, 0);
+
+  return (
+    <HopeCareContext.Provider
+      value={{
+        user,
+        loadingAuth,
+        refreshAuth,
+        logout,
+        branches,
+        activeBranch,
+        activeBranchId,
+        loadingBranches,
+        setActiveBranchId,
+        toggleActiveBranchOpen,
+        refreshBranches,
+        products,
+        loadingProducts,
+        refreshProducts,
+        cart,
+        cartCount,
+        cartSubtotal,
+        isCartOpen,
+        setIsCartOpen,
+        addToCart,
+        updateCartQty,
+        removeFromCart,
+        clearCart,
+        isChatOpen,
+        chatInitialMode,
+        openChat,
+        closeChat,
+        isRxModalOpen,
+        rxModalProduct,
+        openRxModal,
+        closeRxModal,
+        activeConsultationId,
+        setActiveConsultationId,
+        toast,
+        showToast,
+      }}
+    >
+      {children}
+    </HopeCareContext.Provider>
+  );
+}
+
+export function useHopeCare() {
+  const ctx = useContext(HopeCareContext);
+  if (!ctx) {
+    throw new Error("useHopeCare must be used within HopeCareProvider");
+  }
+  return ctx;
+}

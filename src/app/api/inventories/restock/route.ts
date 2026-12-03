@@ -1,0 +1,125 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { postRestockPerpetualJournals } from "@/lib/accounting";
+import { generateJournalRef } from "@/lib/format";
+import { assertBranchAccess, requireRoles } from "@/lib/auth";
+
+const restockSchema = z.object({
+  branchId: z.string().min(1),
+  productId: z.string().min(1),
+  qty: z.number().int().positive("Jumlah restock harus lebih dari 0"),
+  buyPriceHpp: z.number().int().positive("Harga beli HPP harus lebih dari 0"),
+  sellPrice: z.number().int().positive().optional(),
+  batchNo: z.string().min(2).optional(),
+  expiredDate: z.string().min(4).optional(),
+  supplierName: z.string().min(2).default("PBF Kimia Farma Trading"),
+  paymentMethod: z.enum(["kas", "bank", "utang"]),
+});
+
+export async function POST(request: NextRequest) {
+  try {
+    const { session, errorResponse } = await requireRoles([
+      "cashier_admin",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
+
+    const body = await request.json();
+    const parsed = restockSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Data restock tidak valid", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const {
+      branchId,
+      productId,
+      qty,
+      buyPriceHpp,
+      sellPrice,
+      batchNo,
+      expiredDate,
+      supplierName,
+      paymentMethod,
+    } = parsed.data;
+
+    const branchErr = assertBranchAccess(session, branchId);
+    if (branchErr) return branchErr;
+
+    const [branch, product] = await Promise.all([
+      prisma.branch.findUnique({ where: { id: branchId } }),
+      prisma.product.findUnique({ where: { id: productId } }),
+    ]);
+
+    if (!branch) {
+      return NextResponse.json({ error: "Cabang tidak ditemukan" }, { status: 404 });
+    }
+    if (!product) {
+      return NextResponse.json({ error: "Produk obat tidak ditemukan" }, { status: 404 });
+    }
+
+    const totalCost = qty * buyPriceHpp;
+    const journalRef = generateJournalRef("PBF", branch.code);
+
+    const result = await prisma.$transaction(async (tx) => {
+      const existingInv = await tx.branchInventory.findUnique({
+        where: { branchId_productId: { branchId, productId } },
+      });
+
+      const updatedInv = existingInv
+        ? await tx.branchInventory.update({
+            where: { id: existingInv.id },
+            data: {
+              stockQty: { increment: qty },
+              buyPriceHpp,
+              sellPrice: sellPrice ?? existingInv.sellPrice,
+              batchNo: batchNo ?? existingInv.batchNo,
+              expiredDate: expiredDate ?? existingInv.expiredDate,
+            },
+          })
+        : await tx.branchInventory.create({
+            data: {
+              branchId,
+              productId,
+              stockQty: qty,
+              buyPriceHpp,
+              sellPrice: sellPrice ?? Math.round(buyPriceHpp * 1.35),
+              batchNo: batchNo ?? `${product.sku.slice(0, 4)}-NEW`,
+              expiredDate: expiredDate ?? "2028-12",
+            },
+          });
+
+      const journals = await postRestockPerpetualJournals(tx, {
+        journalRef,
+        branchId,
+        paymentMethod,
+        totalCost,
+        productName: product.name,
+        qty,
+        supplierName,
+      });
+
+      return { inventory: updatedInv, journals };
+    });
+
+    return NextResponse.json(
+      {
+        message: `Restock ${qty} unit ${product.name} berhasil dicatat dengan Auto-Jurnal (${journalRef})`,
+        journalRef,
+        totalCost,
+        ...result,
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("POST /api/inventories/restock error:", error);
+    return NextResponse.json(
+      { error: "Gagal menyimpan transaksi restock stok PBF" },
+      { status: 500 }
+    );
+  }
+}

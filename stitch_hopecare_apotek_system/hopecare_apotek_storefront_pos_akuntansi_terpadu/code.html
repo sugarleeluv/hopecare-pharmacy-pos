@@ -1,0 +1,3637 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+  <title>HopeCare Apotek — Sistem Farmasi Terpadu Multi-Cabang</title>
+  
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
+  
+  <!-- Lucide Icons & Material Symbols -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            navy: {
+              DEFAULT: '#0B2545',
+              dark: '#07182C',
+              light: '#133B6B'
+            },
+            royal: {
+              DEFAULT: '#0077B6',
+              dark: '#005F92',
+              light: '#0096C7'
+            },
+            cyan: {
+              DEFAULT: '#00B4D8',
+              hover: '#0096C7',
+              light: '#90E0EF',
+              soft: '#CAF0F8'
+            },
+            softblue: '#F4F9FC',
+            cleanwhite: '#FFFFFF',
+            emerald: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              800: '#065f46'
+            },
+            amber: {
+              50: '#fffbeb',
+              100: '#fef3c7',
+              500: '#f59e0b',
+              800: '#92400e'
+            },
+            rose: {
+              50: '#fff1f2',
+              100: '#ffe4e6',
+              500: '#f43f5e',
+              800: '#9f1239'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #F4F9FC;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #BCC9CE;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #0077B6;
+    }
+    .hero-gradient {
+      background: linear-gradient(135deg, #F4F9FC 0%, rgba(0, 119, 182, 0.08) 50%, rgba(0, 180, 216, 0.12) 100%);
+    }
+    .chat-bubble-shadow {
+      box-shadow: 0 8px 30px rgba(11, 37, 69, 0.12);
+    }
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #printable-receipt, #printable-receipt * {
+        visibility: visible;
+      }
+      #printable-receipt {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 80mm;
+      }
+    }
+  </style>
+</head>
+<body class="bg-cleanwhite text-slate-800 font-sans antialiased min-h-screen flex flex-col selection:bg-cyan/30 selection:text-navy">
+
+  <!-- ======================================================== -->
+  <!-- 1. TOP UTILITY BAR & DYNAMIC OPEN/CLOSE SIMULATION      -->
+  <!-- ======================================================== -->
+  <aside class="bg-navy text-white text-xs py-2 px-4 border-b border-navy-light/40 sticky top-0 z-50 shadow-md">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <!-- Left: Branch Selector, Status Badge, SIA -->
+      <div class="flex items-center gap-3 flex-wrap">
+        <div class="flex items-center gap-2 bg-navy-dark/70 px-2.5 py-1 rounded-lg border border-navy-light/30">
+          <i data-lucide="map-pin" class="w-3.5 h-3.5 text-cyan"></i>
+          <span class="text-slate-300 text-[11px] font-medium hidden sm:inline">Cabang:</span>
+          <select id="branch-select" onchange="handleBranchChange(this.value)" class="bg-transparent text-white text-xs font-semibold focus:outline-none cursor-pointer pr-1">
+            <option value="smg" class="bg-navy text-white">Apt. HopeCare Diponegoro (Semarang Tengah)</option>
+            <option value="bym" class="bg-navy text-white">Apt. HopeCare Banyumanik</option>
+            <option value="yk" class="bg-navy text-white">Apt. HopeCare Malioboro (Yogyakarta)</option>
+          </select>
+        </div>
+
+        <!-- Dynamic Open/Closed Status with Simulation Toggle -->
+        <div class="flex items-center gap-2">
+          <div id="status-pill" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold">
+            <span id="status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="status-text">🟢 BUKA: Pengiriman Instan & Apoteker Aktif (08:00 - 21:00 WIB)</span>
+          </div>
+
+          <button onclick="toggleStoreOpenSimulation()" title="Klik untuk simulasi jam operasional buka/tutup" class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-light/50 hover:bg-navy-light text-cyan-light text-[11px] font-medium transition border border-cyan/30">
+            <i data-lucide="clock" class="w-3 h-3 text-cyan"></i>
+            <span>Simulasi Jam Buka/Tutup</span>
+          </button>
+        </div>
+
+        <span class="text-slate-400 hidden xl:inline-block">|</span>
+        <span class="text-slate-300 text-[11px] items-center gap-1 hidden xl:inline-flex">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5 text-cyan"></i>
+          <span>SIA: 449.1/Apt-SMG/2026</span>
+        </span>
+      </div>
+
+      <!-- Right: Role Switcher Pill -->
+      <div class="flex items-center gap-2">
+        <span class="text-slate-400 text-[11px] hidden md:inline">Mode Akses:</span>
+        <div class="inline-flex p-0.5 bg-navy-dark rounded-xl border border-navy-light/40">
+          <button id="btn-role-customer" onclick="switchRole('customer')" class="px-3 py-1 rounded-lg bg-cyan text-navy font-bold text-xs flex items-center gap-1.5 shadow-sm transition">
+            <i data-lucide="user" class="w-3.5 h-3.5"></i>
+            <span>👤 Pelanggan</span>
+          </button>
+          <button id="btn-role-admin" onclick="switchRole('admin')" class="px-3 py-1 rounded-lg text-slate-300 hover:text-white font-medium text-xs flex items-center gap-1.5 transition">
+            <i data-lucide="stethoscope" class="w-3.5 h-3.5 text-cyan"></i>
+            <span>⚕️ Apoteker & POS</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- STORE CLOSED BANNER NOTIFICATION -->
+  <div id="store-closed-banner" class="hidden bg-amber-500 text-navy font-medium px-4 py-2 border-b border-amber-600 transition-all">
+    <div class="max-w-7xl mx-auto flex items-center justify-between text-xs sm:text-sm">
+      <div class="flex items-center gap-2">
+        <i data-lucide="alert-triangle" class="w-4 h-4 text-navy"></i>
+        <span><strong>Apotek Sedang Tutup Operasional Toko (Offline).</strong> Jam layanan aktif: 08:00 - 21:00 WIB. Anda tetap dapat berbelanja dalam <strong>Mode Scheduled Order (Diproses Besok Pagi 08.00 WIB)</strong>.</span>
+      </div>
+      <span class="bg-navy text-amber-300 text-xs px-2.5 py-0.5 rounded-full font-bold uppercase hidden md:inline">Scheduled Order Only</span>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MAIN NAVBAR (CUSTOMER VIEW)                              -->
+  <!-- ======================================================== -->
+  <header id="customer-navbar" class="bg-cleanwhite border-b border-slate-100 sticky top-[41px] z-40 shadow-sm transition-all">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
+      
+      <!-- Brand Logo -->
+      <a href="javascript:void(0)" onclick="switchRole('customer'); scrollToSection('catalog-section');" class="flex items-center gap-3 group">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-navy via-royal to-cyan flex items-center justify-center text-white shadow-md shadow-royal/20 group-hover:scale-105 transition-transform">
+          <i data-lucide="heart-handshake" class="w-6 h-6 text-white"></i>
+        </div>
+        <div>
+          <div class="flex items-baseline gap-1">
+            <span class="text-2xl font-black text-navy tracking-tight">hopecare</span>
+            <span class="text-xl font-extrabold text-cyan tracking-wider">APOTEK</span>
+          </div>
+          <span class="text-[10px] uppercase font-bold tracking-widest text-royal block -mt-1">Digital Telepharmacy</span>
+        </div>
+      </a>
+
+      <!-- Center Nav Links -->
+      <nav class="hidden lg:flex items-center gap-1 font-semibold text-sm text-navy">
+        <a href="#catalog-section" class="px-4 py-2 rounded-xl text-royal hover:bg-softblue transition">Katalog Obat</a>
+        <a href="javascript:void(0)" onclick="openPrescriptionUploadModal()" class="px-4 py-2 rounded-xl hover:text-royal hover:bg-softblue transition">Tebus Resep</a>
+        <a href="javascript:void(0)" onclick="openLiveChat('pharmacist')" class="px-4 py-2 rounded-xl hover:text-royal hover:bg-softblue transition">Konsultasi Apoteker</a>
+        <a href="javascript:void(0)" onclick="showToast('Fitur Lacak Kiriman Real-Time terintegrasi dengan kurir lokal HopeCare')" class="px-4 py-2 rounded-xl hover:text-royal hover:bg-softblue transition">Lacak Kiriman</a>
+      </nav>
+
+      <!-- Right Nav Actions -->
+      <div class="flex items-center gap-3">
+        <!-- Upload Resep CTA -->
+        <button onclick="openPrescriptionUploadModal()" class="hidden sm:flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-bold text-sm shadow-sm hover:shadow transition transform active:scale-95">
+          <i data-lucide="file-up" class="w-4 h-4"></i>
+          <span>Upload Resep</span>
+        </button>
+
+        <!-- Cart Drawer Trigger -->
+        <button onclick="toggleCartDrawer(true)" class="relative p-2.5 rounded-xl bg-softblue hover:bg-cyan/20 text-navy transition">
+          <i data-lucide="shopping-bag" class="w-5 h-5 text-navy"></i>
+          <span id="cart-badge" class="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-cyan text-navy text-[11px] font-extrabold flex items-center justify-center shadow">0</span>
+        </button>
+
+        <!-- User Profile Avatar -->
+        <div class="flex items-center gap-2 pl-2 border-l border-slate-200">
+          <div class="w-9 h-9 rounded-xl bg-navy text-cyan flex items-center justify-center font-bold text-sm shadow-inner">
+            <span>HD</span>
+          </div>
+          <div class="hidden xl:block text-left">
+            <span class="text-xs font-bold text-navy block leading-tight">Bpk. Hendra D.</span>
+            <span class="text-[10px] text-slate-500 block leading-tight">Pasien Terverifikasi</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================================================== -->
+  <!-- VIEW 1: CUSTOMER STOREFRONT & TELEPHARMACY               -->
+  <!-- ======================================================== -->
+  <main id="customer-view" class="flex-1 flex flex-col transition-opacity duration-300">
+    
+    <!-- Hero Section with Hero Gradient -->
+    <section class="hero-gradient pt-10 pb-16 border-b border-royal/10 relative overflow-hidden">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          
+          <!-- Left Column: Headline, Trust & Dual CTAs -->
+          <div class="lg:col-span-7 space-y-6">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-royal/10 text-royal font-bold text-xs border border-royal/20">
+              <span class="w-2 h-2 rounded-full bg-cyan animate-ping"></span>
+              <span>Apotek Digital Berlisensi Kemenkes RI & BPOM</span>
+            </div>
+
+            <h1 class="text-3xl sm:text-4xl lg:text-5xl font-black text-navy leading-tight tracking-tight">
+              Harapan Sehat Keluarga, <br class="hidden sm:inline"/>
+              <span class="bg-gradient-to-r from-royal to-cyan bg-clip-text text-transparent">Solusi Tepat</span> dari Apoteker Terpercaya.
+            </h1>
+
+            <p class="text-slate-600 text-sm sm:text-base leading-relaxed max-w-xl">
+              Sistem farmasi terpadu dengan verifikasi resep kilat, konsultasi klinis langsung dengan apoteker pemegang SIPA aktif, dan jaminan ketersediaan obat real-time di tiap cabang.
+            </p>
+
+            <div class="flex flex-wrap items-center gap-3 pt-2">
+              <a href="#catalog-section" class="px-6 py-3.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-sm shadow-md hover:shadow-lg transition flex items-center gap-2 transform active:scale-95">
+                <i data-lucide="pill" class="w-4 h-4"></i>
+                <span>Belanja Obat Sekarang</span>
+              </a>
+              <button onclick="openLiveChat('pharmacist')" class="px-6 py-3.5 rounded-xl bg-cleanwhite hover:bg-softblue text-royal font-bold text-sm border-2 border-royal/30 shadow-sm hover:shadow transition flex items-center gap-2">
+                <i data-lucide="message-square" class="w-4 h-4 text-cyan"></i>
+                <span>Tanya Apoteker / Cek Gejala</span>
+              </button>
+            </div>
+
+            <!-- 3 Trust Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4">
+              <div class="p-3.5 bg-cleanwhite/80 backdrop-blur rounded-2xl border border-royal/15 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-royal/10 text-royal flex items-center justify-center shrink-0">
+                  <i data-lucide="badge-check" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <h4 class="text-xs font-bold text-navy">100% Asli BPOM</h4>
+                  <p class="text-[11px] text-slate-500">Distributor Resmi PBF</p>
+                </div>
+              </div>
+
+              <div class="p-3.5 bg-cleanwhite/80 backdrop-blur rounded-2xl border border-royal/15 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-cyan/15 text-navy flex items-center justify-center shrink-0">
+                  <i data-lucide="award" class="w-5 h-5 text-royal"></i>
+                </div>
+                <div>
+                  <h4 class="text-xs font-bold text-navy">Apoteker Berlisensi</h4>
+                  <p class="text-[11px] text-slate-500">SIPA & STRA Aktif</p>
+                </div>
+              </div>
+
+              <div class="p-3.5 bg-cleanwhite/80 backdrop-blur rounded-2xl border border-royal/15 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="boxes" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <h4 class="text-xs font-bold text-navy">Stok Real-Time</h4>
+                  <p class="text-[11px] text-slate-500">Sinkronisasi Tiap Cabang</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Pharmacist On-Duty Card -->
+          <div class="lg:col-span-5">
+            <div class="bg-cleanwhite rounded-3xl p-6 shadow-xl border-2 border-royal/20 relative">
+              <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span class="text-xs font-bold text-royal uppercase tracking-wide">Pelayanan Praktik Cabang:</span>
+                </div>
+                <span id="card-branch-name" class="px-2.5 py-1 rounded-full bg-softblue text-navy text-xs font-extrabold border border-royal/20">Semarang Tengah</span>
+              </div>
+
+              <!-- Profile Details -->
+              <div class="pt-5 flex items-start gap-4">
+                <div class="relative">
+                  <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-navy to-royal flex items-center justify-center text-white text-2xl font-bold shadow-md">
+                    <span>SR</span>
+                  </div>
+                  <span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center text-white text-[10px]">✓</span>
+                </div>
+                <div class="flex-1">
+                  <div class="flex items-center gap-2">
+                    <h3 class="font-extrabold text-navy text-base">apt. Suci Rahmawati, S.Farm.</h3>
+                  </div>
+                  <p class="text-xs text-royal font-semibold">Apoteker Pengelola Apotek (APA)</p>
+                  <p class="text-[11px] text-slate-500 mt-0.5">SIPA: 19930412/SIPA_33.74/2022/2041</p>
+                  <div class="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-[11px] font-semibold border border-emerald-200">
+                    <i data-lucide="check-circle" class="w-3.5 h-3.5 text-emerald-600"></i>
+                    <span>🟢 Siap Memberikan Edukasi Obat</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- SLA Metrics -->
+              <div class="grid grid-cols-2 gap-3 mt-6 pt-5 border-t border-slate-100">
+                <div class="p-3 rounded-2xl bg-softblue border border-royal/10">
+                  <span class="text-[11px] text-slate-500 block">Rata-rata Verifikasi Resep</span>
+                  <div class="flex items-baseline gap-1 mt-1">
+                    <span class="text-lg font-black text-navy">15 Menit</span>
+                    <span class="text-[10px] text-royal font-bold">Kilat</span>
+                  </div>
+                </div>
+                <div class="p-3 rounded-2xl bg-softblue border border-royal/10">
+                  <span class="text-[11px] text-slate-500 block">Pengantaran Kurir Lokal</span>
+                  <div class="flex items-baseline gap-1 mt-1">
+                    <span class="text-lg font-black text-navy">&lt; 1 Jam</span>
+                    <span class="text-[10px] text-emerald-600 font-bold">Same-Day</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Action inside Pharmacist Card -->
+              <button onclick="openLiveChat('pharmacist')" class="w-full mt-5 py-3 rounded-xl bg-navy hover:bg-navy-light text-cyan font-bold text-xs flex items-center justify-center gap-2 transition shadow-sm">
+                <i data-lucide="messages-square" class="w-4 h-4 text-cyan"></i>
+                <span>Konsultasi Klinis Langsung Sekarang</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Smart Search Box (Floating Overlap Bar) -->
+        <div class="mt-12 bg-cleanwhite rounded-2xl p-4 shadow-xl border border-royal/20 max-w-4xl mx-auto -mb-24 relative z-20">
+          <div class="flex flex-col sm:flex-row items-center gap-2">
+            <div class="relative flex-1 w-full">
+              <i data-lucide="search" class="w-5 h-5 text-royal absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="smart-search-input" onkeyup="handleSearchInput(event)" type="text" placeholder="Ketik keluhan gejala (misal: demam, flu, batuk, maag, kolesterol) atau nama obat..." class="w-full pl-11 pr-10 py-3 rounded-xl bg-softblue text-navy placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-cyan border border-transparent focus:border-cyan transition"/>
+              <button id="btn-clear-search" onclick="clearSearch()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-navy">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <button onclick="executeSearch()" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+              <span>Cari Cepat</span>
+            </button>
+          </div>
+
+          <!-- Quick Symptom Filter Pills -->
+          <div class="flex items-center gap-2 mt-3 overflow-x-auto pb-1 text-xs">
+            <span class="text-slate-400 font-medium shrink-0">Gejala Populer:</span>
+            <button onclick="filterBySymptom('demam')" class="symptom-pill px-3 py-1.5 rounded-full bg-softblue hover:bg-royal/10 text-navy font-semibold shrink-0 transition flex items-center gap-1 border border-royal/10">🔥 Demam & Nyeri</button>
+            <button onclick="filterBySymptom('maag')" class="symptom-pill px-3 py-1.5 rounded-full bg-softblue hover:bg-royal/10 text-navy font-semibold shrink-0 transition flex items-center gap-1 border border-royal/10">💧 Asam Lambung / Maag</button>
+            <button onclick="filterBySymptom('batuk')" class="symptom-pill px-3 py-1.5 rounded-full bg-softblue hover:bg-royal/10 text-navy font-semibold shrink-0 transition flex items-center gap-1 border border-royal/10">🤧 Flu & Batuk</button>
+            <button onclick="filterBySymptom('alergi')" class="symptom-pill px-3 py-1.5 rounded-full bg-softblue hover:bg-royal/10 text-navy font-semibold shrink-0 transition flex items-center gap-1 border border-royal/10">🌿 Alergi & Gatal</button>
+            <button onclick="filterBySymptom('vitamin')" class="symptom-pill px-3 py-1.5 rounded-full bg-softblue hover:bg-royal/10 text-navy font-semibold shrink-0 transition flex items-center gap-1 border border-royal/10">⚡ Imunitas / Vitamin</button>
+            <button onclick="resetSymptomFilter()" class="px-3 py-1.5 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold shrink-0 transition">Reset Semua</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Service Action Cards (3 Cards) -->
+    <section class="pt-24 pb-12 bg-cleanwhite">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          
+          <!-- Card 1: Chatbot AI -->
+          <div onclick="openLiveChat('ai')" class="cursor-pointer bg-softblue hover:bg-white p-6 rounded-3xl border border-royal/15 hover:border-cyan shadow-sm hover:shadow-xl transition-all group flex flex-col justify-between">
+            <div class="space-y-4">
+              <div class="w-12 h-12 rounded-2xl bg-cyan/20 text-navy flex items-center justify-center group-hover:scale-110 transition-transform">
+                <i data-lucide="bot" class="w-6 h-6 text-royal"></i>
+              </div>
+              <div>
+                <span class="text-xs font-bold text-royal uppercase tracking-wider block">Lapis 1 • Cepat & Instan</span>
+                <h3 class="text-lg font-black text-navy mt-1">Chatbot Cek Gejala Mandiri</h3>
+                <p class="text-xs text-slate-500 mt-2 leading-relaxed">
+                  Identifikasi keluhan ringan Anda dalam hitungan detik. AI menganalisis gejala dan merekomendasikan obat bebas berlisensi yang tersedia di cabang ini.
+                </p>
+              </div>
+            </div>
+            <div class="mt-6 flex items-center gap-2 text-xs font-bold text-royal group-hover:text-cyan transition">
+              <span>Mulai Cek Gejala AI</span>
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+          <!-- Card 2: Tanya Apoteker Live -->
+          <div onclick="openLiveChat('pharmacist')" class="cursor-pointer bg-softblue hover:bg-white p-6 rounded-3xl border border-royal/15 hover:border-royal shadow-sm hover:shadow-xl transition-all group flex flex-col justify-between">
+            <div class="space-y-4">
+              <div class="w-12 h-12 rounded-2xl bg-royal/15 text-royal flex items-center justify-center group-hover:scale-110 transition-transform">
+                <i data-lucide="user-check" class="w-6 h-6 text-royal"></i>
+              </div>
+              <div>
+                <span class="text-xs font-bold text-emerald-600 uppercase tracking-wider block">Lapis 2 • Apoteker Aktif</span>
+                <h3 class="text-lg font-black text-navy mt-1">Tanya Apoteker Cabang Live</h3>
+                <p class="text-xs text-slate-500 mt-2 leading-relaxed">
+                  Telefarmasi resmi dengan apt. Suci Rahmawati, S.Farm. Konsultasi interaksi obat, penyesuaian dosis, dan riwayat alergi obat tanpa antre di apotek.
+                </p>
+              </div>
+            </div>
+            <div class="mt-6 flex items-center gap-2 text-xs font-bold text-royal group-hover:text-navy transition">
+              <span>Chat Apoteker Langsung</span>
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+          <!-- Card 3: Tebus Resep Dokter -->
+          <div onclick="openPrescriptionUploadModal()" class="cursor-pointer bg-softblue hover:bg-white p-6 rounded-3xl border border-royal/15 hover:border-cyan shadow-sm hover:shadow-xl transition-all group flex flex-col justify-between">
+            <div class="space-y-4">
+              <div class="w-12 h-12 rounded-2xl bg-navy text-cyan flex items-center justify-center group-hover:scale-110 transition-transform">
+                <i data-lucide="file-text" class="w-6 h-6 text-cyan"></i>
+              </div>
+              <div>
+                <span class="text-xs font-bold text-navy uppercase tracking-wider block">Verifikasi 15 Menit</span>
+                <h3 class="text-lg font-black text-navy mt-1">Tebus Resep Dokter (Rx)</h3>
+                <p class="text-xs text-slate-500 mt-2 leading-relaxed">
+                  Unggah foto atau scan resep dokter Anda. Tim apoteker kami langsung memvalidasi keaslian, ketersediaan sediaan, dan menghitung total biaya tebus.
+                </p>
+              </div>
+            </div>
+            <div class="mt-6 flex items-center gap-2 text-xs font-bold text-navy group-hover:text-cyan transition">
+              <span>Unggah Lembar Resep</span>
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- PRODUCT CATALOG SECTION (BRANCH SPECIFIC STOCK)          -->
+    <!-- ======================================================== -->
+    <section id="catalog-section" class="py-12 bg-softblue/60 border-t border-slate-200">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        
+        <!-- Header & Category Filter Tabs -->
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+          <div>
+            <div class="flex items-center gap-2 text-xs font-bold text-royal uppercase tracking-wider">
+              <i data-lucide="store" class="w-4 h-4"></i>
+              <span>Katalog Etalase Obat Cabang Aktif</span>
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-black text-navy mt-1">Sediaan Farmasi Asli & Terjamin</h2>
+            <p class="text-xs sm:text-sm text-slate-500 mt-1">
+              Menampilkan stok persediaan real-time pada <strong id="catalog-branch-title" class="text-navy">Apt. HopeCare Diponegoro (Semarang Tengah)</strong>
+            </p>
+          </div>
+
+          <!-- Filter Tabs -->
+          <div class="flex items-center gap-1.5 p-1 bg-cleanwhite rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
+            <button onclick="setCategoryFilter('all')" id="cat-btn-all" class="cat-pill active px-4 py-2 rounded-xl bg-navy text-white text-xs font-bold transition whitespace-nowrap shadow-sm">Semua</button>
+            <button onclick="setCategoryFilter('bebas')" id="cat-btn-bebas" class="cat-pill px-4 py-2 rounded-xl text-slate-600 hover:text-navy text-xs font-semibold transition whitespace-nowrap">Obat Bebas 🟢</button>
+            <button onclick="setCategoryFilter('terbatas')" id="cat-btn-terbatas" class="cat-pill px-4 py-2 rounded-xl text-slate-600 hover:text-navy text-xs font-semibold transition whitespace-nowrap">Bebas Terbatas 🔵</button>
+            <button onclick="setCategoryFilter('keras')" id="cat-btn-keras" class="cat-pill px-4 py-2 rounded-xl text-slate-600 hover:text-navy text-xs font-semibold transition whitespace-nowrap">Obat Keras (Rx) 🔴</button>
+          </div>
+        </div>
+
+        <!-- Product Cards Grid -->
+        <div id="product-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <!-- Rendered dynamically by JavaScript -->
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ======================================================== -->
+  <!-- VIEW 2: APOTEKER & POS DASHBOARD (INTERNAL WORKSPACE)    -->
+  <!-- ======================================================== -->
+  <div id="admin-view" class="hidden flex-1 flex flex-col md:flex-row bg-slate-100 min-h-[calc(100vh-41px)]">
+    
+    <!-- Left Sidebar: Deep Navy (#0B2545) -->
+    <aside class="w-full md:w-64 bg-navy text-white shrink-0 p-4 flex flex-col justify-between border-r border-navy-light/40">
+      <div class="space-y-6">
+        <!-- Sidebar Brand -->
+        <div class="flex items-center gap-3 px-2 py-2">
+          <div class="w-10 h-10 rounded-xl bg-cyan flex items-center justify-center text-navy font-black shadow-md">
+            <i data-lucide="shield-plus" class="w-6 h-6 text-navy"></i>
+          </div>
+          <div>
+            <span class="text-lg font-black text-white tracking-tight">HopeCare</span>
+            <span class="text-xs font-bold text-cyan block tracking-wider uppercase">Portal Farmasi</span>
+          </div>
+        </div>
+
+        <!-- Apoteker Profile Strip -->
+        <div class="p-3 bg-navy-dark/80 rounded-2xl border border-navy-light/30 flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-royal text-white flex items-center justify-center font-bold text-sm">
+            <span>SR</span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <span class="text-xs font-bold text-white block truncate">apt. Suci Rahmawati</span>
+            <span class="text-[10px] text-emerald-400 block font-semibold flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              SIPA Aktif • Standby
+            </span>
+          </div>
+        </div>
+
+        <!-- Admin Navigation Tabs -->
+        <nav class="space-y-1">
+          <button onclick="switchAdminTab('pos')" id="adm-tab-btn-pos" class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl bg-royal text-white font-bold text-xs transition shadow-sm text-left">
+            <div class="flex items-center gap-2.5">
+              <i data-lucide="receipt" class="w-4 h-4"></i>
+              <span>Kasir POS & Antrean Web</span>
+            </div>
+            <span id="pos-queue-counter" class="px-2 py-0.5 rounded-full bg-cyan text-navy text-[10px] font-extrabold">2</span>
+          </button>
+
+          <button onclick="switchAdminTab('chat')" id="adm-tab-btn-chat" class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-slate-300 hover:text-white hover:bg-navy-light/40 font-semibold text-xs transition text-left">
+            <div class="flex items-center gap-2.5">
+              <i data-lucide="message-square-text" class="w-4 h-4"></i>
+              <span>Konsultasi & Resep</span>
+            </div>
+            <span id="chat-escalation-counter" class="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">1</span>
+          </button>
+
+          <button onclick="switchAdminTab('stock')" id="adm-tab-btn-stock" class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-slate-300 hover:text-white hover:bg-navy-light/40 font-semibold text-xs transition text-left">
+            <div class="flex items-center gap-2.5">
+              <i data-lucide="boxes" class="w-4 h-4"></i>
+              <span>Stok Multi-Cabang & PBF</span>
+            </div>
+          </button>
+
+          <button onclick="switchAdminTab('accounting')" id="adm-tab-btn-accounting" class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-slate-300 hover:text-white hover:bg-navy-light/40 font-semibold text-xs transition text-left">
+            <div class="flex items-center gap-2.5">
+              <i data-lucide="calculator" class="w-4 h-4"></i>
+              <span>Akuntansi Simpel Otomatis</span>
+            </div>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Bottom Return to Customer -->
+      <div class="pt-4 border-t border-navy-light/30">
+        <button onclick="switchRole('customer')" class="w-full py-2.5 rounded-xl bg-navy-light/60 hover:bg-navy-light text-cyan-light text-xs font-bold flex items-center justify-center gap-2 transition border border-cyan/20">
+          <i data-lucide="store" class="w-4 h-4 text-cyan"></i>
+          <span>Kembali ke Storefront</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Admin Workspace: Clean White (#FFFFFF) Content Area -->
+    <div class="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto max-w-7xl">
+      
+      <!-- ======================================================== -->
+      <!-- SUB-TAB 1: KASIR POS & ANTREAN PESANAN WEBSITE           -->
+      <!-- ======================================================== -->
+      <div id="admin-panel-pos" class="space-y-6">
+        
+        <!-- Top Strip: Antrean Pesanan Website Masuk -->
+        <div class="bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <div class="w-2.5 h-2.5 rounded-full bg-cyan animate-pulse"></div>
+              <h3 class="font-extrabold text-navy text-sm">Antrean Pesanan Website Masuk (E-Commerce Direct Orders)</h3>
+            </div>
+            <span class="text-xs text-slate-500 font-medium">Auto-Sync Real-Time dengan Cabang</span>
+          </div>
+
+          <!-- Web Queue Items Container -->
+          <div id="web-queue-container" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <!-- Dynamically populated by JS -->
+          </div>
+        </div>
+
+        <!-- Walk-in POS Cashier (Left: Offline Catalog | Right: POS Receipt) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          
+          <!-- Left Panel: Katalog Kasir Walk-in -->
+          <div class="lg:col-span-7 bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="font-black text-navy text-base">Katalog Kasir Walk-in (Offline)</h3>
+                <p class="text-xs text-slate-500">Klik obat untuk menambahkan ke struk transaksi kasir</p>
+              </div>
+              <span id="pos-branch-badge" class="px-2.5 py-1 rounded-full bg-softblue text-royal text-xs font-bold border border-royal/20">Semarang Tengah</span>
+            </div>
+
+            <!-- Fast Search POS -->
+            <div class="relative">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input id="pos-search-input" oninput="handlePosSearch(this.value)" type="text" placeholder="Pindai barcode atau ketik nama obat / SKU..." class="w-full pl-9 pr-4 py-2.5 rounded-xl bg-softblue text-xs focus:outline-none focus:ring-2 focus:ring-cyan text-navy border border-slate-200"/>
+            </div>
+
+            <!-- Clickable Medicine Grid for POS -->
+            <div id="pos-medicine-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1">
+              <!-- Dynamically populated by JS -->
+            </div>
+          </div>
+
+          <!-- Right Panel: Struk Kasir POS Aktif -->
+          <div class="lg:col-span-5 bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div class="flex items-center gap-2">
+                <i data-lucide="receipt" class="w-4 h-4 text-royal"></i>
+                <h3 class="font-black text-navy text-base">Struk Kasir POS Aktif</h3>
+              </div>
+              <span id="pos-tx-code" class="text-xs font-mono font-bold text-slate-400">TRX-POS-8891</span>
+            </div>
+
+            <!-- Items in POS Cart -->
+            <div id="pos-cart-items" class="space-y-2 max-h-[220px] overflow-y-auto pr-1">
+              <!-- Dynamically populated -->
+            </div>
+
+            <!-- Payment Methods & Calculations -->
+            <div class="pt-3 border-t border-slate-100 space-y-3 text-xs">
+              <!-- Payment Method Toggle -->
+              <div>
+                <label class="font-bold text-navy block mb-1">Metode Pembayaran:</label>
+                <div class="grid grid-cols-3 gap-2">
+                  <button onclick="setPosPaymentMethod('Tunai')" id="pos-pay-tunai" class="py-2 rounded-xl bg-royal text-white font-bold text-center transition">Tunai</button>
+                  <button onclick="setPosPaymentMethod('QRIS POS')" id="pos-pay-qris" class="py-2 rounded-xl bg-softblue text-slate-700 hover:text-navy font-semibold text-center transition">QRIS POS</button>
+                  <button onclick="setPosPaymentMethod('Debit')" id="pos-pay-debit" class="py-2 rounded-xl bg-softblue text-slate-700 hover:text-navy font-semibold text-center transition">Debit</button>
+                </div>
+              </div>
+
+              <!-- Cash Calculator (Active if Tunai) -->
+              <div id="pos-cash-calculator" class="p-3 bg-softblue rounded-xl space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="font-medium text-slate-600">Nominal Uang Diterima:</span>
+                  <input id="pos-cash-received" oninput="calculatePosChange()" type="number" placeholder="Rp 0" class="w-32 px-2.5 py-1 text-right font-mono font-bold text-navy rounded-lg bg-white border border-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan"/>
+                </div>
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-medium text-slate-600">Kembalian:</span>
+                  <span id="pos-cash-change" class="font-mono font-bold text-emerald-600 text-sm">Rp 0</span>
+                </div>
+              </div>
+
+              <!-- POS Totals Summary -->
+              <div class="space-y-1.5 pt-1">
+                <div class="flex justify-between text-slate-600">
+                  <span>Subtotal Item:</span>
+                  <span id="pos-subtotal" class="font-bold text-navy">Rp 0</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                  <span>Diskon Promo:</span>
+                  <input id="pos-discount" oninput="updatePosTotals()" type="number" placeholder="Rp 0" class="w-24 px-2 py-0.5 text-right font-mono text-xs rounded bg-white border border-slate-200"/>
+                </div>
+                <div class="flex justify-between text-base font-black text-navy pt-2 border-t border-slate-200">
+                  <span>Total Bayar POS:</span>
+                  <span id="pos-grand-total" class="text-royal">Rp 0</span>
+                </div>
+              </div>
+
+              <!-- Action Buttons -->
+              <div class="grid grid-cols-2 gap-2 pt-2">
+                <button onclick="clearPosCart()" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition">Batal / Reset</button>
+                <button onclick="executePosCheckout()" class="py-2.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold transition shadow-md flex items-center justify-center gap-1.5">
+                  <i data-lucide="printer" class="w-4 h-4"></i>
+                  <span>Bayar & Cetak</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- ======================================================== -->
+      <!-- SUB-TAB 2: KONSULTASI RESEP & LIVE CHAT APOTEKER         -->
+      <!-- ======================================================== -->
+      <div id="admin-panel-chat" class="hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          
+          <!-- Escalated Chat Sessions -->
+          <div class="lg:col-span-5 bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+            <h3 class="font-black text-navy text-base">Antrean Konsultasi Pasien Web</h3>
+            <div class="space-y-3">
+              <div class="p-3.5 rounded-2xl bg-royal/10 border border-royal/20 cursor-pointer">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-navy text-xs">Bpk. Hendra D. (Pasien Web)</span>
+                  <span class="text-[10px] text-royal font-bold">Baru saja</span>
+                </div>
+                <p class="text-xs text-slate-600 mt-1 line-clamp-2">"Halo Apoteker Suci, saya sedang mengalami radang tenggorokan hebat sejak kemarin..."</p>
+                <div class="mt-2 flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-full bg-cyan/20 text-navy text-[10px] font-bold">Eskalasi Lapis 2</span>
+                  <span class="text-[10px] text-slate-400">Cabang Semarang</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Uploaded Prescription Review Workspace -->
+            <div class="pt-4 border-t border-slate-200">
+              <h4 class="font-bold text-navy text-xs mb-2">Resep Dokter Menunggu Verifikasi</h4>
+              <div class="p-3 bg-softblue rounded-xl border border-slate-200 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-bold text-navy">#RX-SMG-2026-9021</span>
+                  <span class="text-[10px] text-amber-600 font-bold bg-amber-100 px-2 py-0.5 rounded-full">Perlu Skrining</span>
+                </div>
+                <p class="text-xs text-slate-600">Pasien: <strong>Bpk. Hendra</strong> | Dokter: <strong>dr. Hartono, Sp.PD</strong></p>
+                <div class="text-[11px] text-slate-500 bg-white p-2 rounded-lg border border-slate-200">
+                  R/ Amoxicillin 500mg No. X (S.3.d.d 1 tab p.c.)<br/>
+                  R/ Paracetamol 500mg No. X (S.p.r.n. 3.d.d 1 tab)
+                </div>
+                <div class="flex gap-2 pt-1">
+                  <button onclick="approvePrescriptionInDesk('RX-SMG-2026-9021', 'MED-02')" class="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition">Approve & Rekomendasikan Rx</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pharmacist Interactive Chat Desk Workspace -->
+          <div class="lg:col-span-7 bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col h-[600px]">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-navy text-cyan flex items-center justify-center font-bold">
+                  <span>HD</span>
+                </div>
+                <div>
+                  <h4 class="font-extrabold text-navy text-sm">Konsultasi dengan Bpk. Hendra</h4>
+                  <span class="text-[11px] text-emerald-600 font-medium">● Pasien sedang online di storefront</span>
+                </div>
+              </div>
+              <button onclick="sendApprovedRxToChat('MED-02')" class="px-3 py-1.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-bold text-xs transition flex items-center gap-1 shadow-sm">
+                <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                <span>Inject Resep Rx ke Chat Pasien</span>
+              </button>
+            </div>
+
+            <!-- Desk Chat History -->
+            <div id="desk-chat-history" class="flex-1 overflow-y-auto p-3 space-y-3 bg-softblue/40 rounded-xl my-3 text-xs">
+              <div class="p-2.5 bg-white rounded-xl shadow-sm max-w-[80%] border border-slate-100">
+                <span class="font-bold text-navy block text-[11px]">Bpk. Hendra (Pasien):</span>
+                <span>Halo Apoteker Suci, saya batuk dan radang tenggorokan, apakah butuh Amoxicillin 500mg?</span>
+              </div>
+              <div class="p-2.5 bg-royal text-white rounded-xl shadow-sm max-w-[80%] ml-auto">
+                <span class="font-bold text-cyan block text-[11px]">apt. Suci Rahmawati (Anda):</span>
+                <span>Halo Pak Hendra. Amoxicillin adalah antibiotik keras (Rx). Apakah ada resep dokter atau demam tinggi lebih dari 3 hari?</span>
+              </div>
+            </div>
+
+            <!-- Pharmacist Input Form -->
+            <div class="pt-2 flex items-center gap-2">
+              <input id="desk-chat-input" onkeydown="if(event.key==='Enter') sendDeskMessage()" type="text" placeholder="Ketik saran klinis & edukasi obat..." class="flex-1 px-4 py-2.5 rounded-xl bg-softblue text-xs focus:outline-none focus:ring-2 focus:ring-royal border border-slate-200"/>
+              <button onclick="sendDeskMessage()" class="px-5 py-2.5 rounded-xl bg-navy hover:bg-navy-light text-cyan font-bold text-xs transition flex items-center gap-1.5">
+                <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                <span>Kirim</span>
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- ======================================================== -->
+      <!-- SUB-TAB 3: MANAJEMEN STOK MULTI-CABANG & KULAKAN (PBF)   -->
+      <!-- ======================================================== -->
+      <div id="admin-panel-stock" class="hidden space-y-6">
+        
+        <!-- Stock Top Control Bar -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-cleanwhite p-5 rounded-2xl shadow-sm border border-slate-200">
+          <div>
+            <h3 class="font-black text-navy text-lg">Manajemen Stok Multi-Cabang & Kulakan PBF</h3>
+            <p class="text-xs text-slate-500">Monitoring sediaan farmasi, nomor batch, expired date, dan restock distributor</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="openRestockModal()" class="px-4 py-2.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-xs shadow-sm transition flex items-center gap-2">
+              <i data-lucide="package-plus" class="w-4 h-4"></i>
+              <span>+ Input Pembelian Stok (Restock PBF)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Inventory KPI Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="p-4 bg-cleanwhite rounded-2xl shadow-sm border border-slate-200">
+            <span class="text-xs text-slate-500">Total Valuasi Persediaan Cabang Ini</span>
+            <div class="flex items-baseline gap-2 mt-1">
+              <span id="stock-kpi-valuation" class="text-xl font-black text-navy">Rp 0</span>
+              <span class="text-[10px] text-royal font-bold">HPP Aktual</span>
+            </div>
+          </div>
+          <div class="p-4 bg-cleanwhite rounded-2xl shadow-sm border border-slate-200">
+            <span class="text-xs text-slate-500">Total SKU Aktif</span>
+            <div class="flex items-baseline gap-2 mt-1">
+              <span id="stock-kpi-sku" class="text-xl font-black text-navy">8 Produk</span>
+              <span class="text-[10px] text-emerald-600 font-bold">Tersedia</span>
+            </div>
+          </div>
+          <div class="p-4 bg-cleanwhite rounded-2xl shadow-sm border border-slate-200">
+            <span class="text-xs text-slate-500">Status Stok Menipis (&lt; 15 Unit)</span>
+            <div class="flex items-baseline gap-2 mt-1">
+              <span id="stock-kpi-low" class="text-xl font-black text-rose-600">0 Produk</span>
+              <span class="text-[10px] text-rose-600 font-bold">Perlu Kulakan</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inventory Master Table -->
+        <div class="bg-cleanwhite rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-100 flex items-center justify-between gap-4">
+            <div class="relative flex-1 max-w-sm">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input oninput="filterStockMasterTable(this.value)" type="text" placeholder="Cari obat, no. batch, atau SKU..." class="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl bg-softblue focus:outline-none focus:ring-1 focus:ring-cyan border border-slate-200"/>
+            </div>
+            <div class="text-xs text-slate-500">
+              Cabang: <strong id="stock-table-branch-label" class="text-navy">Semarang Tengah</strong>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-softblue text-navy font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
+                <tr>
+                  <th class="p-3.5">SKU & Nama Obat</th>
+                  <th class="p-3.5">Golongan</th>
+                  <th class="p-3.5">No. Batch</th>
+                  <th class="p-3.5">Exp. Date</th>
+                  <th class="p-3.5 text-center">Stok Cabang</th>
+                  <th class="p-3.5 text-right">Harga Beli (HPP)</th>
+                  <th class="p-3.5 text-right">Harga Jual</th>
+                  <th class="p-3.5 text-center">Status</th>
+                  <th class="p-3.5 text-center">Aksi Cepat</th>
+                </tr>
+              </thead>
+              <tbody id="stock-master-tbody" class="divide-y divide-slate-100">
+                <!-- Dynamically rendered by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ======================================================== -->
+      <!-- SUB-TAB 4: PENCATATAN AKUNTANSI SIMPEL OTOMATIS          -->
+      <!-- ======================================================== -->
+      <div id="admin-panel-accounting" class="hidden space-y-6">
+        
+        <!-- Top Controls: Branch Filter & Add Expense Button -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-cleanwhite p-5 rounded-2xl shadow-sm border border-slate-200">
+          <div>
+            <h3 class="font-black text-navy text-lg">Pencatatan Akuntansi Simpel Otomatis (Perpetual System)</h3>
+            <p class="text-xs text-slate-500">Setiap penjualan kasir POS, checkout e-commerce web, dan kulakan PBF auto-jurnal berpasangan</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <!-- Filter Branch Accounting -->
+            <select id="acc-branch-filter" onchange="handleAccountingBranchFilter(this.value)" class="text-xs px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none focus:ring-1 focus:ring-cyan">
+              <option value="all">Konsolidasi Semua Cabang</option>
+              <option value="smg" selected>Cabang Semarang Tengah</option>
+              <option value="bym">Cabang Banyumanik</option>
+              <option value="yk">Cabang Yogyakarta</option>
+            </select>
+
+            <button onclick="openOperationalExpenseModal()" class="px-4 py-2.5 rounded-xl bg-navy hover:bg-navy-light text-cyan font-bold text-xs shadow-sm transition flex items-center gap-2">
+              <i data-lucide="badge-dollar-sign" class="w-4 h-4 text-cyan"></i>
+              <span>+ Catat Biaya Operasional Toko</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3 Financial Summary Cards: Buku Kas, Laba Rugi, & Valuasi Persediaan -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          
+          <!-- Card 1: Buku Kas Harian (Cashflow Statement) -->
+          <div class="bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+              <span class="text-xs font-bold text-royal uppercase tracking-wide">Buku Kas Harian (Cashflow)</span>
+              <i data-lucide="wallet" class="w-4 h-4 text-royal"></i>
+            </div>
+            <div class="space-y-1.5 text-xs">
+              <div class="flex justify-between text-slate-600">
+                <span>Saldo Kas Tunai (1-101 Laci POS):</span>
+                <span id="cashflow-cash" class="font-bold text-navy">Rp 0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>Saldo Bank / Digital (1-102 QRIS/VA):</span>
+                <span id="cashflow-bank" class="font-bold text-navy">Rp 0</span>
+              </div>
+              <div class="flex justify-between text-emerald-600 pt-1">
+                <span>Total Kas Masuk (Sales):</span>
+                <span id="cashflow-in" class="font-bold">+ Rp 0</span>
+              </div>
+              <div class="flex justify-between text-rose-600">
+                <span>Total Kas Keluar (Beban+PBF):</span>
+                <span id="cashflow-out" class="font-bold">- Rp 0</span>
+              </div>
+              <div class="flex justify-between text-sm font-black text-navy pt-2 border-t border-slate-200">
+                <span>Saldo Kas & Bank Akhir:</span>
+                <span id="cashflow-total" class="text-royal">Rp 0</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Laporan Laba Rugi Simpel (Profit & Loss Statement) -->
+          <div class="bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+              <span class="text-xs font-bold text-royal uppercase tracking-wide">Laba Rugi Simpel (P&L)</span>
+              <i data-lucide="trending-up" class="w-4 h-4 text-emerald-600"></i>
+            </div>
+            <div class="space-y-1.5 text-xs">
+              <div class="flex justify-between text-slate-600">
+                <span>Pendapatan Penjualan (4-101):</span>
+                <span id="pl-revenue" class="font-bold text-navy">Rp 0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>(-) Beban Pokok / HPP (5-101):</span>
+                <span id="pl-cogs" class="font-bold text-rose-600">Rp 0</span>
+              </div>
+              <div class="flex justify-between text-slate-800 font-bold pt-1 border-t border-slate-100">
+                <span>= Laba Kotor (Gross Profit):</span>
+                <span id="pl-gross" class="text-emerald-700">Rp 0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>(-) Beban Operasional (6-101):</span>
+                <span id="pl-expense" class="font-bold text-rose-600">Rp 0</span>
+              </div>
+              <div class="flex justify-between text-sm font-black text-navy pt-2 border-t border-slate-200">
+                <span>= Laba Bersih (Net Profit):</span>
+                <span id="pl-net" class="text-emerald-600">Rp 0</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Valuasi Persediaan & Utang Dagang -->
+          <div class="bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+              <span class="text-xs font-bold text-royal uppercase tracking-wide">Aset Persediaan & Kewajiban</span>
+              <i data-lucide="pie-chart" class="w-4 h-4 text-cyan"></i>
+            </div>
+            <div class="space-y-2 text-xs">
+              <div class="p-2.5 bg-softblue rounded-xl">
+                <span class="text-slate-500 block text-[11px]">Total Valuasi Persediaan (1-103)</span>
+                <span id="acc-inventory-val" class="text-base font-black text-navy block mt-0.5">Rp 0</span>
+                <span class="text-[10px] text-slate-400">Σ (Stok Fisik Tersedia × HPP Beli)</span>
+              </div>
+              <div class="p-2.5 bg-rose-50 rounded-xl border border-rose-100">
+                <span class="text-rose-700 block text-[11px] font-medium">Utang Dagang PBF Tempo (2-101)</span>
+                <span id="acc-payable-val" class="text-base font-black text-rose-800 block mt-0.5">Rp 0</span>
+                <span class="text-[10px] text-rose-600">Kewajiban Faktur Distributor</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Jurnal Umum Otomatis (Auto-Posting Journal Table) -->
+        <div class="bg-cleanwhite rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h4 class="font-black text-navy text-sm">Jurnal Umum Otomatis (Double-Entry General Ledger)</h4>
+              <p class="text-xs text-slate-500">Mencatat 2 pasang jurnal simultan per transaksi (Kas/Bank vs Penjualan, & HPP vs Persediaan)</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
+              Perpetual System Active
+            </span>
+          </div>
+
+          <div class="overflow-x-auto max-h-[420px]">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-softblue text-navy font-bold uppercase tracking-wider text-[11px] sticky top-0 border-b border-slate-200 z-10">
+                <tr>
+                  <th class="p-3.5">No. Transaksi & Waktu</th>
+                  <th class="p-3.5">Keterangan Jurnal</th>
+                  <th class="p-3.5">Kode & Nama Akun (COA)</th>
+                  <th class="p-3.5 text-right">Debit (Rp)</th>
+                  <th class="p-3.5 text-right">Kredit (Rp)</th>
+                </tr>
+              </thead>
+              <tbody id="journal-master-tbody" class="divide-y divide-slate-100">
+                <!-- Dynamically populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- FLOATING HYBRID CHATBOT & TANYA APOTEKER DRAWER (LAYER 1 & 2) -->
+  <!-- ======================================================== -->
+  <aside id="chat-drawer" class="fixed right-4 sm:right-6 bottom-4 z-50 w-[calc(100vw-2rem)] sm:w-[420px] h-[640px] max-h-[calc(100vh-6rem)] bg-cleanwhite rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-royal/20 transition-all duration-300 transform translate-y-0 hidden">
+    
+    <!-- Header Chat: Royal Blue (#0077B6) -->
+    <header class="bg-gradient-to-r from-navy via-royal to-cyan p-4 text-white relative shadow-md">
+      <!-- Mode Switcher Tabs -->
+      <div class="flex items-center justify-between mb-3">
+        <div class="inline-flex p-0.5 bg-white/15 rounded-xl backdrop-blur">
+          <button id="chat-tab-ai" onclick="setChatMode('ai')" class="px-2.5 py-1 rounded-lg bg-cleanwhite text-royal font-bold text-xs flex items-center gap-1 shadow-sm transition">
+            <i data-lucide="bot" class="w-3.5 h-3.5"></i>
+            <span>Asisten AI</span>
+          </button>
+          <button id="chat-tab-human" onclick="setChatMode('pharmacist')" class="px-2.5 py-1 rounded-lg text-white hover:text-cyan-light font-medium text-xs flex items-center gap-1 transition">
+            <i data-lucide="stethoscope" class="w-3.5 h-3.5"></i>
+            <span>Apoteker SIPA</span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1">
+          <button onclick="toggleChatDrawer(false)" class="p-1 rounded-lg hover:bg-white/15 text-white transition" title="Tutup Chat">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Active Partner Profile Info -->
+      <div class="flex items-center gap-3">
+        <div class="relative">
+          <div id="chat-avatar-box" class="w-10 h-10 rounded-xl bg-cleanwhite text-royal flex items-center justify-center font-bold text-sm shadow">
+            <i data-lucide="bot" class="w-5 h-5 text-royal"></i>
+          </div>
+          <span id="chat-status-indicator" class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-royal"></span>
+        </div>
+        <div class="flex-1 min-w-0">
+          <h4 id="chat-title" class="font-extrabold text-white text-sm truncate">HopeCare AI Symptom Assistant</h4>
+          <p id="chat-subtitle" class="text-[11px] text-cyan-light truncate">Siap mendeteksi gejala klinis & obat bebas</p>
+        </div>
+      </div>
+
+      <!-- Prominent Button: Hubungkan ke Apoteker Cabang -->
+      <button id="btn-escalate-pharmacist" onclick="escalateToPharmacist()" class="w-full mt-3 py-1.5 px-3 rounded-xl bg-cleanwhite/20 hover:bg-cleanwhite/30 text-white text-xs font-bold flex items-center justify-center gap-1.5 border border-white/20 transition">
+        <i data-lucide="user-plus" class="w-3.5 h-3.5 text-cyan"></i>
+        <span>Hubungkan ke Apoteker Cabang</span>
+      </button>
+    </header>
+
+    <!-- Chat Messages Scroll Area -->
+    <div id="chat-body" class="flex-1 overflow-y-auto p-4 space-y-3 bg-softblue/60 text-xs">
+      <!-- Dynamically filled with bubbles -->
+    </div>
+
+    <!-- Quick Symptom Action Chips -->
+    <div id="chat-quick-chips" class="px-4 py-2 bg-cleanwhite border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto text-[11px]">
+      <button onclick="sendChatMessage('Demam & Pusing')" class="px-2.5 py-1 rounded-full bg-softblue hover:bg-cyan/20 text-navy font-semibold shrink-0 transition">🔥 Demam & Pusing</button>
+      <button onclick="sendChatMessage('Batuk & Flu')" class="px-2.5 py-1 rounded-full bg-softblue hover:bg-cyan/20 text-navy font-semibold shrink-0 transition">🤧 Batuk & Flu</button>
+      <button onclick="sendChatMessage('Maag / Lambung')" class="px-2.5 py-1 rounded-full bg-softblue hover:bg-cyan/20 text-navy font-semibold shrink-0 transition">💧 Maag / Lambung</button>
+      <button onclick="sendChatMessage('Cek Jam Buka')" class="px-2.5 py-1 rounded-full bg-softblue hover:bg-cyan/20 text-navy font-semibold shrink-0 transition">⏰ Cek Jam Buka</button>
+    </div>
+
+    <!-- Bottom Simulation Strip: Approve Resep Apoteker -->
+    <div id="chat-sim-bar" class="hidden px-4 py-1.5 bg-emerald-50 border-t border-emerald-100 flex items-center justify-between text-[11px]">
+      <span class="text-emerald-800 font-semibold">Simulasi Respons Apoteker:</span>
+      <button onclick="simulatePharmacistApproveRx()" class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] transition">
+        + Simulasi Approve Resep Rx
+      </button>
+    </div>
+
+    <!-- Chat Input Form -->
+    <footer class="p-3 bg-cleanwhite border-t border-slate-200 flex items-center gap-2">
+      <input id="chat-user-input" onkeydown="if(event.key==='Enter') sendChatMessage()" type="text" placeholder="Ketik keluhan atau tanya dosis..." class="flex-1 px-3.5 py-2 rounded-xl bg-softblue text-xs focus:outline-none focus:ring-2 focus:ring-cyan text-navy border border-slate-200"/>
+      <button onclick="sendChatMessage()" class="p-2 rounded-xl bg-cyan hover:bg-cyan-hover text-navy transition shadow-sm">
+        <i data-lucide="send" class="w-4 h-4"></i>
+      </button>
+    </footer>
+
+  </aside>
+
+  <!-- FLOATING CHAT TRIGGER BUTTON -->
+  <button id="floating-chat-trigger" onclick="toggleChatDrawer(true)" class="fixed right-6 bottom-6 z-40 px-5 py-3.5 rounded-full bg-cyan hover:bg-cyan-hover text-navy font-extrabold shadow-2xl flex items-center gap-2.5 transition transform hover:scale-105 active:scale-95 border-2 border-white">
+    <i data-lucide="message-circle" class="w-5 h-5"></i>
+    <span class="text-xs">Tanya Apoteker</span>
+    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+  </button>
+
+  <!-- ======================================================== -->
+  <!-- SLIDE-OVER CART DRAWER                                    -->
+  <!-- ======================================================== -->
+  <div id="cart-drawer-container" class="fixed inset-0 z-50 pointer-events-none transition-all">
+    <!-- Backdrop -->
+    <div id="cart-backdrop" onclick="toggleCartDrawer(false)" class="absolute inset-0 bg-navy/40 backdrop-blur-sm opacity-0 transition-opacity duration-300 pointer-events-none"></div>
+
+    <!-- Drawer Panel -->
+    <div id="cart-panel" class="absolute right-0 top-0 bottom-0 w-full sm:w-[440px] bg-cleanwhite shadow-2xl translate-x-full transition-transform duration-300 pointer-events-auto flex flex-col justify-between">
+      
+      <!-- Drawer Header -->
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="shopping-bag" class="w-5 h-5 text-royal"></i>
+          <h3 class="font-black text-navy text-base">Keranjang Belanja Farmasi</h3>
+        </div>
+        <button onclick="toggleCartDrawer(false)" class="p-1 rounded-lg text-slate-400 hover:text-navy">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Active Branch Reminder inside Cart -->
+      <div class="px-5 py-2.5 bg-softblue border-b border-slate-100 flex items-center justify-between text-xs">
+        <span class="text-slate-500">Cabang Pengambilan/Kirim:</span>
+        <strong id="cart-branch-title" class="text-royal">Semarang Tengah</strong>
+      </div>
+
+      <!-- Cart Items List -->
+      <div id="cart-items-list" class="flex-1 overflow-y-auto p-5 space-y-3">
+        <!-- Dynamically rendered -->
+      </div>
+
+      <!-- Drawer Footer Summary & Checkout Button -->
+      <div class="p-5 border-t border-slate-100 bg-softblue/60 space-y-3">
+        <div class="flex items-baseline justify-between">
+          <span class="text-xs text-slate-500">Subtotal Belanja:</span>
+          <span id="cart-subtotal-val" class="text-lg font-black text-navy">Rp 0</span>
+        </div>
+        <p class="text-[11px] text-slate-500">
+          *Biaya pengiriman dan estimasi waktu dihitung pada langkah Checkout berikutnya.
+        </p>
+        <button onclick="openDirectCheckoutModal()" class="w-full py-3.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 transform active:scale-95">
+          <span>Lanjut ke Checkout Sekarang</span>
+          <i data-lucide="arrow-right" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- DIRECT CHECKOUT MODAL (2-COLUMN FULFILLMENT EXPERIENCE)  -->
+  <!-- ======================================================== -->
+  <div id="checkout-modal" class="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-6 overflow-y-auto">
+    <div class="bg-cleanwhite rounded-3xl shadow-2xl max-w-4xl w-full border border-royal/20 overflow-hidden flex flex-col my-auto max-h-[92vh]">
+      
+      <!-- Checkout Header -->
+      <div class="p-5 bg-gradient-to-r from-navy to-royal text-white flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-cyan flex items-center justify-center text-navy font-bold">
+            <i data-lucide="shield-check" class="w-6 h-6 text-navy"></i>
+          </div>
+          <div>
+            <h3 class="font-extrabold text-white text-base">Checkout Farmasi Terenkripsi & Legal</h3>
+            <p class="text-xs text-cyan-light">Diproses resmi oleh Apotek HopeCare Cabang Terpilih</p>
+          </div>
+        </div>
+        <button onclick="closeCheckoutModal()" class="p-1 rounded-lg text-white/70 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Checkout Body Grid -->
+      <div class="p-6 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
+        
+        <!-- Left Column: Delivery & Customer Info -->
+        <div class="lg:col-span-7 space-y-5">
+          
+          <!-- Delivery Options -->
+          <div>
+            <label class="font-extrabold text-navy text-xs block mb-2">1. Pilih Metode Pengiriman Cabang:</label>
+            <div class="space-y-2">
+              
+              <!-- Option 1: Click & Collect -->
+              <label class="flex items-start gap-3 p-3 rounded-2xl border-2 border-royal/20 hover:border-royal cursor-pointer bg-softblue/40 has-[:checked]:border-royal has-[:checked]:bg-softblue">
+                <input type="radio" name="delivery_method" value="pickup" checked onchange="handleDeliveryMethodChange('pickup')" class="mt-1 text-royal focus:ring-cyan"/>
+                <div class="flex-1">
+                  <div class="flex items-center justify-between">
+                    <span class="font-bold text-navy">Ambil di Apotek / Click & Collect</span>
+                    <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Gratis Ongkir</span>
+                  </div>
+                  <p class="text-slate-500 text-[11px] mt-0.5">Siap dalam 15 menit di loket kasir cabang pilihan Anda.</p>
+                </div>
+              </label>
+
+              <!-- Option 2: Kurir Instan Lokal (Disabled if Closed) -->
+              <label id="delivery-option-instant" class="flex items-start gap-3 p-3 rounded-2xl border-2 border-slate-200 hover:border-royal cursor-pointer bg-white has-[:checked]:border-royal has-[:checked]:bg-softblue">
+                <input type="radio" name="delivery_method" value="instant" onchange="handleDeliveryMethodChange('instant')" class="mt-1 text-royal focus:ring-cyan"/>
+                <div class="flex-1">
+                  <div class="flex items-center justify-between">
+                    <span class="font-bold text-navy">Kurir Instan Lokal Cabang (&lt; 1 Jam)</span>
+                    <span class="font-bold text-royal">Rp 10.000</span>
+                  </div>
+                  <p class="text-slate-500 text-[11px] mt-0.5">Aktif saat jam buka (08:00 - 20:30 WIB). Kurir medis terlatih.</p>
+                </div>
+              </label>
+
+              <!-- Option 3: Scheduled Order (Auto-selected if closed) -->
+              <label id="delivery-option-scheduled" class="flex items-start gap-3 p-3 rounded-2xl border-2 border-slate-200 hover:border-royal cursor-pointer bg-white has-[:checked]:border-royal has-[:checked]:bg-softblue">
+                <input type="radio" name="delivery_method" value="scheduled" onchange="handleDeliveryMethodChange('scheduled')" class="mt-1 text-royal focus:ring-cyan"/>
+                <div class="flex-1">
+                  <div class="flex items-center justify-between">
+                    <span class="font-bold text-navy">Pengiriman Terjadwal (Scheduled Order)</span>
+                    <span class="font-bold text-royal">Rp 8.000</span>
+                  </div>
+                  <p class="text-slate-500 text-[11px] mt-0.5">Diproses besok pagi pukul 08:00 WIB saat jam operasional apotek dibuka kembali.</p>
+                </div>
+              </label>
+
+            </div>
+          </div>
+
+          <!-- Customer Data Fields -->
+          <div>
+            <label class="font-extrabold text-navy text-xs block mb-2">2. Data Pemesan & Alamat Kirim:</label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="text-[11px] text-slate-500 block mb-1">Nama Lengkap Pasien *</label>
+                <input id="checkout-name" type="text" value="Bpk. Hendra Darmadi" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none focus:ring-1 focus:ring-cyan"/>
+              </div>
+              <div>
+                <label class="text-[11px] text-slate-500 block mb-1">Nomor WhatsApp Aktif *</label>
+                <input id="checkout-phone" type="text" value="0812-3456-7890" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none focus:ring-1 focus:ring-cyan"/>
+              </div>
+            </div>
+            <div class="mt-2.5">
+              <label class="text-[11px] text-slate-500 block mb-1">Alamat Lengkap Pengiriman</label>
+              <textarea id="checkout-address" rows="2" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy text-xs focus:outline-none focus:ring-1 focus:ring-cyan">Jl. Gajah Mada No. 42, Semarang Tengah (Depan Taman)</textarea>
+            </div>
+            <div class="mt-2.5">
+              <label class="text-[11px] text-slate-500 block mb-1">Catatan Kondisi / Riwayat Alergi untuk Apoteker</label>
+              <input id="checkout-notes" type="text" placeholder="Contoh: Alergi penisilin, diminum sesudah makan" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy text-xs focus:outline-none focus:ring-1 focus:ring-cyan"/>
+            </div>
+          </div>
+
+          <!-- Payment Method Selection -->
+          <div>
+            <label class="font-extrabold text-navy text-xs block mb-2">3. Metode Pembayaran Resmi:</label>
+            <div class="grid grid-cols-3 gap-2">
+              <label class="p-2.5 rounded-xl border border-slate-200 bg-white hover:border-royal cursor-pointer flex flex-col items-center gap-1 text-center has-[:checked]:border-royal has-[:checked]:bg-softblue">
+                <input type="radio" name="checkout_pay" value="QRIS" checked class="text-royal focus:ring-cyan"/>
+                <span class="font-bold text-navy text-[11px]">QRIS Instan</span>
+                <span class="text-[9px] text-slate-500">Semua E-Wallet</span>
+              </label>
+
+              <label class="p-2.5 rounded-xl border border-slate-200 bg-white hover:border-royal cursor-pointer flex flex-col items-center gap-1 text-center has-[:checked]:border-royal has-[:checked]:bg-softblue">
+                <input type="radio" name="checkout_pay" value="VA" class="text-royal focus:ring-cyan"/>
+                <span class="font-bold text-navy text-[11px]">Virtual Account</span>
+                <span class="text-[9px] text-slate-500">BCA/Mandiri/BRI</span>
+              </label>
+
+              <label class="p-2.5 rounded-xl border border-slate-200 bg-white hover:border-royal cursor-pointer flex flex-col items-center gap-1 text-center has-[:checked]:border-royal has-[:checked]:bg-softblue">
+                <input type="radio" name="checkout_pay" value="Kasir" class="text-royal focus:ring-cyan"/>
+                <span class="font-bold text-navy text-[11px]">Bayar di Kasir</span>
+                <span class="text-[9px] text-slate-500">Khusus Pick-up</span>
+              </label>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Right Column: Order Summary & Execution Trigger -->
+        <div class="lg:col-span-5 bg-softblue p-5 rounded-2xl border border-royal/15 flex flex-col justify-between space-y-4">
+          <div>
+            <h4 class="font-extrabold text-navy text-sm pb-2 border-b border-royal/10">Ringkasan Pesanan Farmasi</h4>
+            
+            <div id="checkout-summary-items" class="py-3 space-y-2 max-h-48 overflow-y-auto">
+              <!-- Dynamically populated -->
+            </div>
+
+            <div class="pt-3 border-t border-royal/10 space-y-1.5 text-xs">
+              <div class="flex justify-between text-slate-600">
+                <span>Subtotal Produk:</span>
+                <span id="checkout-subtotal" class="font-bold text-navy">Rp 0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>Ongkos Kirim:</span>
+                <span id="checkout-shipping" class="font-bold text-navy">Rp 0</span>
+              </div>
+              <div class="flex justify-between text-slate-600">
+                <span>Biaya Kemasan Medis Standar:</span>
+                <span class="font-bold text-navy">Rp 2.000</span>
+              </div>
+              <div class="flex justify-between text-base font-black text-navy pt-2 border-t border-royal/15">
+                <span>Total Tagihan:</span>
+                <span id="checkout-grand-total" class="text-royal">Rp 0</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Checkout Execution CTA -->
+          <button onclick="executeCustomerOrderPayment()" class="w-full py-3.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 transform active:scale-95">
+            <i data-lucide="check-check" class="w-4 h-4"></i>
+            <span>Bayar & Checkout Sekarang</span>
+          </button>
+        </div>
+
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: INVOICE WEB RESMI (POST-CHECKOUT SUCCESS)         -->
+  <!-- ======================================================== -->
+  <div id="invoice-modal" class="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-cleanwhite rounded-3xl shadow-2xl max-w-lg w-full border border-royal/20 p-6 space-y-4">
+      <div class="text-center space-y-2">
+        <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 mx-auto flex items-center justify-center">
+          <i data-lucide="check-circle-2" class="w-8 h-8"></i>
+        </div>
+        <h3 class="text-xl font-black text-navy">Pesanan Farmasi Terkonfirmasi!</h3>
+        <p class="text-xs text-slate-500">Stok cabang telah dipotong dan diteruskan ke antrean kasir apoteker.</p>
+      </div>
+
+      <div class="p-4 bg-softblue rounded-2xl border border-royal/15 space-y-2 text-xs">
+        <div class="flex justify-between">
+          <span class="text-slate-500">Nomor Invoice:</span>
+          <span id="inv-modal-number" class="font-mono font-bold text-navy">INV/20261106/SMG/8812</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-500">Cabang Pemrosesan:</span>
+          <span id="inv-modal-branch" class="font-bold text-royal">Apt. HopeCare Diponegoro</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-500">Metode Pengiriman:</span>
+          <span id="inv-modal-delivery" class="font-semibold text-navy">Kurir Instan Cabang</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-500">Total Pembayaran:</span>
+          <span id="inv-modal-total" class="font-black text-royal text-sm">Rp 0</span>
+        </div>
+        <div class="pt-2 border-t border-slate-200 flex justify-between text-[11px] text-emerald-700">
+          <span>Auto-Journal Akuntansi:</span>
+          <span class="font-bold">✓ 2 Pasang Jurnal Tercatat</span>
+        </div>
+      </div>
+
+      <div class="flex gap-2">
+        <button onclick="closeInvoiceModal()" class="flex-1 py-3 rounded-xl bg-navy text-cyan font-bold text-xs transition">
+          Tutup & Lanjut Belanja
+        </button>
+        <button onclick="switchRole('admin'); closeInvoiceModal(); switchAdminTab('pos');" class="flex-1 py-3 rounded-xl bg-cyan text-navy font-bold text-xs transition">
+          Lihat Antrean di Layar POS
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: STRUK THERMAL KASIR POS (OFFICIAL PRINT RECEIPT)  -->
+  <!-- ======================================================== -->
+  <div id="receipt-modal" class="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-cleanwhite rounded-2xl shadow-2xl max-w-sm w-full p-5 space-y-3 font-mono text-xs border border-slate-300">
+      
+      <!-- Printable Area -->
+      <div id="printable-receipt" class="space-y-2">
+        <div class="text-center pb-2 border-b border-dashed border-slate-400">
+          <h2 class="font-black text-base tracking-tight text-navy">HOPECARE APOTEK</h2>
+          <p class="text-[10px] text-slate-600" id="receipt-branch-address">Jl. Pemuda No. 102, Semarang</p>
+          <p class="text-[10px] text-slate-600">SIA: 449.1/Apt-SMG/2026 | APA: apt. Suci R.</p>
+        </div>
+
+        <div class="flex justify-between text-[10px] text-slate-600">
+          <span id="receipt-tx-id">TRX-POS-1049</span>
+          <span id="receipt-datetime">06/11/2026 14:32</span>
+        </div>
+
+        <div id="receipt-items-container" class="space-y-1.5 py-2 border-b border-dashed border-slate-400">
+          <!-- Dynamically populated -->
+        </div>
+
+        <div class="space-y-1 pt-1 text-[11px]">
+          <div class="flex justify-between">
+            <span>Subtotal:</span>
+            <span id="receipt-subtotal">Rp 0</span>
+          </div>
+          <div class="flex justify-between">
+            <span>Diskon:</span>
+            <span id="receipt-discount">Rp 0</span>
+          </div>
+          <div class="flex justify-between font-bold text-sm">
+            <span>TOTAL:</span>
+            <span id="receipt-grand">Rp 0</span>
+          </div>
+          <div class="flex justify-between">
+            <span id="receipt-method-label">Tunai Diterima:</span>
+            <span id="receipt-cash">Rp 0</span>
+          </div>
+          <div class="flex justify-between font-semibold">
+            <span>Kembalian:</span>
+            <span id="receipt-change">Rp 0</span>
+          </div>
+        </div>
+
+        <div class="text-center pt-3 border-t border-dashed border-slate-400 text-[10px] text-slate-500">
+          <p>Terima Kasih atas Kepercayaan Anda</p>
+          <p>Semoga Lekas Sembuh & Sehat Selalu</p>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="flex gap-2 pt-2">
+        <button onclick="window.print()" class="flex-1 py-2.5 rounded-xl bg-navy text-white font-sans font-bold text-xs flex items-center justify-center gap-1.5">
+          <i data-lucide="printer" class="w-4 h-4"></i>
+          <span>Cetak Thermal</span>
+        </button>
+        <button onclick="closeReceiptModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 text-slate-700 font-sans font-bold text-xs">
+          Selesai
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: UPLOAD RESEP DOKTER (CUSTOMER)                    -->
+  <!-- ======================================================== -->
+  <div id="prescription-modal" class="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-cleanwhite rounded-3xl shadow-2xl max-w-lg w-full border border-royal/20 p-6 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-xl bg-cyan text-navy flex items-center justify-center font-bold">
+            <i data-lucide="file-up" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-black text-navy text-base">Unggah Resep Dokter (Rx)</h3>
+            <p class="text-xs text-slate-500">Verifikasi legalitas & dosis klinis oleh Apoteker SIPA</p>
+          </div>
+        </div>
+        <button onclick="closePrescriptionModal()" class="p-1 rounded-lg text-slate-400 hover:text-navy">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="font-bold text-navy block mb-1">Nama Pasien Sesuai Resep *</label>
+          <input id="rx-input-name" type="text" value="Bpk. Hendra Darmadi" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none focus:ring-1 focus:ring-cyan"/>
+        </div>
+        <div>
+          <label class="font-bold text-navy block mb-1">Nama Dokter & Rumah Sakit/Klinik</label>
+          <input id="rx-input-doctor" type="text" value="dr. Hartono, Sp.PD (Klinik Sehat Utama)" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy text-xs focus:outline-none focus:ring-1 focus:ring-cyan"/>
+        </div>
+        <div>
+          <label class="font-bold text-navy block mb-1">Unggah Foto / Scan Resep (JPG, PNG, PDF)</label>
+          <div onclick="document.getElementById('rx-file-input').click()" class="border-2 border-dashed border-royal/30 hover:border-cyan rounded-2xl p-5 text-center cursor-pointer bg-softblue/60 transition space-y-1">
+            <i data-lucide="upload-cloud" class="w-8 h-8 text-royal mx-auto"></i>
+            <span class="font-bold text-navy block">Klik untuk memilih file lembar resep</span>
+            <span id="rx-file-label" class="text-slate-400 text-[11px] block">resep-dokter-dr-hartono.jpg (1.4 MB terpilih)</span>
+            <input id="rx-file-input" type="file" onchange="handleRxFileSelect(this)" class="hidden" accept="image/*,.pdf"/>
+          </div>
+        </div>
+        <div>
+          <label class="font-bold text-navy block mb-1">Catatan Tambahan untuk Apoteker</label>
+          <input id="rx-input-notes" type="text" placeholder="Misal: Sudah minum obat maag sebelumnya" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy text-xs focus:outline-none focus:ring-1 focus:ring-cyan"/>
+        </div>
+      </div>
+
+      <button onclick="submitCustomerPrescription()" class="w-full py-3.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2">
+        <i data-lucide="send" class="w-4 h-4"></i>
+        <span>Kirim Resep ke Apoteker Cabang</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: INPUT PEMBELIAN STOK (RESTOCK PBF / SUPPLIER)     -->
+  <!-- ======================================================== -->
+  <div id="restock-modal" class="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-cleanwhite rounded-3xl shadow-2xl max-w-lg w-full border border-royal/20 p-6 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-xl bg-royal text-white flex items-center justify-center font-bold">
+            <i data-lucide="package-plus" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-black text-navy text-base">Input Pembelian Stok (Kulakan PBF)</h3>
+            <p class="text-xs text-slate-500">Otomatis menambah stok cabang & auto-posting jurnal perpetual</p>
+          </div>
+        </div>
+        <button onclick="closeRestockModal()" class="p-1 rounded-lg text-slate-400 hover:text-navy">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="font-bold text-navy block mb-1">Cabang Tujuan *</label>
+            <select id="restock-branch-select" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none">
+              <option value="smg">Semarang Tengah</option>
+              <option value="bym">Banyumanik</option>
+              <option value="yk">Yogyakarta</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-bold text-navy block mb-1">Distributor PBF *</label>
+            <input id="restock-supplier-name" type="text" value="PT Enseval Putera Megatrading" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none"/>
+          </div>
+        </div>
+
+        <div>
+          <label class="font-bold text-navy block mb-1">Pilih Produk Obat *</label>
+          <select id="restock-product-select" onchange="handleRestockProductSelect(this.value)" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none">
+            <!-- Dynamically populated -->
+          </select>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="font-bold text-navy block mb-1">Qty Masuk *</label>
+            <input id="restock-qty" oninput="calculateRestockTotal()" type="number" value="20" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-bold focus:outline-none"/>
+          </div>
+          <div>
+            <label class="font-bold text-navy block mb-1">HPP per Unit (Rp) *</label>
+            <input id="restock-hpp" oninput="calculateRestockTotal()" type="number" value="5500" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-bold focus:outline-none"/>
+          </div>
+          <div>
+            <label class="font-bold text-navy block mb-1">No. Batch Baru</label>
+            <input id="restock-batch" type="text" value="BATCH-2026-N2" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy focus:outline-none"/>
+          </div>
+        </div>
+
+        <div>
+          <label class="font-bold text-navy block mb-1">Metode Pembayaran Kulakan PBF *</label>
+          <select id="restock-payment-method" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-bold focus:outline-none">
+            <option value="kas">Kas Tunai (1-101)</option>
+            <option value="bank" selected>Bank / Transfer Digital (1-102)</option>
+            <option value="utang">Kredit / Utang Dagang PBF Tempo 30 Hari (2-101)</option>
+          </select>
+        </div>
+
+        <div class="p-3 bg-softblue rounded-xl flex items-center justify-between text-xs">
+          <span class="text-slate-600 font-medium">Total Nilai Pembelian Faktur:</span>
+          <span id="restock-total-calc" class="font-black text-royal text-base">Rp 110.000</span>
+        </div>
+      </div>
+
+      <button onclick="executeRestockPurchase()" class="w-full py-3.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2">
+        <i data-lucide="check" class="w-4 h-4"></i>
+        <span>Simpan Pembelian & Auto-Jurnal</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- MODAL: CATAT BIAYA OPERASIONAL TOKO                      -->
+  <!-- ======================================================== -->
+  <div id="expense-modal" class="fixed inset-0 z-50 bg-navy/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-cleanwhite rounded-3xl shadow-2xl max-w-md w-full border border-royal/20 p-6 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-xl bg-navy text-cyan flex items-center justify-center font-bold">
+            <i data-lucide="receipt" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-black text-navy text-base">Catat Beban Operasional Toko</h3>
+            <p class="text-xs text-slate-500">Mencatat beban 6-101 ke jurnal umum & kas</p>
+          </div>
+        </div>
+        <button onclick="closeExpenseModal()" class="p-1 rounded-lg text-slate-400 hover:text-navy">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="font-bold text-navy block mb-1">Jenis Beban Operasional *</label>
+          <select id="expense-category" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none">
+            <option value="Listrik & Air PLN/PDAM Cabang">Listrik & Air PLN/PDAM Cabang</option>
+            <option value="Gaji & Insentif Apoteker / Staf">Gaji & Insentif Apoteker / Staf</option>
+            <option value="Plastik Klip & Label Etiket Obat">Plastik Klip & Label Etiket Obat</option>
+            <option value="Ongkir Kurir Pengantaran Lokal">Ongkir Kurir Pengantaran Lokal</option>
+            <option value="Kebersihan & Perlengkapan Apotek">Kebersihan & Perlengkapan Apotek</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="font-bold text-navy block mb-1">Nominal Beban (Rp) *</label>
+          <input id="expense-amount" type="number" value="150000" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-bold text-sm focus:outline-none"/>
+        </div>
+
+        <div>
+          <label class="font-bold text-navy block mb-1">Dibayar Menggunakan Akun *</label>
+          <select id="expense-pay-source" class="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none">
+            <option value="kas">Kas Tunai Kasir (1-101)</option>
+            <option value="bank">Bank / Kas Digital (1-102)</option>
+          </select>
+        </div>
+      </div>
+
+      <button onclick="executeSaveExpense()" class="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light text-cyan font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
+        <i data-lucide="check" class="w-4 h-4"></i>
+        <span>Posting Jurnal Beban</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- GLOBAL NOTIFICATION TOAST                                -->
+  <!-- ======================================================== -->
+  <div id="global-toast" class="fixed bottom-6 left-6 z-50 transform translate-y-32 opacity-0 transition-all duration-300 pointer-events-none flex items-center gap-3 px-4 py-3 rounded-2xl bg-navy text-white shadow-2xl max-w-md border border-navy-light">
+    <div id="toast-icon-box" class="w-8 h-8 rounded-xl bg-cyan/20 text-cyan flex items-center justify-center shrink-0">
+      <i data-lucide="check" class="w-4 h-4"></i>
+    </div>
+    <span id="toast-text" class="text-xs font-semibold">Notifikasi sistem HopeCare</span>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- FOOTER: DEEP NAVY (#0B2545)                             -->
+  <!-- ======================================================== -->
+  <footer class="bg-navy text-slate-300 py-12 border-t border-navy-light/40 mt-auto">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-4 gap-8 text-xs">
+      
+      <!-- Brand & Mission -->
+      <div class="space-y-3">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-cyan flex items-center justify-center text-navy font-black">
+            <i data-lucide="heart-pulse" class="w-5 h-5 text-navy"></i>
+          </div>
+          <span class="text-lg font-black text-white">hopecare <span class="text-cyan">APOTEK</span></span>
+        </div>
+        <p class="text-slate-400 leading-relaxed">
+          Sistem farmasi digital terintegrasi multi-cabang. Menghubungkan kenyamanan e-commerce, ketepatan tele-edukasi apoteker, dan kepastian stok fisik secara real-time.
+        </p>
+        <span class="inline-flex items-center gap-1.5 text-[11px] text-cyan font-semibold">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+          Standar CDOB & Akreditasi Kemenkes RI
+        </span>
+      </div>
+
+      <!-- Quick Links -->
+      <div class="space-y-2">
+        <h4 class="font-extrabold text-white text-sm mb-1">Layanan Pasien</h4>
+        <ul class="space-y-1.5 text-slate-400">
+          <li><a href="#catalog-section" class="hover:text-cyan transition">Katalog Obat Bebas & Suplemen</a></li>
+          <li><a href="javascript:void(0)" onclick="openPrescriptionUploadModal()" class="hover:text-cyan transition">Tebus Resep Dokter Kilat (Rx)</a></li>
+          <li><a href="javascript:void(0)" onclick="openLiveChat('pharmacist')" class="hover:text-cyan transition">Telekonsultasi Klinis Apoteker</a></li>
+          <li><a href="javascript:void(0)" onclick="showToast('Sistem pelacakan suhu cold-chain aktif untuk obat sensitif')" class="hover:text-cyan transition">Lacak Pengiriman Suhu Terjaga</a></li>
+        </ul>
+      </div>
+
+      <!-- Branch Directory -->
+      <div class="space-y-2">
+        <h4 class="font-extrabold text-white text-sm mb-1">Jaringan Cabang HopeCare</h4>
+        <div class="space-y-2 text-slate-400">
+          <div>
+            <strong class="text-white block">1. HopeCare Diponegoro (Semarang Tengah)</strong>
+            <span>Jl. Pemuda No. 102, Semarang • (024) 841-2900</span>
+          </div>
+          <div>
+            <strong class="text-white block">2. HopeCare Banyumanik</strong>
+            <span>Jl. Sukun Raya No. 45, Banyumanik • (024) 747-1188</span>
+          </div>
+          <div>
+            <strong class="text-white block">3. HopeCare Malioboro (Yogyakarta)</strong>
+            <span>Jl. Malioboro No. 88, DIY • (0274) 589-321</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Legal & SIA Info -->
+      <div class="space-y-3">
+        <h4 class="font-extrabold text-white text-sm mb-1">Legalitas & Jam Layanan</h4>
+        <p class="text-slate-400">Jam Operasional Harian: <strong class="text-white">08:00 - 21:00 WIB</strong></p>
+        <div class="p-3 bg-navy-dark rounded-xl border border-navy-light/30 space-y-1">
+          <span class="text-cyan font-bold block">Surat Izin Apotek (SIA):</span>
+          <span class="text-white block font-mono">SIA: 449.1/Apt-SMG/2026</span>
+          <span class="text-slate-400 block text-[10px]">Apoteker PJ: apt. Suci Rahmawati, S.Farm.</span>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-8 border-t border-navy-light/30 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400">
+      <p>© 2026 PT HopeCare Farma Indonesia. Seluruh hak cipta dilindungi undang-undang.</p>
+      <div class="flex gap-4 mt-2 sm:mt-0">
+        <span>SIPA: 19930412/SIPA_33.74/2022/2041</span>
+        <span>STRA: 19930412/STRA-ITB/2017</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ======================================================== -->
+  <!-- JAVASCRIPT GLOBAL REACTIVE STATE & SHARED ARCHITECTURE   -->
+  <!-- ======================================================== -->
+  <script>
+    // ----------------------------------------------------------
+    // 1. CENTRAL REACTIVE APP STATE
+    // ----------------------------------------------------------
+    const APP_STATE = {
+      role: 'customer', // 'customer' or 'admin'
+      currentBranch: 'smg', // 'smg', 'bym', 'yk'
+      isStoreOpen: true, // Simulation toggle for 08:00 - 21:00 WIB
+      currentCategory: 'all',
+      searchQuery: '',
+      activeSymptom: null,
+      adminTab: 'pos',
+      posPaymentMethod: 'Tunai',
+      chatMode: 'ai', // 'ai' or 'pharmacist'
+
+      // Branches Information
+      branches: {
+        smg: {
+          id: 'smg',
+          name: 'Apt. HopeCare Diponegoro (Semarang Tengah)',
+          shortName: 'Semarang Tengah',
+          address: 'Jl. Pemuda No. 102, Semarang',
+          hours: '08:00 - 21:00 WIB',
+          phone: '(024) 841-2900'
+        },
+        bym: {
+          id: 'bym',
+          name: 'Apt. HopeCare Banyumanik',
+          shortName: 'Banyumanik',
+          address: 'Jl. Sukun Raya No. 45, Banyumanik',
+          hours: '08:00 - 21:00 WIB',
+          phone: '(024) 747-1188'
+        },
+        yk: {
+          id: 'yk',
+          name: 'Apt. HopeCare Malioboro (Yogyakarta)',
+          shortName: 'Yogyakarta',
+          address: 'Jl. Malioboro No. 88, DIY',
+          hours: '08:00 - 21:00 WIB',
+          phone: '(0274) 589-321'
+        }
+      },
+
+      // 8 Realistic Seeded Products strictly per user prompt
+      medicines: [
+        {
+          id: 'MED-01',
+          sku: 'PCT-500MG-01',
+          name: 'Paracetamol 500mg',
+          brand: 'Kimia Farma',
+          category: 'bebas',
+          categoryLabel: 'Obat Bebas 🟢',
+          badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+          batch_no: 'PCT-2026-081',
+          expired_date: '2027-12',
+          buy_price_hpp: 5500,
+          sell_price: 8500,
+          unit: 'Strip 10 Tablet',
+          indication: 'Pereda demam tinggi & sakit kepala / nyeri ringan hingga sedang.',
+          symptom_tags: ['demam', 'pusing', 'sakit kepala', 'nyeri', 'gigi'],
+          prescription_required: false,
+          stocks: { smg: 48, bym: 20, yk: 35 }
+        },
+        {
+          id: 'MED-02',
+          sku: 'AMX-500MG-02',
+          name: 'Amoxicillin 500mg (Antibiotik)',
+          brand: 'Bernofarm',
+          category: 'keras',
+          categoryLabel: 'Obat Keras (Rx) 🔴',
+          badgeColor: 'bg-rose-100 text-rose-800 border-rose-200',
+          batch_no: 'AMX-2026-014',
+          expired_date: '2027-08',
+          buy_price_hpp: 12000,
+          sell_price: 18000,
+          unit: 'Strip 10 Kaplet',
+          indication: 'Antibiotik spektrum luas untuk infeksi bakteri. Wajib resep dokter.',
+          symptom_tags: ['infeksi', 'bakteri', 'radang tenggorokan'],
+          prescription_required: true,
+          stocks: { smg: 32, bym: 15, yk: 25 }
+        },
+        {
+          id: 'MED-03',
+          sku: 'CTZ-10MG-03',
+          name: 'Cetirizine HCl 10mg',
+          brand: 'Novell Pharma',
+          category: 'terbatas',
+          categoryLabel: 'Bebas Terbatas 🔵',
+          badgeColor: 'bg-blue-100 text-blue-800 border-blue-200',
+          batch_no: 'CTZ-2026-055',
+          expired_date: '2028-03',
+          buy_price_hpp: 8000,
+          sell_price: 12500,
+          unit: 'Strip 10 Kapsul',
+          indication: 'Antihistamin pereda gejala rinitis alergi dan urtikaria kronis / gatal.',
+          symptom_tags: ['alergi', 'gatal', 'bersin', 'biduran', 'flu'],
+          prescription_required: false,
+          stocks: { smg: 60, bym: 40, yk: 50 }
+        },
+        {
+          id: 'MED-04',
+          sku: 'PMG-SUSP-04',
+          name: 'Promag Suspensi Sachet',
+          brand: 'Kalbe Farma',
+          category: 'bebas',
+          categoryLabel: 'Obat Bebas 🟢',
+          badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+          batch_no: 'PMG-2026-102',
+          expired_date: '2027-10',
+          buy_price_hpp: 7500,
+          sell_price: 11000,
+          unit: 'Box 6 Sachet',
+          indication: 'Antasida penawar asam lambung berlebih, gastritis & perut perih/mual.',
+          symptom_tags: ['maag', 'asam lambung', 'perut kembung', 'perih', 'mual'],
+          prescription_required: false,
+          stocks: { smg: 55, bym: 30, yk: 45 }
+        },
+        {
+          id: 'MED-05',
+          sku: 'VKS-SYR-05',
+          name: 'Vicks Cough & Cold Sirup',
+          brand: 'Darya-Varia',
+          category: 'terbatas',
+          categoryLabel: 'Bebas Terbatas 🔵',
+          badgeColor: 'bg-blue-100 text-blue-800 border-blue-200',
+          batch_no: 'VKS-2026-042',
+          expired_date: '2027-05',
+          buy_price_hpp: 14000,
+          sell_price: 19500,
+          unit: 'Botol 60ml',
+          indication: 'Meringankan batuk tidak berdahak, pilek & melegakan hidung tersumbat.',
+          symptom_tags: ['batuk', 'flu', 'pilek', 'hidung tersumbat'],
+          prescription_required: false,
+          stocks: { smg: 18, bym: 8, yk: 12 }
+        },
+        {
+          id: 'MED-06',
+          sku: 'MTF-500MG-06',
+          name: 'Metformin 500mg',
+          brand: 'Dexa Medica',
+          category: 'keras',
+          categoryLabel: 'Obat Keras (Rx) 🔴',
+          badgeColor: 'bg-rose-100 text-rose-800 border-rose-200',
+          batch_no: 'MTF-2026-077',
+          expired_date: '2028-01',
+          buy_price_hpp: 9500,
+          sell_price: 14000,
+          unit: 'Strip 10 Tablet',
+          indication: 'Antidiabetes oral golongan biguanid untuk Diabetes Melitus Tipe 2.',
+          symptom_tags: ['diabetes', 'gula darah'],
+          prescription_required: true,
+          stocks: { smg: 25, bym: 12, yk: 20 }
+        },
+        {
+          id: 'MED-07',
+          sku: 'BKM-VITC-07',
+          name: 'Blackmores Multivitamin C 500',
+          brand: 'Kalbe Blackmores',
+          category: 'bebas',
+          categoryLabel: 'Obat Bebas / Suplemen 🟢',
+          badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+          batch_no: 'BKM-2026-009',
+          expired_date: '2028-06',
+          buy_price_hpp: 98000,
+          sell_price: 135000,
+          unit: 'Botol 60 Tablet',
+          indication: 'Suplemen vitamin C pelepasan lambat untuk menjaga imun & daya tahan tubuh.',
+          symptom_tags: ['vitamin', 'daya tahan tubuh', 'lemas', 'imunitas'],
+          prescription_required: false,
+          stocks: { smg: 12, bym: 5, yk: 10 }
+        },
+        {
+          id: 'MED-08',
+          sku: 'BTD-ANT-08',
+          name: 'Betadine Antiseptic Solution',
+          brand: 'Mundipharma',
+          category: 'bebas',
+          categoryLabel: 'Obat Bebas 🟢',
+          badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+          batch_no: 'BTD-2026-033',
+          expired_date: '2027-11',
+          buy_price_hpp: 17000,
+          sell_price: 24500,
+          unit: 'Botol 30ml',
+          indication: 'Povidone Iodine 10% untuk mencegah infeksi pada luka lecet & luka luar.',
+          symptom_tags: ['luka', 'lecet', 'antiseptik', 'darah'],
+          prescription_required: false,
+          stocks: { smg: 22, bym: 14, yk: 18 }
+        }
+      ],
+
+      // Carts
+      customerCart: [],
+      posCart: [],
+
+      // Online Web Order Queue in POS
+      webOrdersQueue: [
+        {
+          id: 'INV/20261106/SMG/1082',
+          customerName: 'Siti Aminah',
+          items: 'Paracetamol 500mg (2), Promag Suspensi (1)',
+          delivery: 'Kurir Instan Lokal',
+          total: 28000,
+          status: 'Pesanan Masuk',
+          branch: 'smg',
+          time: '14:20 WIB'
+        },
+        {
+          id: 'INV/20261106/SMG/1095',
+          customerName: 'dr. Agus Santoso',
+          items: 'Blackmores Multivitamin C 500 (1)',
+          delivery: 'Click & Collect',
+          total: 135000,
+          status: 'Disiapkan Apoteker',
+          branch: 'smg',
+          time: '14:28 WIB'
+        }
+      ],
+
+      // Accounting Ledgers (Strict COA)
+      // 1-101 Kas Tunai | 1-102 Bank / Digital | 1-103 Persediaan | 2-101 Utang Dagang
+      // 4-101 Pendapatan Penjualan | 5-101 HPP Obat | 6-101 Beban Operasional
+      generalLedger: [
+        {
+          id: 'JRN-2026-001',
+          date: '2026-11-06 08:00',
+          branch: 'smg',
+          note: 'Saldo Awal Kas Laci Kasir POS',
+          account: '1-101 Kas Tunai (Laci Kasir POS)',
+          debit: 2000000,
+          credit: 0
+        },
+        {
+          id: 'JRN-2026-001',
+          date: '2026-11-06 08:00',
+          branch: 'smg',
+          note: 'Modal Awal Disetor',
+          account: '3-101 Modal Pemilik',
+          debit: 0,
+          credit: 2000000
+        },
+        {
+          id: 'JRN-2026-002',
+          date: '2026-11-06 08:15',
+          branch: 'smg',
+          note: 'Saldo Awal Rekening Bank Operasional',
+          account: '1-102 Bank / Kas Digital (QRIS, VA, Transfer)',
+          debit: 8500000,
+          credit: 0
+        },
+        {
+          id: 'JRN-2026-002',
+          date: '2026-11-06 08:15',
+          branch: 'smg',
+          note: 'Modal Awal Disetor',
+          account: '3-101 Modal Pemilik',
+          debit: 0,
+          credit: 8500000
+        }
+      ],
+
+      accounts: {
+        cash: 2000000,
+        bank: 8500000,
+        payable: 0,
+        revenue: 0,
+        cogs: 0,
+        expenses: 0
+      },
+
+      // Chat Messages
+      chatHistory: [
+        {
+          sender: 'ai',
+          text: 'Halo! Saya HopeCare AI Symptom Assistant. Ada keluhan kesehatan atau gejala yang sedang Anda rasakan?',
+          timestamp: '14:30',
+          card: null
+        }
+      ]
+    };
+
+    // ----------------------------------------------------------
+    // 2. INITIALIZATION ON DOM READY
+    // ----------------------------------------------------------
+    document.addEventListener('DOMContentLoaded', () => {
+      // Initialize Lucide icons
+      lucide.createIcons();
+
+      // Render all views
+      renderProductCatalog();
+      renderStockMasterTable();
+      renderPosMedicineGrid();
+      renderWebQueue();
+      renderChatMessages();
+      updateAccountingReports();
+      updateBranchUi();
+    });
+
+    // ----------------------------------------------------------
+    // 3. UI HELPERS & TOAST
+    // ----------------------------------------------------------
+    function showToast(msg, isSuccess = true) {
+      const toast = document.getElementById('global-toast');
+      const text = document.getElementById('toast-text');
+      const iconBox = document.getElementById('toast-icon-box');
+
+      text.innerText = msg;
+      iconBox.className = isSuccess 
+        ? 'w-8 h-8 rounded-xl bg-cyan/20 text-cyan flex items-center justify-center shrink-0'
+        : 'w-8 h-8 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0';
+
+      toast.classList.remove('translate-y-32', 'opacity-0', 'pointer-events-none');
+      toast.classList.add('translate-y-0', 'opacity-100');
+
+      setTimeout(() => {
+        toast.classList.remove('translate-y-0', 'opacity-100');
+        toast.classList.add('translate-y-32', 'opacity-0', 'pointer-events-none');
+      }, 3500);
+    }
+
+    function formatIDR(num) {
+      return 'Rp ' + Number(num || 0).toLocaleString('id-ID');
+    }
+
+    function scrollToSection(id) {
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // ----------------------------------------------------------
+    // 4. BRANCH & OPERATIONAL HOURS LOGIC
+    // ----------------------------------------------------------
+    function handleBranchChange(branchId) {
+      APP_STATE.currentBranch = branchId;
+      updateBranchUi();
+      renderProductCatalog();
+      renderStockMasterTable();
+      renderPosMedicineGrid();
+      updateAccountingReports();
+      showToast(`Cabang aktif dialihkan ke: ${APP_STATE.branches[branchId].name}`);
+    }
+
+    function updateBranchUi() {
+      const branch = APP_STATE.branches[APP_STATE.currentBranch];
+      
+      // Update headings and tags
+      const catTitle = document.getElementById('catalog-branch-title');
+      const cardBranch = document.getElementById('card-branch-name');
+      const posBranch = document.getElementById('pos-branch-badge');
+      const stockBranch = document.getElementById('stock-table-branch-label');
+      const cartBranch = document.getElementById('cart-branch-title');
+      const receiptAddress = document.getElementById('receipt-branch-address');
+
+      if (catTitle) catTitle.innerText = branch.name;
+      if (cardBranch) cardBranch.innerText = branch.shortName;
+      if (posBranch) posBranch.innerText = branch.shortName;
+      if (stockBranch) stockBranch.innerText = branch.shortName;
+      if (cartBranch) cartBranch.innerText = branch.shortName;
+      if (receiptAddress) receiptAddress.innerText = branch.address;
+    }
+
+    function toggleStoreOpenSimulation() {
+      APP_STATE.isStoreOpen = !APP_STATE.isStoreOpen;
+      const statusPill = document.getElementById('status-pill');
+      const statusDot = document.getElementById('status-dot');
+      const statusText = document.getElementById('status-text');
+      const closedBanner = document.getElementById('store-closed-banner');
+
+      if (APP_STATE.isStoreOpen) {
+        statusPill.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold';
+        statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+        statusText.innerText = '🟢 BUKA: Pengiriman Instan & Apoteker Aktif (08:00 - 21:00 WIB)';
+        closedBanner.classList.add('hidden');
+        showToast('Mode Toko: BUKA (Layanan instan & Apoteker siap bertugas)');
+      } else {
+        statusPill.className = 'flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[11px] font-semibold';
+        statusDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        statusText.innerText = '🟡 TUTUP: Mode Scheduled Order - Diproses Besok 08.00 WIB';
+        closedBanner.classList.remove('hidden');
+        showToast('Mode Toko: TUTUP (Pesanan dialihkan ke Scheduled Order)', false);
+      }
+
+      // Update checkout delivery radio if open
+      refreshDeliveryOptionsState();
+    }
+
+    function refreshDeliveryOptionsState() {
+      const instantOption = document.getElementById('delivery-option-instant');
+      const scheduledOption = document.getElementById('delivery-option-scheduled');
+      if (!instantOption) return;
+
+      const instantRadio = instantOption.querySelector('input');
+      const scheduledRadio = scheduledOption.querySelector('input');
+
+      if (!APP_STATE.isStoreOpen) {
+        instantRadio.disabled = true;
+        instantOption.classList.add('opacity-40', 'cursor-not-allowed');
+        scheduledRadio.checked = true;
+        handleDeliveryMethodChange('scheduled');
+      } else {
+        instantRadio.disabled = false;
+        instantOption.classList.remove('opacity-40', 'cursor-not-allowed');
+      }
+    }
+
+    // ----------------------------------------------------------
+    // 5. ROLE SWITCHER (PELANGGAN vs APOTEKER & POS)
+    // ----------------------------------------------------------
+    function switchRole(role) {
+      APP_STATE.role = role;
+      const custView = document.getElementById('customer-view');
+      const adminView = document.getElementById('admin-view');
+      const custNav = document.getElementById('customer-navbar');
+      const btnCust = document.getElementById('btn-role-customer');
+      const btnAdmin = document.getElementById('btn-role-admin');
+
+      if (role === 'customer') {
+        custView.classList.remove('hidden');
+        custNav.classList.remove('hidden');
+        adminView.classList.add('hidden');
+
+        btnCust.className = 'px-3 py-1 rounded-lg bg-cyan text-navy font-bold text-xs flex items-center gap-1.5 shadow-sm transition';
+        btnAdmin.className = 'px-3 py-1 rounded-lg text-slate-300 hover:text-white font-medium text-xs flex items-center gap-1.5 transition';
+        renderProductCatalog();
+        lucide.createIcons();
+      } else {
+        custView.classList.add('hidden');
+        custNav.classList.add('hidden');
+        adminView.classList.remove('hidden');
+
+        btnAdmin.className = 'px-3 py-1 rounded-lg bg-cyan text-navy font-bold text-xs flex items-center gap-1.5 shadow-sm transition';
+        btnCust.className = 'px-3 py-1 rounded-lg text-slate-300 hover:text-white font-medium text-xs flex items-center gap-1.5 transition';
+        
+        renderPosMedicineGrid();
+        renderStockMasterTable();
+        updateAccountingReports();
+        lucide.createIcons();
+      }
+    }
+
+    function switchAdminTab(tabKey) {
+      APP_STATE.adminTab = tabKey;
+      const tabs = ['pos', 'chat', 'stock', 'accounting'];
+
+      tabs.forEach(t => {
+        const panel = document.getElementById(`admin-panel-${t}`);
+        const btn = document.getElementById(`adm-tab-btn-${t}`);
+        if (t === tabKey) {
+          panel.classList.remove('hidden');
+          btn.className = 'w-full flex items-center justify-between px-3.5 py-3 rounded-xl bg-royal text-white font-bold text-xs transition shadow-sm text-left';
+        } else {
+          panel.classList.add('hidden');
+          btn.className = 'w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-slate-300 hover:text-white hover:bg-navy-light/40 font-semibold text-xs transition text-left';
+        }
+      });
+
+      if (tabKey === 'stock') renderStockMasterTable();
+      if (tabKey === 'accounting') updateAccountingReports();
+      lucide.createIcons();
+    }
+
+    // ----------------------------------------------------------
+    // 6. PRODUCT CATALOG & SMART SYMPTOM SEARCH
+    // ----------------------------------------------------------
+    function renderProductCatalog() {
+      const grid = document.getElementById('product-grid');
+      if (!grid) return;
+
+      const filtered = APP_STATE.medicines.filter(item => {
+        // Category filter
+        const matchCat = (APP_STATE.currentCategory === 'all') || (item.category === APP_STATE.currentCategory);
+        
+        // Search filter
+        const q = APP_STATE.searchQuery.toLowerCase();
+        const matchQuery = !q || 
+          item.name.toLowerCase().includes(q) || 
+          item.brand.toLowerCase().includes(q) || 
+          item.indication.toLowerCase().includes(q) ||
+          item.symptom_tags.some(tag => tag.toLowerCase().includes(q));
+
+        // Symptom pill filter
+        const matchSymptom = !APP_STATE.activeSymptom || 
+          item.symptom_tags.some(tag => tag.toLowerCase().includes(APP_STATE.activeSymptom));
+
+        return matchCat && matchQuery && matchSymptom;
+      });
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full py-16 text-center bg-cleanwhite rounded-3xl border border-slate-200 p-8 space-y-3">
+            <div class="w-14 h-14 rounded-2xl bg-softblue text-slate-400 mx-auto flex items-center justify-center">
+              <i data-lucide="package-search" class="w-8 h-8"></i>
+            </div>
+            <h3 class="font-extrabold text-navy text-base">Obat Tidak Ditemukan</h3>
+            <p class="text-xs text-slate-500 max-w-md mx-auto">
+              Tidak ada produk yang cocok dengan pencarian di cabang ini. Silakan konsultasikan langsung dengan apoteker kami melalui Live Chat.
+            </p>
+            <button onclick="resetSymptomFilter()" class="px-4 py-2 rounded-xl bg-cyan text-navy font-bold text-xs shadow-sm">
+              Reset Pencarian
+            </button>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      grid.innerHTML = filtered.map(item => {
+        const stock = item.stocks[APP_STATE.currentBranch] || 0;
+        const isOutOfStock = stock <= 0;
+
+        return `
+          <div class="bg-cleanwhite rounded-3xl p-5 border border-royal/15 hover:border-cyan shadow-sm hover:shadow-xl transition flex flex-col justify-between group">
+            <div class="space-y-3">
+              <!-- Visual Mockup Image / Icon -->
+              <div class="relative bg-softblue rounded-2xl p-6 flex items-center justify-center overflow-hidden border border-royal/10">
+                <div class="w-16 h-16 rounded-2xl bg-white shadow-sm flex items-center justify-center text-royal group-hover:scale-110 transition-transform">
+                  <i data-lucide="${item.prescription_required ? 'shield-alert' : 'pill'}" class="w-8 h-8"></i>
+                </div>
+                <!-- Classification Badge -->
+                <span class="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-bold border ${item.badgeColor}">
+                  ${item.categoryLabel}
+                </span>
+                <!-- Branch Stock Badge -->
+                <span class="absolute bottom-3 right-3 text-[11px] font-bold ${isOutOfStock ? 'text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md' : 'text-slate-600 bg-white/90 px-2 py-0.5 rounded-md shadow-sm'}">
+                  ${isOutOfStock ? 'Stok Habis' : `Stok: ${stock} unit`}
+                </span>
+              </div>
+
+              <!-- Product Info -->
+              <div>
+                <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">${item.brand} • ${item.unit}</span>
+                <h3 class="font-extrabold text-navy text-sm group-hover:text-royal transition line-clamp-1 mt-0.5">${item.name}</h3>
+                <p class="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">${item.indication}</p>
+                
+                <!-- Batch & Expired Info -->
+                <div class="mt-2 flex items-center justify-between text-[10px] text-slate-400 bg-softblue p-1.5 rounded-lg border border-slate-100">
+                  <span>Batch: ${item.batch_no}</span>
+                  <span>Exp: ${item.expired_date}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Price & Action Button -->
+            <div class="mt-4 pt-3 border-t border-slate-100 space-y-2">
+              <div class="flex items-baseline justify-between">
+                <div>
+                  <span class="text-base font-black text-navy">${formatIDR(item.sell_price)}</span>
+                  <span class="text-[10px] text-slate-400">/${item.unit.split(' ')[0]}</span>
+                </div>
+              </div>
+
+              ${item.prescription_required ? `
+                <button onclick="handlePrescriptionButtonClick('${item.id}')" class="w-full py-2.5 rounded-xl bg-royal/10 hover:bg-royal hover:text-white text-royal font-bold text-xs flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="file-signature" class="w-4 h-4"></i>
+                  <span>Tebus via Resep / Apoteker</span>
+                </button>
+              ` : `
+                <button onclick="addToCustomerCart('${item.id}')" ${isOutOfStock ? 'disabled' : ''} class="w-full py-2.5 rounded-xl ${isOutOfStock ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-cyan hover:bg-cyan-hover text-navy shadow-sm hover:shadow'} font-extrabold text-xs flex items-center justify-center gap-1.5 transition transform active:scale-95">
+                  <i data-lucide="plus" class="w-4 h-4"></i>
+                  <span>+ Keranjang</span>
+                </button>
+              `}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+    }
+
+    function setCategoryFilter(cat) {
+      APP_STATE.currentCategory = cat;
+      ['all', 'bebas', 'terbatas', 'keras'].forEach(c => {
+        const btn = document.getElementById(`cat-btn-${c}`);
+        if (c === cat) {
+          btn.className = 'cat-pill active px-4 py-2 rounded-xl bg-navy text-white text-xs font-bold transition whitespace-nowrap shadow-sm';
+        } else {
+          btn.className = 'cat-pill px-4 py-2 rounded-xl text-slate-600 hover:text-navy text-xs font-semibold transition whitespace-nowrap';
+        }
+      });
+      renderProductCatalog();
+    }
+
+    function handleSearchInput(e) {
+      APP_STATE.searchQuery = e.target.value;
+      const clearBtn = document.getElementById('btn-clear-search');
+      if (APP_STATE.searchQuery.length > 0) {
+        clearBtn.classList.remove('hidden');
+      } else {
+        clearBtn.classList.add('hidden');
+      }
+      renderProductCatalog();
+    }
+
+    function clearSearch() {
+      APP_STATE.searchQuery = '';
+      const input = document.getElementById('smart-search-input');
+      input.value = '';
+      document.getElementById('btn-clear-search').classList.add('hidden');
+      renderProductCatalog();
+    }
+
+    function executeSearch() {
+      renderProductCatalog();
+      scrollToSection('catalog-section');
+    }
+
+    function filterBySymptom(tag) {
+      APP_STATE.activeSymptom = tag;
+      renderProductCatalog();
+      scrollToSection('catalog-section');
+      showToast(`Filter gejala aktif: "${tag.toUpperCase()}"`);
+    }
+
+    function resetSymptomFilter() {
+      APP_STATE.activeSymptom = null;
+      APP_STATE.searchQuery = '';
+      APP_STATE.currentCategory = 'all';
+      const input = document.getElementById('smart-search-input');
+      if (input) input.value = '';
+      document.getElementById('btn-clear-search')?.classList.add('hidden');
+      setCategoryFilter('all');
+      showToast('Pencarian dan filter gejala di-reset');
+    }
+
+    function handlePrescriptionButtonClick(medId) {
+      const med = APP_STATE.medicines.find(m => m.id === medId);
+      showToast(`${med.name} adalah Obat Keras (Rx). Membuka verifikasi resep dokter...`);
+      openPrescriptionUploadModal();
+    }
+
+    // ----------------------------------------------------------
+    // 7. CUSTOMER CART & CHECKOUT DRAWER
+    // ----------------------------------------------------------
+    function toggleCartDrawer(show) {
+      const container = document.getElementById('cart-drawer-container');
+      const backdrop = document.getElementById('cart-backdrop');
+      const panel = document.getElementById('cart-panel');
+
+      if (show) {
+        container.classList.remove('pointer-events-none');
+        backdrop.classList.remove('opacity-0', 'pointer-events-none');
+        backdrop.classList.add('opacity-100');
+        panel.classList.remove('translate-x-full');
+        renderCartItems();
+      } else {
+        container.classList.add('pointer-events-none');
+        backdrop.classList.remove('opacity-100');
+        backdrop.classList.add('opacity-0', 'pointer-events-none');
+        panel.classList.add('translate-x-full');
+      }
+    }
+
+    function addToCustomerCart(medId) {
+      const med = APP_STATE.medicines.find(m => m.id === medId);
+      if (!med) return;
+
+      const currentStock = med.stocks[APP_STATE.currentBranch] || 0;
+      const existing = APP_STATE.customerCart.find(i => i.id === medId);
+
+      if (existing) {
+        if (existing.qty + 1 > currentStock) {
+          showToast(`Maksimal stok cabang hanya ${currentStock} unit`, false);
+          return;
+        }
+        existing.qty += 1;
+      } else {
+        if (currentStock < 1) {
+          showToast('Maaf, stok obat ini habis di cabang ini', false);
+          return;
+        }
+        APP_STATE.customerCart.push({ ...med, qty: 1 });
+      }
+
+      updateCartBadge();
+      toggleCartDrawer(true);
+      showToast(`${med.name} ditambahkan ke keranjang`);
+    }
+
+    function changeCartItemQty(medId, delta) {
+      const item = APP_STATE.customerCart.find(i => i.id === medId);
+      const med = APP_STATE.medicines.find(m => m.id === medId);
+      if (!item || !med) return;
+
+      const maxStock = med.stocks[APP_STATE.currentBranch] || 0;
+      const newQty = item.qty + delta;
+
+      if (newQty > maxStock) {
+        showToast(`Stok maksimal cabang hanya ${maxStock} unit`, false);
+        return;
+      }
+
+      if (newQty <= 0) {
+        APP_STATE.customerCart = APP_STATE.customerCart.filter(i => i.id !== medId);
+      } else {
+        item.qty = newQty;
+      }
+
+      renderCartItems();
+      updateCartBadge();
+    }
+
+    function updateCartBadge() {
+      const badge = document.getElementById('cart-badge');
+      const totalCount = APP_STATE.customerCart.reduce((sum, i) => sum + i.qty, 0);
+      badge.innerText = totalCount;
+    }
+
+    function renderCartItems() {
+      const list = document.getElementById('cart-items-list');
+      const subtotalEl = document.getElementById('cart-subtotal-val');
+      if (!list) return;
+
+      if (APP_STATE.customerCart.length === 0) {
+        list.innerHTML = `
+          <div class="py-16 text-center text-slate-400 space-y-2">
+            <i data-lucide="shopping-cart" class="w-12 h-12 mx-auto text-slate-300"></i>
+            <h4 class="font-bold text-navy text-sm">Keranjang Anda Kosong</h4>
+            <p class="text-xs text-slate-500">Pilih obat bebas atau tebus resep Anda di etalase</p>
+          </div>
+        `;
+        subtotalEl.innerText = formatIDR(0);
+        lucide.createIcons();
+        return;
+      }
+
+      let subtotal = 0;
+      list.innerHTML = APP_STATE.customerCart.map(item => {
+        const itemTotal = item.sell_price * item.qty;
+        subtotal += itemTotal;
+
+        return `
+          <div class="p-3.5 bg-softblue rounded-2xl border border-slate-200 flex items-center justify-between gap-3 text-xs">
+            <div class="flex-1 min-w-0">
+              <span class="font-extrabold text-navy block truncate">${item.name}</span>
+              <span class="text-slate-500 text-[11px]">${formatIDR(item.sell_price)} / unit</span>
+            </div>
+            
+            <!-- Steppers -->
+            <div class="flex items-center gap-1.5 bg-cleanwhite px-2 py-1 rounded-xl border border-slate-200">
+              <button onclick="changeCartItemQty('${item.id}', -1)" class="w-6 h-6 rounded-lg bg-softblue hover:bg-slate-200 font-bold text-navy flex items-center justify-center">-</button>
+              <span class="w-6 text-center font-extrabold text-navy text-xs">${item.qty}</span>
+              <button onclick="changeCartItemQty('${item.id}', 1)" class="w-6 h-6 rounded-lg bg-softblue hover:bg-slate-200 font-bold text-navy flex items-center justify-center">+</button>
+            </div>
+
+            <div class="text-right shrink-0">
+              <span class="font-black text-royal text-xs block">${formatIDR(itemTotal)}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      subtotalEl.innerText = formatIDR(subtotal);
+      lucide.createIcons();
+    }
+
+    // ----------------------------------------------------------
+    // 8. DIRECT CHECKOUT EXECUTION & AUTO-JOURNALING
+    // ----------------------------------------------------------
+    let selectedDeliveryMethod = 'pickup';
+    let selectedShippingFee = 0;
+
+    function openDirectCheckoutModal() {
+      if (APP_STATE.customerCart.length === 0) {
+        showToast('Keranjang masih kosong', false);
+        return;
+      }
+      toggleCartDrawer(false);
+      refreshDeliveryOptionsState();
+      renderCheckoutSummary();
+      const modal = document.getElementById('checkout-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeCheckoutModal() {
+      const modal = document.getElementById('checkout-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handleDeliveryMethodChange(method) {
+      selectedDeliveryMethod = method;
+      if (method === 'pickup') selectedShippingFee = 0;
+      else if (method === 'instant') selectedShippingFee = 10000;
+      else if (method === 'scheduled') selectedShippingFee = 8000;
+      renderCheckoutSummary();
+    }
+
+    function renderCheckoutSummary() {
+      const container = document.getElementById('checkout-summary-items');
+      const subtotalEl = document.getElementById('checkout-subtotal');
+      const shippingEl = document.getElementById('checkout-shipping');
+      const grandTotalEl = document.getElementById('checkout-grand-total');
+
+      const subtotal = APP_STATE.customerCart.reduce((sum, i) => sum + (i.sell_price * i.qty), 0);
+      const packagingFee = 2000;
+      const grandTotal = subtotal + selectedShippingFee + packagingFee;
+
+      container.innerHTML = APP_STATE.customerCart.map(item => `
+        <div class="flex justify-between items-center text-xs py-1">
+          <span class="text-slate-700 truncate max-w-[200px]">${item.name} × ${item.qty}</span>
+          <span class="font-bold text-navy">${formatIDR(item.sell_price * item.qty)}</span>
+        </div>
+      `).join('');
+
+      subtotalEl.innerText = formatIDR(subtotal);
+      shippingEl.innerText = formatIDR(selectedShippingFee);
+      grandTotalEl.innerText = formatIDR(grandTotal);
+    }
+
+    function executeCustomerOrderPayment() {
+      if (APP_STATE.customerCart.length === 0) return;
+
+      // Validate operational hours
+      if (!APP_STATE.isStoreOpen && selectedDeliveryMethod === 'instant') {
+        showToast('Cabang sedang offline! Mohon ganti ke Pengiriman Terjadwal (Scheduled Order).', false);
+        return;
+      }
+
+      const patientName = document.getElementById('checkout-name').value || 'Bpk. Hendra Darmadi';
+      const subtotal = APP_STATE.customerCart.reduce((sum, i) => sum + (i.sell_price * i.qty), 0);
+      const totalHpp = APP_STATE.customerCart.reduce((sum, i) => sum + (i.buy_price_hpp * i.qty), 0);
+      const grandTotal = subtotal + selectedShippingFee + 2000;
+
+      const dateNow = new Date();
+      const dateStr = dateNow.getFullYear() + '' + String(dateNow.getMonth() + 1).padStart(2, '0') + String(dateNow.getDate()).padStart(2, '0');
+      const randomId = Math.floor(1000 + Math.random() * 9000);
+      const branchCode = APP_STATE.currentBranch.toUpperCase();
+      const invoiceNumber = `INV/${dateStr}/${branchCode}/${randomId}`;
+      const timeStr = dateNow.toTimeString().split(' ')[0].substring(0, 5) + ' WIB';
+
+      // 1. DEDUCT STOCK REAL-TIME in active branch
+      APP_STATE.customerCart.forEach(cartItem => {
+        const med = APP_STATE.medicines.find(m => m.id === cartItem.id);
+        if (med) {
+          med.stocks[APP_STATE.currentBranch] = Math.max(0, med.stocks[APP_STATE.currentBranch] - cartItem.qty);
+        }
+      });
+
+      // 2. PUSH TO POS WEB QUEUE
+      const itemsSummary = APP_STATE.customerCart.map(i => `${i.name} (${i.qty})`).join(', ');
+      let deliveryLabel = 'Click & Collect';
+      if (selectedDeliveryMethod === 'instant') deliveryLabel = 'Kurir Instan Lokal';
+      if (selectedDeliveryMethod === 'scheduled') deliveryLabel = 'Scheduled Order (Besok 08.00)';
+
+      APP_STATE.webOrdersQueue.unshift({
+        id: invoiceNumber,
+        customerName: patientName,
+        items: itemsSummary,
+        delivery: deliveryLabel,
+        total: grandTotal,
+        status: 'Pesanan Masuk',
+        branch: APP_STATE.currentBranch,
+        time: timeStr
+      });
+
+      // 3. AUTO-POSTING JURNAL UMUM (PERPETUAL SYSTEM)
+      // Double-entry Pair 1: Debit Bank/Digital & Kredit Pendapatan Penjualan
+      APP_STATE.accounts.bank += grandTotal;
+      APP_STATE.accounts.revenue += grandTotal;
+      APP_STATE.accounts.cogs += totalHpp;
+
+      const fullTimeStr = dateNow.toISOString().replace('T', ' ').substring(0, 19);
+
+      // Entry 1: [D] 1-102 Bank / Kas Digital
+      APP_STATE.generalLedger.unshift({
+        id: invoiceNumber,
+        date: fullTimeStr,
+        branch: APP_STATE.currentBranch,
+        note: `Penjualan E-Commerce Web (${deliveryLabel}) [${APP_STATE.branches[APP_STATE.currentBranch].shortName}]`,
+        account: '1-102 Bank / Kas Digital (QRIS, VA, Transfer)',
+        debit: grandTotal,
+        credit: 0
+      });
+
+      // Entry 2: [K] 4-101 Pendapatan Penjualan
+      APP_STATE.generalLedger.unshift({
+        id: invoiceNumber,
+        date: fullTimeStr,
+        branch: APP_STATE.currentBranch,
+        note: `Pendapatan Penjualan Pasien ${patientName}`,
+        account: '4-101 Pendapatan Penjualan (POS & Website)',
+        debit: 0,
+        credit: grandTotal
+      });
+
+      // Double-entry Pair 2: Debit HPP Obat & Kredit Persediaan Obat
+      // Entry 3: [D] 5-101 HPP Obat
+      APP_STATE.generalLedger.unshift({
+        id: invoiceNumber,
+        date: fullTimeStr,
+        branch: APP_STATE.currentBranch,
+        note: `Beban Pokok Penjualan HPP (${invoiceNumber})`,
+        account: '5-101 Harga Pokok Penjualan (HPP Obat)',
+        debit: totalHpp,
+        credit: 0
+      });
+
+      // Entry 4: [K] 1-103 Persediaan Obat
+      APP_STATE.generalLedger.unshift({
+        id: invoiceNumber,
+        date: fullTimeStr,
+        branch: APP_STATE.currentBranch,
+        note: `Pengurangan Nilai Persediaan Obat Fisik (${invoiceNumber})`,
+        account: '1-103 Persediaan Obat & Alat Kesehatan',
+        debit: 0,
+        credit: totalHpp
+      });
+
+      // 4. RESET CART & SHOW OFFICIAL INVOICE
+      APP_STATE.customerCart = [];
+      updateCartBadge();
+      closeCheckoutModal();
+
+      // Show Invoice Modal
+      document.getElementById('inv-modal-number').innerText = invoiceNumber;
+      document.getElementById('inv-modal-branch').innerText = APP_STATE.branches[APP_STATE.currentBranch].name;
+      document.getElementById('inv-modal-delivery').innerText = deliveryLabel;
+      document.getElementById('inv-modal-total').innerText = formatIDR(grandTotal);
+
+      const invModal = document.getElementById('invoice-modal');
+      invModal.classList.remove('hidden');
+      invModal.classList.add('flex');
+
+      // Update UI components across POS & Stock
+      renderProductCatalog();
+      renderStockMasterTable();
+      renderPosMedicineGrid();
+      renderWebQueue();
+      updateAccountingReports();
+
+      showToast(`Sukses! Invoice #${invoiceNumber} terbit. Stok & Akuntansi terupdate!`);
+    }
+
+    function closeInvoiceModal() {
+      const invModal = document.getElementById('invoice-modal');
+      invModal.classList.add('hidden');
+      invModal.classList.remove('flex');
+    }
+
+    // ----------------------------------------------------------
+    // 9. HYBRID CHATBOT & APOTHECARY ESCALATION (LAYER 1 & 2)
+    // ----------------------------------------------------------
+    function toggleChatDrawer(show) {
+      const drawer = document.getElementById('chat-drawer');
+      const trigger = document.getElementById('floating-chat-trigger');
+
+      if (show) {
+        drawer.classList.remove('hidden');
+        trigger.classList.add('hidden');
+        renderChatMessages();
+      } else {
+        drawer.classList.add('hidden');
+        trigger.classList.remove('hidden');
+      }
+      lucide.createIcons();
+    }
+
+    function openLiveChat(mode = 'ai') {
+      toggleChatDrawer(true);
+      setChatMode(mode);
+    }
+
+    function setChatMode(mode) {
+      APP_STATE.chatMode = mode;
+      const tabAi = document.getElementById('chat-tab-ai');
+      const tabHuman = document.getElementById('chat-tab-human');
+      const title = document.getElementById('chat-title');
+      const subtitle = document.getElementById('chat-subtitle');
+      const avatarBox = document.getElementById('chat-avatar-box');
+      const simBar = document.getElementById('chat-sim-bar');
+      const escalateBtn = document.getElementById('btn-escalate-pharmacist');
+
+      if (mode === 'ai') {
+        tabAi.className = 'px-2.5 py-1 rounded-lg bg-cleanwhite text-royal font-bold text-xs flex items-center gap-1 shadow-sm transition';
+        tabHuman.className = 'px-2.5 py-1 rounded-lg text-white hover:text-cyan-light font-medium text-xs flex items-center gap-1 transition';
+        title.innerText = 'HopeCare AI Symptom Assistant';
+        subtitle.innerText = 'Siap mendeteksi gejala klinis & obat bebas';
+        avatarBox.innerHTML = '<i data-lucide="bot" class="w-5 h-5 text-royal"></i>';
+        simBar.classList.add('hidden');
+        escalateBtn.classList.remove('hidden');
+      } else {
+        tabHuman.className = 'px-2.5 py-1 rounded-lg bg-cleanwhite text-royal font-bold text-xs flex items-center gap-1 shadow-sm transition';
+        tabAi.className = 'px-2.5 py-1 rounded-lg text-white hover:text-cyan-light font-medium text-xs flex items-center gap-1 transition';
+        title.innerText = 'apt. Suci Rahmawati, S.Farm.';
+        subtitle.innerText = `Apoteker PJ Cabang ${APP_STATE.branches[APP_STATE.currentBranch].shortName} • SIPA Aktif`;
+        avatarBox.innerHTML = '<span class="text-xs font-bold text-royal">SR</span>';
+        simBar.classList.remove('hidden');
+        escalateBtn.classList.add('hidden');
+      }
+      lucide.createIcons();
+    }
+
+    function escalateToPharmacist() {
+      setChatMode('pharmacist');
+      
+      // System Handover Banner
+      APP_STATE.chatHistory.push({
+        sender: 'system',
+        text: 'Riwayat keluhan Anda telah diteruskan ke apt. Suci Rahmawati, S.Farm. Anda tidak perlu mengetik ulang.',
+        timestamp: 'Sekarang',
+        card: null
+      });
+
+      // Pharmacist Greeting
+      setTimeout(() => {
+        APP_STATE.chatHistory.push({
+          sender: 'pharmacist',
+          text: `Selamat datang di ruang konsultasi farmasi HopeCare. Saya apt. Suci Rahmawati, siap membantu rekomendasi obat dan telaah dosis resep untuk Anda.`,
+          timestamp: 'Sekarang',
+          card: null
+        });
+        renderChatMessages();
+      }, 500);
+
+      renderChatMessages();
+      showToast('Terhubung langsung dengan apt. Suci Rahmawati, S.Farm.');
+    }
+
+    function sendChatMessage(presetText = null) {
+      const input = document.getElementById('chat-user-input');
+      const text = (presetText || input.value).trim();
+      if (!text) return;
+
+      const now = new Date();
+      const time = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+
+      // Add user message
+      APP_STATE.chatHistory.push({
+        sender: 'user',
+        text: text,
+        timestamp: time,
+        card: null
+      });
+
+      if (!presetText) input.value = '';
+      renderChatMessages();
+
+      // AI Logic or Pharmacist Response
+      if (APP_STATE.chatMode === 'ai') {
+        setTimeout(() => processAiChatResponse(text, time), 600);
+      } else {
+        setTimeout(() => {
+          APP_STATE.chatHistory.push({
+            sender: 'pharmacist',
+            text: `Baik Pak Hendra, pesan Anda kami terima. Silakan unggah foto resep jika ada, atau saya dapat menyarankan sediaan obat sesuai indikasi.`,
+            timestamp: time,
+            card: null
+          });
+          renderChatMessages();
+        }, 800);
+      }
+    }
+
+    function processAiChatResponse(text, time) {
+      const q = text.toLowerCase();
+      let response = '';
+      let recommendedMed = null;
+
+      if (q.includes('demam') || q.includes('pusing') || q.includes('panas') || q.includes('sakit kepala')) {
+        recommendedMed = APP_STATE.medicines.find(m => m.id === 'MED-01');
+        response = 'Untuk meredakan demam dan pusing sakit kepala, Anda dapat mengonsumsi analgesik Paracetamol 500mg. Perbanyak istirahat dan minum air putih hangat.';
+      } else if (q.includes('batuk') || q.includes('flu') || q.includes('pilek') || q.includes('mampet')) {
+        recommendedMed = APP_STATE.medicines.find(m => m.id === 'MED-05');
+        response = 'Untuk keluhan batuk pilek dan hidung tersumbat, sirup antitusif-dekongestan dapat melegakan saluran napas. Hindari minuman dingin.';
+      } else if (q.includes('maag') || q.includes('lambung') || q.includes('perih') || q.includes('mual')) {
+        recommendedMed = APP_STATE.medicines.find(m => m.id === 'MED-04');
+        response = 'Keluhan asam lambung dan perut perih kembung dapat dinetralisir dengan suspensi antasida. Minum 1 jam sebelum makan atau saat perut terasa perih.';
+      } else if (q.includes('alergi') || q.includes('gatal') || q.includes('bersin') || q.includes('biduran')) {
+        recommendedMed = APP_STATE.medicines.find(m => m.id === 'MED-03');
+        response = 'Untuk reaksi alergi gatal dan bersin, antihistamin Cetirizine 10mg dapat meredakan gejala dengan efektif.';
+      } else if (q.includes('jam') || q.includes('buka') || q.includes('operasional')) {
+        response = `Apotek HopeCare ${APP_STATE.branches[APP_STATE.currentBranch].shortName} buka setiap hari pukul 08:00 - 21:00 WIB. Diluar jam tersebut pesanan akan diproses melalui Scheduled Order.`;
+      } else {
+        response = 'Keluhan Anda memerlukan telaah farmasi lebih lanjut. Silakan gunakan tombol "Hubungkan ke Apoteker Cabang" di atas untuk konsultasi resep dokter.';
+      }
+
+      APP_STATE.chatHistory.push({
+        sender: 'ai',
+        text: response,
+        timestamp: time,
+        card: recommendedMed
+      });
+
+      renderChatMessages();
+    }
+
+    function simulatePharmacistApproveRx() {
+      const med = APP_STATE.medicines.find(m => m.id === 'MED-02'); // Amoxicillin 500mg
+      const now = new Date();
+      const time = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+
+      APP_STATE.chatHistory.push({
+        sender: 'pharmacist',
+        text: `Hasil Skrining Klinis: Resep dr. Hartono untuk obat Amoxicillin 500mg telah kami verifikasi LOLOS. Dosis 3×1 kaplet dihabiskan. Item telah saya inject langsung ke chat ini:`,
+        timestamp: time,
+        card: med,
+        isRxApproved: true
+      });
+
+      renderChatMessages();
+      showToast('Simulasi: Apoteker menyetujui & menginjeksi kartu obat Rx');
+    }
+
+    function renderChatMessages() {
+      const body = document.getElementById('chat-body');
+      if (!body) return;
+
+      body.innerHTML = APP_STATE.chatHistory.map(msg => {
+        if (msg.sender === 'system') {
+          return `
+            <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-center text-[11px] leading-relaxed shadow-sm">
+              <i data-lucide="info" class="w-3.5 h-3.5 inline mr-1 text-amber-600"></i>
+              ${msg.text}
+            </div>
+          `;
+        }
+
+        const isUser = msg.sender === 'user';
+        const isPharmacist = msg.sender === 'pharmacist';
+
+        return `
+          <div class="flex gap-2 items-start ${isUser ? 'flex-row-reverse' : ''}">
+            <div class="w-7 h-7 rounded-lg shrink-0 flex items-center justify-center text-[11px] font-bold ${isUser ? 'bg-navy text-cyan' : isPharmacist ? 'bg-royal text-white' : 'bg-cyan text-navy'}">
+              ${isUser ? 'Me' : isPharmacist ? 'Apt' : 'AI'}
+            </div>
+
+            <div class="max-w-[85%] space-y-1.5">
+              <div class="p-3 rounded-2xl ${isUser ? 'rounded-tr-none bg-navy text-white' : 'rounded-tl-none bg-cleanwhite text-slate-800 shadow-sm border border-slate-100'}">
+                <p class="leading-relaxed">${msg.text}</p>
+                
+                ${msg.card ? `
+                  <!-- Mini Product Card inside Chat Bubble -->
+                  <div class="mt-2.5 p-2.5 rounded-xl bg-softblue border border-royal/20 space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <span class="text-[9px] font-bold uppercase ${msg.card.prescription_required ? 'text-rose-600' : 'text-emerald-700'} block">
+                          ${msg.isRxApproved ? '✓ Resep Diverifikasi Apoteker' : msg.card.categoryLabel}
+                        </span>
+                        <h5 class="font-extrabold text-navy text-xs mt-0.5">${msg.card.name}</h5>
+                        <span class="text-[10px] text-slate-500">${formatIDR(msg.card.sell_price)} / ${msg.card.unit.split(' ')[0]}</span>
+                      </div>
+                      <span class="text-[10px] font-bold text-royal bg-white px-2 py-0.5 rounded-md border border-royal/20">
+                        Stok: ${msg.card.stocks[APP_STATE.currentBranch]}
+                      </span>
+                    </div>
+
+                    <button onclick="addToCustomerCart('${msg.card.id}')" class="w-full py-1.5 rounded-lg bg-cyan hover:bg-cyan-hover text-navy font-black text-xs flex items-center justify-center gap-1 shadow-sm transition">
+                      <i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i>
+                      <span>+ Keranjang</span>
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+
+              <span class="text-[9px] text-slate-400 block ${isUser ? 'text-right' : 'text-left'}">${msg.timestamp}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      body.scrollTop = body.scrollHeight;
+      lucide.createIcons();
+    }
+
+    // ----------------------------------------------------------
+    // 10. PRESCRIPTION UPLOAD (CUSTOMER)
+    // ----------------------------------------------------------
+    function openPrescriptionUploadModal() {
+      const modal = document.getElementById('prescription-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closePrescriptionModal() {
+      const modal = document.getElementById('prescription-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handleRxFileSelect(input) {
+      if (input.files && input.files[0]) {
+        document.getElementById('rx-file-label').innerText = `${input.files[0].name} (${(input.files[0].size / 1024 / 1024).toFixed(1)} MB terpilih)`;
+      }
+    }
+
+    function submitCustomerPrescription() {
+      const name = document.getElementById('rx-input-name').value;
+      if (!name) {
+        showToast('Mohon masukkan nama pasien', false);
+        return;
+      }
+
+      closePrescriptionModal();
+      showToast(`Resep untuk ${name} berhasil dikirim! Tim Apoteker segera memverifikasi klinis.`);
+      
+      // Auto escalate to pharmacist in chat
+      openLiveChat('pharmacist');
+      APP_STATE.chatHistory.push({
+        sender: 'system',
+        text: `Lembar resep dari ${name} telah masuk ke antrean Apoteker. Mohon tunggu maksimal 15 menit.`,
+        timestamp: 'Sekarang',
+        card: null
+      });
+      renderChatMessages();
+    }
+
+    // ----------------------------------------------------------
+    // 11. POS CASHIER & ANTIPRENEUR LOGIC (TAB 1)
+    // ----------------------------------------------------------
+    function renderWebQueue() {
+      const container = document.getElementById('web-queue-container');
+      const counter = document.getElementById('pos-queue-counter');
+      if (!container) return;
+
+      counter.innerText = APP_STATE.webOrdersQueue.length;
+
+      if (APP_STATE.webOrdersQueue.length === 0) {
+        container.innerHTML = `<div class="col-span-full py-4 text-center text-xs text-slate-400">Tidak ada pesanan web baru dalam antrean.</div>`;
+        return;
+      }
+
+      container.innerHTML = APP_STATE.webOrdersQueue.map((order, idx) => `
+        <div class="p-3.5 bg-softblue rounded-2xl border border-royal/15 flex items-center justify-between gap-3 text-xs">
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-navy truncate">${order.id}</span>
+              <span class="text-[10px] text-slate-400 font-mono">${order.time}</span>
+            </div>
+            <p class="text-slate-700 font-semibold truncate">${order.customerName} • ${order.delivery}</p>
+            <p class="text-slate-500 text-[11px] truncate">${order.items}</p>
+            <span class="font-black text-royal text-xs block">${formatIDR(order.total)}</span>
+          </div>
+
+          <div class="shrink-0 flex flex-col items-end gap-1.5">
+            <button onclick="toggleQueueStatus(${idx})" class="px-3 py-1 rounded-xl text-xs font-bold transition shadow-sm ${
+              order.status === 'Pesanan Masuk' ? 'bg-amber-500 text-white hover:bg-amber-600' :
+              order.status === 'Disiapkan Apoteker' ? 'bg-royal text-white hover:bg-royal-dark' :
+              'bg-emerald-600 text-white'
+            }">
+              ${order.status}
+            </button>
+            <span class="text-[10px] text-slate-400">Klik ubah status</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function toggleQueueStatus(idx) {
+      const order = APP_STATE.webOrdersQueue[idx];
+      if (order.status === 'Pesanan Masuk') {
+        order.status = 'Disiapkan Apoteker';
+        showToast(`Pesanan ${order.id} sedang disiapkan obatnya`);
+      } else if (order.status === 'Disiapkan Apoteker') {
+        order.status = 'Selesai / Diambil';
+        showToast(`Pesanan ${order.id} selesai & diserahkan`);
+      } else {
+        APP_STATE.webOrdersQueue.splice(idx, 1);
+        showToast(`Pesanan ${order.id} telah selesai & diarsipkan`);
+      }
+      renderWebQueue();
+    }
+
+    function renderPosMedicineGrid(search = '') {
+      const container = document.getElementById('pos-medicine-grid');
+      if (!container) return;
+
+      const filtered = APP_STATE.medicines.filter(m => {
+        const q = search.toLowerCase();
+        return !q || m.name.toLowerCase().includes(q) || m.sku.toLowerCase().includes(q);
+      });
+
+      container.innerHTML = filtered.map(m => {
+        const stock = m.stocks[APP_STATE.currentBranch] || 0;
+        return `
+          <div onclick="addPosItem('${m.id}')" class="p-3 bg-softblue hover:bg-cyan/15 rounded-2xl cursor-pointer border border-slate-200 transition space-y-1">
+            <div class="flex justify-between items-start">
+              <span class="font-extrabold text-navy text-xs line-clamp-1">${m.name}</span>
+              <span class="text-[9px] font-bold ${m.badgeColor} px-1.5 py-0.5 rounded-full border">
+                ${m.category === 'keras' ? 'Rx' : 'Bebas'}
+              </span>
+            </div>
+            <div class="flex justify-between items-center text-xs pt-1">
+              <span class="font-bold text-royal">${formatIDR(m.sell_price)}</span>
+              <span class="${stock <= 10 ? 'text-rose-600 font-bold' : 'text-slate-500'}">Stok: ${stock}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function handlePosSearch(val) {
+      renderPosMedicineGrid(val);
+    }
+
+    function addPosItem(medId) {
+      const med = APP_STATE.medicines.find(m => m.id === medId);
+      if (!med) return;
+
+      const stock = med.stocks[APP_STATE.currentBranch] || 0;
+      const existing = APP_STATE.posCart.find(i => i.id === medId);
+
+      if (existing) {
+        if (existing.qty + 1 > stock) {
+          showToast(`Maksimal stok cabang hanya ${stock}`, false);
+          return;
+        }
+        existing.qty += 1;
+      } else {
+        if (stock < 1) {
+          showToast('Stok obat fisik kosong di cabang ini', false);
+          return;
+        }
+        APP_STATE.posCart.push({ ...med, qty: 1 });
+      }
+
+      renderPosCart();
+    }
+
+    function changePosItemQty(medId, delta) {
+      const item = APP_STATE.posCart.find(i => i.id === medId);
+      const med = APP_STATE.medicines.find(m => m.id === medId);
+      if (!item || !med) return;
+
+      const maxStock = med.stocks[APP_STATE.currentBranch] || 0;
+      const next = item.qty + delta;
+
+      if (next > maxStock) {
+        showToast('Maksimal stok fisik tercapai', false);
+        return;
+      }
+
+      if (next <= 0) {
+        APP_STATE.posCart = APP_STATE.posCart.filter(i => i.id !== medId);
+      } else {
+        item.qty = next;
+      }
+
+      renderPosCart();
+    }
+
+    function renderPosCart() {
+      const list = document.getElementById('pos-cart-items');
+      if (!list) return;
+
+      if (APP_STATE.posCart.length === 0) {
+        list.innerHTML = `<div class="text-center py-8 text-slate-400 text-xs">Belum ada item obat di kasir walk-in.</div>`;
+        updatePosTotals();
+        return;
+      }
+
+      list.innerHTML = APP_STATE.posCart.map(item => `
+        <div class="p-2.5 bg-softblue rounded-xl flex items-center justify-between text-xs border border-slate-100">
+          <div class="flex-1 pr-2 min-w-0">
+            <span class="font-bold text-navy block truncate">${item.name}</span>
+            <span class="text-[11px] text-slate-500">${formatIDR(item.sell_price)} / unit</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <button onclick="changePosItemQty('${item.id}', -1)" class="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center font-bold text-navy">-</button>
+            <span class="w-6 text-center font-bold text-xs">${item.qty}</span>
+            <button onclick="changePosItemQty('${item.id}', 1)" class="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center font-bold text-navy">+</button>
+          </div>
+          <span class="w-20 text-right font-black text-royal text-xs">${formatIDR(item.sell_price * item.qty)}</span>
+        </div>
+      `).join('');
+
+      updatePosTotals();
+    }
+
+    function clearPosCart() {
+      APP_STATE.posCart = [];
+      const cashInput = document.getElementById('pos-cash-received');
+      const discInput = document.getElementById('pos-discount');
+      if (cashInput) cashInput.value = '';
+      if (discInput) discInput.value = '';
+      renderPosCart();
+    }
+
+    function setPosPaymentMethod(method) {
+      APP_STATE.posPaymentMethod = method;
+      ['tunai', 'qris', 'debit'].forEach(m => {
+        const btn = document.getElementById(`pos-pay-${m}`);
+        if (m === method.toLowerCase().split(' ')[0]) {
+          btn.className = 'py-2 rounded-xl bg-royal text-white font-bold text-center transition shadow-sm';
+        } else {
+          btn.className = 'py-2 rounded-xl bg-softblue text-slate-700 hover:text-navy font-semibold text-center transition';
+        }
+      });
+
+      const calc = document.getElementById('pos-cash-calculator');
+      if (method === 'Tunai') {
+        calc.classList.remove('hidden');
+      } else {
+        calc.classList.add('hidden');
+      }
+    }
+
+    function updatePosTotals() {
+      const subtotal = APP_STATE.posCart.reduce((sum, i) => sum + (i.sell_price * i.qty), 0);
+      const discount = Number(document.getElementById('pos-discount')?.value || 0);
+      const grandTotal = Math.max(0, subtotal - discount);
+
+      document.getElementById('pos-subtotal').innerText = formatIDR(subtotal);
+      document.getElementById('pos-grand-total').innerText = formatIDR(grandTotal);
+      calculatePosChange();
+    }
+
+    function calculatePosChange() {
+      const subtotal = APP_STATE.posCart.reduce((sum, i) => sum + (i.sell_price * i.qty), 0);
+      const discount = Number(document.getElementById('pos-discount')?.value || 0);
+      const grandTotal = Math.max(0, subtotal - discount);
+      const received = Number(document.getElementById('pos-cash-received')?.value || 0);
+
+      const changeEl = document.getElementById('pos-cash-change');
+      if (APP_STATE.posPaymentMethod === 'Tunai') {
+        const change = received - grandTotal;
+        if (received >= grandTotal) {
+          changeEl.innerText = formatIDR(change);
+          changeEl.className = 'font-mono font-bold text-emerald-600 text-sm';
+        } else {
+          changeEl.innerText = 'Kurang ' + formatIDR(Math.abs(change));
+          changeEl.className = 'font-mono font-bold text-rose-600 text-xs';
+        }
+      } else {
+        changeEl.innerText = 'Rp 0 (Pas/Digital)';
+        changeEl.className = 'font-mono font-bold text-emerald-600 text-sm';
+      }
+    }
+
+    function executePosCheckout() {
+      if (APP_STATE.posCart.length === 0) {
+        showToast('Keranjang POS masih kosong', false);
+        return;
+      }
+
+      const subtotal = APP_STATE.posCart.reduce((sum, i) => sum + (i.sell_price * i.qty), 0);
+      const discount = Number(document.getElementById('pos-discount')?.value || 0);
+      const grandTotal = Math.max(0, subtotal - discount);
+      const totalHpp = APP_STATE.posCart.reduce((sum, i) => sum + (i.buy_price_hpp * i.qty), 0);
+      const cashReceived = Number(document.getElementById('pos-cash-received')?.value || grandTotal);
+
+      const dateNow = new Date();
+      const dateStr = dateNow.toISOString().replace('T', ' ').substring(0, 19);
+      const txId = 'POS-' + Math.floor(1000 + Math.random() * 9000);
+
+      // 1. DEDUCT BRANCH STOCK
+      APP_STATE.posCart.forEach(posItem => {
+        const med = APP_STATE.medicines.find(m => m.id === posItem.id);
+        if (med) {
+          med.stocks[APP_STATE.currentBranch] = Math.max(0, med.stocks[APP_STATE.currentBranch] - posItem.qty);
+        }
+      });
+
+      // 2. AUTO-JOURNAL PERPETUAL ENTRIES
+      const isCash = APP_STATE.posPaymentMethod === 'Tunai';
+      const debitAccount = isCash ? '1-101 Kas Tunai (Laci Kasir POS)' : '1-102 Bank / Kas Digital (QRIS, VA, Transfer)';
+      
+      if (isCash) APP_STATE.accounts.cash += grandTotal;
+      else APP_STATE.accounts.bank += grandTotal;
+      APP_STATE.accounts.revenue += grandTotal;
+      APP_STATE.accounts.cogs += totalHpp;
+
+      // Sales Entry: [D] Kas/Bank & [K] Penjualan
+      APP_STATE.generalLedger.unshift({
+        id: txId,
+        date: dateStr,
+        branch: APP_STATE.currentBranch,
+        note: `Penjualan Kasir POS (${APP_STATE.posPaymentMethod}) [${APP_STATE.branches[APP_STATE.currentBranch].shortName}]`,
+        account: debitAccount,
+        debit: grandTotal,
+        credit: 0
+      });
+
+      APP_STATE.generalLedger.unshift({
+        id: txId,
+        date: dateStr,
+        branch: APP_STATE.currentBranch,
+        note: `Pendapatan Kasir Walk-in #${txId}`,
+        account: '4-101 Pendapatan Penjualan (POS & Website)',
+        debit: 0,
+        credit: grandTotal
+      });
+
+      // HPP Perpetual Entry: [D] HPP Obat & [K] Persediaan Obat
+      APP_STATE.generalLedger.unshift({
+        id: txId,
+        date: dateStr,
+        branch: APP_STATE.currentBranch,
+        note: `HPP Pengeluaran Obat Kasir (${txId})`,
+        account: '5-101 Harga Pokok Penjualan (HPP Obat)',
+        debit: totalHpp,
+        credit: 0
+      });
+
+      APP_STATE.generalLedger.unshift({
+        id: txId,
+        date: dateStr,
+        branch: APP_STATE.currentBranch,
+        note: `Pengurangan Persediaan Kasir Walk-in (${txId})`,
+        account: '1-103 Persediaan Obat & Alat Kesehatan',
+        debit: 0,
+        credit: totalHpp
+      });
+
+      // 3. SHOW OFFICIAL THERMAL RECEIPT
+      showThermalReceiptModal(txId, subtotal, discount, grandTotal, cashReceived);
+
+      // Reset
+      APP_STATE.posCart = [];
+      document.getElementById('pos-cash-received').value = '';
+      document.getElementById('pos-discount').value = '';
+      renderPosCart();
+      renderStockMasterTable();
+      renderProductCatalog();
+      updateAccountingReports();
+
+      showToast(`Transaksi ${txId} sukses! Struk cetak & Jurnal tercatat.`);
+    }
+
+    function showThermalReceiptModal(txId, subtotal, discount, grandTotal, cashReceived) {
+      document.getElementById('receipt-tx-id').innerText = txId;
+      document.getElementById('receipt-datetime').innerText = new Date().toLocaleString('id-ID');
+      document.getElementById('receipt-subtotal').innerText = formatIDR(subtotal);
+      document.getElementById('receipt-discount').innerText = formatIDR(discount);
+      document.getElementById('receipt-grand').innerText = formatIDR(grandTotal);
+      document.getElementById('receipt-cash').innerText = formatIDR(cashReceived);
+      document.getElementById('receipt-change').innerText = formatIDR(Math.max(0, cashReceived - grandTotal));
+      document.getElementById('receipt-method-label').innerText = APP_STATE.posPaymentMethod + ' Diterima:';
+
+      const itemsContainer = document.getElementById('receipt-items-container');
+      itemsContainer.innerHTML = APP_STATE.posCart.map(item => `
+        <div class="flex justify-between items-baseline text-[11px]">
+          <div>
+            <span>${item.name}</span>
+            <span class="text-[9px] block text-slate-500">${item.qty} × ${formatIDR(item.sell_price)}</span>
+          </div>
+          <span class="font-bold">${formatIDR(item.sell_price * item.qty)}</span>
+        </div>
+      `).join('');
+
+      const modal = document.getElementById('receipt-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeReceiptModal() {
+      const modal = document.getElementById('receipt-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    // ----------------------------------------------------------
+    // 12. PHARMACIST DESK & CHAT WORKSPACE (TAB 2)
+    // ----------------------------------------------------------
+    function sendDeskMessage() {
+      const input = document.getElementById('desk-chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+
+      const deskBox = document.getElementById('desk-chat-history');
+      const now = new Date();
+      const time = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+
+      // Append to Desk View
+      deskBox.innerHTML += `
+        <div class="p-2.5 bg-royal text-white rounded-xl shadow-sm max-w-[80%] ml-auto">
+          <span class="font-bold text-cyan block text-[11px]">apt. Suci Rahmawati (Anda):</span>
+          <span>${text}</span>
+        </div>
+      `;
+      deskBox.scrollTop = deskBox.scrollHeight;
+      input.value = '';
+
+      // Also forward to customer live chat
+      APP_STATE.chatHistory.push({
+        sender: 'pharmacist',
+        text: text,
+        timestamp: time,
+        card: null
+      });
+      renderChatMessages();
+
+      showToast('Pesan edukasi farmasi terkirim langsung ke layar pasien');
+    }
+
+    function sendApprovedRxToChat(medId) {
+      const med = APP_STATE.medicines.find(m => m.id === medId);
+      const now = new Date();
+      const time = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+
+      APP_STATE.chatHistory.push({
+        sender: 'pharmacist',
+        text: `Resep terverifikasi resmi oleh Apoteker: ${med.name}. Silakan tambahkan ke keranjang untuk ditebus:`,
+        timestamp: time,
+        card: med,
+        isRxApproved: true
+      });
+      renderChatMessages();
+      showToast(`Kartu ${med.name} berhasil di-inject ke chat pasien`);
+    }
+
+    function approvePrescriptionInDesk(rxId, medId) {
+      sendApprovedRxToChat(medId);
+      showToast(`Resep ${rxId} lolos verifikasi klinis & dikirim ke pasien!`);
+    }
+
+    // ----------------------------------------------------------
+    // 13. STOCK MANAGEMENT & PBF RESTOCK (TAB 3)
+    // ----------------------------------------------------------
+    function renderStockMasterTable(search = '') {
+      const tbody = document.getElementById('stock-master-tbody');
+      if (!tbody) return;
+
+      let totalValuation = 0;
+      let lowStockCount = 0;
+
+      const filtered = APP_STATE.medicines.filter(m => {
+        const q = search.toLowerCase();
+        return !q || m.name.toLowerCase().includes(q) || m.sku.toLowerCase().includes(q) || m.batch_no.toLowerCase().includes(q);
+      });
+
+      tbody.innerHTML = filtered.map(m => {
+        const stock = m.stocks[APP_STATE.currentBranch] || 0;
+        const valuation = stock * m.buy_price_hpp;
+        totalValuation += valuation;
+        if (stock < 15) lowStockCount++;
+
+        return `
+          <tr class="hover:bg-softblue/60 transition">
+            <td class="p-3.5">
+              <span class="font-extrabold text-navy block text-xs">${m.name}</span>
+              <span class="text-[10px] text-slate-400 font-mono">${m.sku} • ${m.brand}</span>
+            </td>
+            <td class="p-3.5">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${m.badgeColor}">${m.categoryLabel}</span>
+            </td>
+            <td class="p-3.5 font-mono text-[11px] text-slate-600">${m.batch_no}</td>
+            <td class="p-3.5 font-mono text-[11px] text-slate-600">${m.expired_date}</td>
+            <td class="p-3.5 text-center font-extrabold ${stock <= 10 ? 'text-rose-600' : 'text-navy'} text-xs">
+              ${stock}
+            </td>
+            <td class="p-3.5 text-right font-mono text-slate-700">${formatIDR(m.buy_price_hpp)}</td>
+            <td class="p-3.5 text-right font-mono font-bold text-royal">${formatIDR(m.sell_price)}</td>
+            <td class="p-3.5 text-center">
+              ${stock <= 0 ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">Habis</span>' :
+                stock < 15 ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Menipis</span>' :
+                '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Aman</span>'}
+            </td>
+            <td class="p-3.5 text-center">
+              <button onclick="quickRestockStock('${m.id}')" class="px-2.5 py-1 rounded-lg bg-softblue hover:bg-cyan/20 text-navy font-bold text-[11px] border border-slate-200 transition">
+                +10 Unit
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('stock-kpi-valuation').innerText = formatIDR(totalValuation);
+      document.getElementById('stock-kpi-low').innerText = `${lowStockCount} Produk`;
+      document.getElementById('acc-inventory-val').innerText = formatIDR(totalValuation);
+    }
+
+    function filterStockMasterTable(val) {
+      renderStockMasterTable(val);
+    }
+
+    function quickRestockStock(medId) {
+      const med = APP_STATE.medicines.find(m => m.id === medId);
+      if (!med) return;
+
+      med.stocks[APP_STATE.currentBranch] += 10;
+      const totalCost = med.buy_price_hpp * 10;
+      const dateStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+
+      // Deduct cash or bank
+      APP_STATE.accounts.cash -= totalCost;
+
+      // Journal entry: [D] 1-103 Persediaan & [K] 1-101 Kas Tunai
+      APP_STATE.generalLedger.unshift({
+        id: 'RST-' + Math.floor(100 + Math.random() * 900),
+        date: dateStr,
+        branch: APP_STATE.currentBranch,
+        note: `Quick Restock 10 Unit ${med.name}`,
+        account: '1-103 Persediaan Obat & Alat Kesehatan',
+        debit: totalCost,
+        credit: 0
+      });
+
+      APP_STATE.generalLedger.unshift({
+        id: 'RST-' + Math.floor(100 + Math.random() * 900),
+        date: dateStr,
+        branch: APP_STATE.currentBranch,
+        note: `Pembayaran Kas Restock ${med.name}`,
+        account: '1-101 Kas Tunai (Laci Kasir POS)',
+        debit: 0,
+        credit: totalCost
+      });
+
+      renderStockMasterTable();
+      renderProductCatalog();
+      renderPosMedicineGrid();
+      updateAccountingReports();
+
+      showToast(`+10 Unit ${med.name} masuk stok cabang.`);
+    }
+
+    function openRestockModal() {
+      const select = document.getElementById('restock-product-select');
+      select.innerHTML = APP_STATE.medicines.map(m => `
+        <option value="${m.id}">${m.name} (Stok: ${m.stocks[APP_STATE.currentBranch]} unit)</option>
+      `).join('');
+
+      handleRestockProductSelect(APP_STATE.medicines[0].id);
+
+      const modal = document.getElementById('restock-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeRestockModal() {
+      const modal = document.getElementById('restock-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handleRestockProductSelect(medId) {
+      const med = APP_STATE.medicines.find(m => m.id === medId);
+      if (med) {
+        document.getElementById('restock-hpp').value = med.buy_price_hpp;
+        calculateRestockTotal();
+      }
+    }
+
+    function calculateRestockTotal() {
+      const qty = Number(document.getElementById('restock-qty')?.value || 0);
+      const hpp = Number(document.getElementById('restock-hpp')?.value || 0);
+      const total = qty * hpp;
+      document.getElementById('restock-total-calc').innerText = formatIDR(total);
+    }
+
+    function executeRestockPurchase() {
+      const medId = document.getElementById('restock-product-select').value;
+      const targetBranch = document.getElementById('restock-branch-select').value;
+      const qty = Number(document.getElementById('restock-qty').value || 0);
+      const hpp = Number(document.getElementById('restock-hpp').value || 0);
+      const supplier = document.getElementById('restock-supplier-name').value || 'PBF Distributor';
+      const payMethod = document.getElementById('restock-payment-method').value;
+
+      const med = APP_STATE.medicines.find(m => m.id === medId);
+      if (!med || qty <= 0) return;
+
+      // Update Stock & HPP
+      med.stocks[targetBranch] += qty;
+      med.buy_price_hpp = hpp;
+
+      const totalInvoice = qty * hpp;
+      const dateStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+      const txId = 'PBF-' + Math.floor(1000 + Math.random() * 9000);
+
+      // Perpetual Auto-Journal: [D] 1-103 Persediaan
+      APP_STATE.generalLedger.unshift({
+        id: txId,
+        date: dateStr,
+        branch: targetBranch,
+        note: `Penerimaan Pembelian Obat ${med.name} (${supplier})`,
+        account: '1-103 Persediaan Obat & Alat Kesehatan',
+        debit: totalInvoice,
+        credit: 0
+      });
+
+      // Credit Side
+      if (payMethod === 'kas') {
+        APP_STATE.accounts.cash -= totalInvoice;
+        APP_STATE.generalLedger.unshift({
+          id: txId,
+          date: dateStr,
+          branch: targetBranch,
+          note: `Pembayaran Kas Pembelian PBF (${supplier})`,
+          account: '1-101 Kas Tunai (Laci Kasir POS)',
+          debit: 0,
+          credit: totalInvoice
+        });
+      } else if (payMethod === 'bank') {
+        APP_STATE.accounts.bank -= totalInvoice;
+        APP_STATE.generalLedger.unshift({
+          id: txId,
+          date: dateStr,
+          branch: targetBranch,
+          note: `Transfer Bank Faktur PBF (${supplier})`,
+          account: '1-102 Bank / Kas Digital (QRIS, VA, Transfer)',
+          debit: 0,
+          credit: totalInvoice
+        });
+      } else {
+        APP_STATE.accounts.payable += totalInvoice;
+        APP_STATE.generalLedger.unshift({
+          id: txId,
+          date: dateStr,
+          branch: targetBranch,
+          note: `Utang Dagang Faktur PBF Tempo 30 Hari (${supplier})`,
+          account: '2-101 Utang Dagang (Pembelian Stok Tempo PBF)',
+          debit: 0,
+          credit: totalInvoice
+        });
+      }
+
+      closeRestockModal();
+      renderStockMasterTable();
+      renderProductCatalog();
+      renderPosMedicineGrid();
+      updateAccountingReports();
+
+      showToast(`Faktur ${txId} dari ${supplier} sukses dicatat. +${qty} unit masuk stok!`);
+    }
+
+    // ----------------------------------------------------------
+    // 14. OPERATIONAL EXPENSES & ACCOUNTING REPORTS (TAB 4)
+    // ----------------------------------------------------------
+    function openOperationalExpenseModal() {
+      const modal = document.getElementById('expense-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeExpenseModal() {
+      const modal = document.getElementById('expense-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function executeSaveExpense() {
+      const cat = document.getElementById('expense-category').value;
+      const amt = Number(document.getElementById('expense-amount').value || 0);
+      const source = document.getElementById('expense-pay-source').value;
+
+      if (!cat || amt <= 0) return;
+
+      APP_STATE.accounts.expenses += amt;
+      const txId = 'EXP-' + Math.floor(100 + Math.random() * 900);
+      const dateStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+
+      // Debit Beban Operasional 6-101
+      APP_STATE.generalLedger.unshift({
+        id: txId,
+        date: dateStr,
+        branch: APP_STATE.currentBranch,
+        note: `Beban Operasional: ${cat}`,
+        account: '6-101 Beban Operasional Toko',
+        debit: amt,
+        credit: 0
+      });
+
+      // Credit Kas or Bank
+      if (source === 'kas') {
+        APP_STATE.accounts.cash -= amt;
+        APP_STATE.generalLedger.unshift({
+          id: txId,
+          date: dateStr,
+          branch: APP_STATE.currentBranch,
+          note: `Pembayaran Kas: ${cat}`,
+          account: '1-101 Kas Tunai (Laci Kasir POS)',
+          debit: 0,
+          credit: amt
+        });
+      } else {
+        APP_STATE.accounts.bank -= amt;
+        APP_STATE.generalLedger.unshift({
+          id: txId,
+          date: dateStr,
+          branch: APP_STATE.currentBranch,
+          note: `Pembayaran Bank: ${cat}`,
+          account: '1-102 Bank / Kas Digital (QRIS, VA, Transfer)',
+          debit: 0,
+          credit: amt
+        });
+      }
+
+      closeExpenseModal();
+      updateAccountingReports();
+      showToast(`Beban ${cat} sebesar ${formatIDR(amt)} berhasil dicatat`);
+    }
+
+    function handleAccountingBranchFilter(filterBranch) {
+      updateAccountingReports(filterBranch);
+    }
+
+    function updateAccountingReports(branchFilter = 'smg') {
+      const filter = document.getElementById('acc-branch-filter')?.value || branchFilter;
+
+      // Filtered Journal
+      const filteredLedger = (filter === 'all') 
+        ? APP_STATE.generalLedger 
+        : APP_STATE.generalLedger.filter(e => !e.branch || e.branch === filter);
+
+      // Render Journal Table
+      const tbody = document.getElementById('journal-master-tbody');
+      if (tbody) {
+        tbody.innerHTML = filteredLedger.slice(0, 20).map(j => `
+          <tr class="hover:bg-softblue/60 transition">
+            <td class="p-3.5">
+              <span class="font-extrabold text-navy block text-xs">${j.id}</span>
+              <span class="text-[10px] text-slate-400 font-mono">${j.date}</span>
+            </td>
+            <td class="p-3.5 text-slate-700">${j.note}</td>
+            <td class="p-3.5 font-bold text-royal">${j.account}</td>
+            <td class="p-3.5 text-right font-mono ${j.debit > 0 ? 'text-navy font-bold' : 'text-slate-400'}">
+              ${j.debit > 0 ? formatIDR(j.debit) : '-'}
+            </td>
+            <td class="p-3.5 text-right font-mono ${j.credit > 0 ? 'text-navy font-bold' : 'text-slate-400'}">
+              ${j.credit > 0 ? formatIDR(j.credit) : '-'}
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      // Calculations for P&L
+      const revenue = APP_STATE.accounts.revenue;
+      const cogs = APP_STATE.accounts.cogs;
+      const gross = revenue - cogs;
+      const expenses = APP_STATE.accounts.expenses;
+      const net = gross - expenses;
+
+      document.getElementById('pl-revenue').innerText = formatIDR(revenue);
+      document.getElementById('pl-cogs').innerText = formatIDR(cogs);
+      document.getElementById('pl-gross').innerText = formatIDR(gross);
+      document.getElementById('pl-expense').innerText = formatIDR(expenses);
+      document.getElementById('pl-net').innerText = formatIDR(net);
+
+      // Calculations for Cashflow
+      const cash = APP_STATE.accounts.cash;
+      const bank = APP_STATE.accounts.bank;
+      document.getElementById('cashflow-cash').innerText = formatIDR(cash);
+      document.getElementById('cashflow-bank').innerText = formatIDR(bank);
+      document.getElementById('cashflow-in').innerText = '+ ' + formatIDR(revenue);
+      document.getElementById('cashflow-out').innerText = '- ' + formatIDR(expenses);
+      document.getElementById('cashflow-total').innerText = formatIDR(cash + bank);
+
+      // Payable
+      document.getElementById('acc-payable-val').innerText = formatIDR(APP_STATE.accounts.payable);
+    }
+  </script>
+</body>
+</html>

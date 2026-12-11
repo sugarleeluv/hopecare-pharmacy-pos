@@ -70,28 +70,40 @@ export async function POST(request: NextRequest) {
         where: { branchId_productId: { branchId, productId } },
       });
 
-      const updatedInv = existingInv
-        ? await tx.branchInventory.update({
-            where: { id: existingInv.id },
-            data: {
-              stockQty: { increment: qty },
-              buyPriceHpp,
-              sellPrice: sellPrice ?? existingInv.sellPrice,
-              batchNo: batchNo ?? existingInv.batchNo,
-              expiredDate: expiredDate ?? existingInv.expiredDate,
-            },
-          })
-        : await tx.branchInventory.create({
-            data: {
-              branchId,
-              productId,
-              stockQty: qty,
-              buyPriceHpp,
-              sellPrice: sellPrice ?? Math.round(buyPriceHpp * 1.35),
-              batchNo: batchNo ?? `${product.sku.slice(0, 4)}-NEW`,
-              expiredDate: expiredDate ?? "2028-12",
-            },
-          });
+      let updatedInv;
+      if (existingInv) {
+        const totalUnits = existingInv.stockQty + qty;
+        const newAvgHpp =
+          totalUnits > 0
+            ? Math.round(
+                (existingInv.stockQty * existingInv.buyPriceHpp + qty * buyPriceHpp) /
+                  totalUnits
+              )
+            : buyPriceHpp;
+
+        updatedInv = await tx.branchInventory.update({
+          where: { id: existingInv.id },
+          data: {
+            stockQty: { increment: qty },
+            buyPriceHpp: newAvgHpp,
+            sellPrice: sellPrice ?? existingInv.sellPrice,
+            batchNo: batchNo ?? existingInv.batchNo,
+            expiredDate: expiredDate ?? existingInv.expiredDate,
+          },
+        });
+      } else {
+        updatedInv = await tx.branchInventory.create({
+          data: {
+            branchId,
+            productId,
+            stockQty: qty,
+            buyPriceHpp,
+            sellPrice: sellPrice ?? Math.round(buyPriceHpp * 1.35),
+            batchNo: batchNo ?? `${product.sku.slice(0, 4)}-NEW`,
+            expiredDate: expiredDate ?? "2028-12",
+          },
+        });
+      }
 
       const journals = await postRestockPerpetualJournals(tx, {
         journalRef,

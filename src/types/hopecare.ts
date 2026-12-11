@@ -46,7 +46,7 @@ export interface CatalogProductDTO {
   expiredDate: string;
   stockQty: number;
   minStockAlert: number;
-  buyPriceHpp: number;
+  buyPriceHpp?: number;
   sellPrice: number;
   isLowStock: boolean;
 }
@@ -58,9 +58,11 @@ export interface CartItem {
   brand: string;
   unit: string;
   drugClassification: "bebas" | "bebas_terbatas" | "keras";
+  imageUrl?: string | null;
   sellPrice: number;
-  buyPriceHpp: number;
+  buyPriceHpp?: number;
   stockQty: number;
   qty: number;
   isRxApproved?: boolean;
+  consultationId?: string;
 }

@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Branch {
@@ -46,6 +47,7 @@ model User {
   pharmacistConsultations Consultation[] @relation("PharmacistConsultations")
   transactions            Transaction[]
 
+  @@index([branchId, role])
   @@map("users")
 }
 
@@ -104,11 +106,14 @@ model Consultation {
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
-  customer   User?                 @relation("CustomerConsultations", fields: [customerId], references: [id], onDelete: SetNull)
-  pharmacist User?                 @relation("PharmacistConsultations", fields: [pharmacistId], references: [id], onDelete: SetNull)
-  branch     Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  messages   ConsultationMessage[]
+  customer     User?                 @relation("CustomerConsultations", fields: [customerId], references: [id], onDelete: SetNull)
+  pharmacist   User?                 @relation("PharmacistConsultations", fields: [pharmacistId], references: [id], onDelete: SetNull)
+  branch       Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  messages     ConsultationMessage[]
+  transactions Transaction[]
 
+  @@index([branchId, updatedAt])
+  @@index([customerId])
   @@map("consultations")
 }
 
@@ -125,6 +130,7 @@ model ConsultationMessage {
 
   consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
 
+  @@index([consultationId, createdAt])
   @@map("consultation_messages")
 }
 
@@ -133,6 +139,7 @@ model Transaction {
   invoiceNumber   String   @unique @map("invoice_number")
   branchId        String   @map("branch_id")
   customerId      String?  @map("customer_id")
+  consultationId  String?  @map("consultation_id")
   customerName    String   @map("customer_name")
   customerPhone   String?  @map("customer_phone")
   deliveryAddress String?  @map("delivery_address")
@@ -152,11 +159,14 @@ model Transaction {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  branch             Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branch             Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
   customer           User?               @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  consultation       Consultation?       @relation(fields: [consultationId], references: [id], onDelete: SetNull)
   items              TransactionItem[]
   accountingJournals AccountingJournal[]
 
+  @@index([branchId, channel, status])
+  @@index([customerId])
   @@map("transactions")
 }
 
@@ -175,6 +185,8 @@ model TransactionItem {
   transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
   product     Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
 
+  @@index([transactionId])
+  @@index([productId])
   @@map("transaction_items")
 }
 
@@ -191,7 +203,7 @@ model AccountingJournal {
   description   String
   entryType     String   @map("entry_type") // opening | sales | cogs | restock | expense
 
-  branch      Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branch      Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
   transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
 
   @@index([branchId, entryDate])

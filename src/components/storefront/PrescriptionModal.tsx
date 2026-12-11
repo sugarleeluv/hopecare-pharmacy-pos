@@ -38,10 +38,16 @@ export function PrescriptionModal() {
         const fd = new FormData();
         fd.append("file", file);
         const upRes = await fetch("/api/uploads", { method: "POST", body: fd });
-        if (upRes.ok) {
-          const upJson = await upRes.json();
-          uploadedUrl = upJson.url;
+        if (!upRes.ok) {
+          const upErr = await upRes.json().catch(() => ({}));
+          showToast(
+            upErr.error || "Silakan masuk akun pasien untuk mengunggah resep dokter",
+            "error"
+          );
+          return;
         }
+        const upJson = await upRes.json();
+        uploadedUrl = upJson.url;
       }
 
       const combinedNotes = [

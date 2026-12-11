@@ -43,6 +43,7 @@ interface CompletedInvoice {
 export function DirectCheckoutView() {
   const {
     activeBranch,
+    products,
     cart,
     cartSubtotal,
     updateCartQty,
@@ -67,6 +68,7 @@ export function DirectCheckoutView() {
   const [clinicalNotes, setClinicalNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [invoice, setInvoice] = useState<CompletedInvoice | null>(null);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   // Enforce non-24h operational rule whenever branch open/closed changes
   useEffect(() => {
@@ -114,6 +116,7 @@ export function DirectCheckoutView() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           branchId: activeBranch.id,
+          consultationId: cart.find((ci) => ci.consultationId)?.consultationId ?? null,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           deliveryAddress:
@@ -675,8 +678,28 @@ export function DirectCheckoutView() {
                         key={item.productId}
                         className="flex items-start gap-3 pb-3 border-b border-slate-100 last:border-b-0 last:pb-0 text-xs"
                       >
-                        <div className="w-11 h-11 rounded-xl bg-softblue text-royal flex items-center justify-center shrink-0">
-                          <Pill className="w-5 h-5" />
+                        <div className="w-11 h-11 rounded-xl bg-softblue border border-slate-200/80 text-royal flex items-center justify-center shrink-0 overflow-hidden">
+                          {(() => {
+                            const resolvedImageUrl =
+                              item.imageUrl ??
+                              products.find((p) => p.id === item.productId)?.imageUrl ??
+                              null;
+                            return resolvedImageUrl && !failedImages[item.productId] ? (
+                              <img
+                                src={resolvedImageUrl}
+                                alt={item.name}
+                                onError={() =>
+                                  setFailedImages((prev) => ({
+                                    ...prev,
+                                    [item.productId]: true,
+                                  }))
+                                }
+                                className="w-full h-full object-contain p-0.5 bg-cleanwhite"
+                              />
+                            ) : (
+                              <Pill className="w-5 h-5" />
+                            );
+                          })()}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">

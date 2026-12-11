@@ -17,9 +17,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     pathname?.startsWith("/admin") || pathname?.startsWith("/staff");
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <TopUtilityBar />
-      {!isInternalRoute && <CustomerNavbar />}
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
+      {isInternalRoute ? <TopUtilityBar /> : <CustomerNavbar />}
       <div className="flex-1 flex flex-col">{children}</div>
       {!isInternalRoute && <Footer />}
       {!isInternalRoute && <CartDrawer />}

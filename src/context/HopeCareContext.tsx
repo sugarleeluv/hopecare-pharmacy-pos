@@ -56,6 +56,11 @@ interface HopeCareContextValue {
 
   toast: ToastState;
   showToast: (message: string, type?: "success" | "error" | "info") => void;
+
+  catalogSearch: string;
+  setCatalogSearch: (q: string) => void;
+  catalogCategory: string;
+  setCatalogCategory: (cat: string) => void;
 }
 
 const HopeCareContext = createContext<HopeCareContextValue | undefined>(undefined);
@@ -83,6 +88,9 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
 
   const [isRxModalOpen, setIsRxModalOpen] = useState(false);
   const [rxModalProduct, setRxModalProduct] = useState<CatalogProductDTO | null>(null);
+
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogCategory, setCatalogCategory] = useState("Semua Produk");
 
   const [toast, setToast] = useState<ToastState>({
     visible: false,
@@ -209,8 +217,8 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
             const cappedQty = match.stockQty > 0 ? Math.min(ci.qty, match.stockQty) : 0;
             return {
               ...ci,
+              imageUrl: match.imageUrl,
               sellPrice: match.sellPrice,
-              buyPriceHpp: match.buyPriceHpp,
               stockQty: match.stockQty,
               qty: cappedQty,
             };
@@ -423,6 +431,10 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
         setActiveConsultationId,
         toast,
         showToast,
+        catalogSearch,
+        setCatalogSearch,
+        catalogCategory,
+        setCatalogCategory,
       }}
     >
       {children}

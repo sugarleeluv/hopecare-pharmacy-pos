@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { generateChatbotResponse } from "@/lib/chatbot";
 import { parseJsonArray } from "@/lib/format";
-import { assertBranchAccess, requireRoles } from "@/lib/auth";
+import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
 
 const postMessageSchema = z.object({
   sender: z.enum(["user", "pharmacist"]),
@@ -19,6 +19,14 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionFromCookies();
+    if (!session) {
+      return NextResponse.json(
+        { error: "Autentikasi diperlukan untuk mengirim pesan konsultasi." },
+        { status: 401 }
+      );
+    }
+
     const { id } = await context.params;
     const body = await request.json();
     const parsed = postMessageSchema.safeParse(body);
@@ -39,13 +47,31 @@ export async function POST(
       return NextResponse.json({ error: "Sesi konsultasi tidak ditemukan" }, { status: 404 });
     }
 
+    // RBAC & Ownership check
+    if (session.role === "customer") {
+      if (consultation.customerId !== session.userId) {
+        return NextResponse.json(
+          { error: "Akses ditolak: Anda tidak berwenang mengirim pesan ke sesi ini." },
+          { status: 403 }
+        );
+      }
+    } else if (session.role === "pharmacist") {
+      const branchErr = assertBranchAccess(session, consultation.branchId);
+      if (branchErr) return branchErr;
+    } else if (session.role !== "super_admin") {
+      return NextResponse.json(
+        { error: "Akses ditolak: Role Anda tidak berwenang mengakses konsultasi klinis." },
+        { status: 403 }
+      );
+    }
+
     const data = parsed.data;
 
     // Strict Segregation of Duties: ONLY licensed Pharmacist may send clinical replies as pharmacist
     if (data.sender === "pharmacist") {
-      const { session, errorResponse } = await requireRoles(["pharmacist"]);
+      const { session: pharmSession, errorResponse } = await requireRoles(["pharmacist"]);
       if (errorResponse) return errorResponse;
-      const branchErr = assertBranchAccess(session, consultation.branchId);
+      const branchErr = assertBranchAccess(pharmSession, consultation.branchId);
       if (branchErr) return branchErr;
     }
 
@@ -81,7 +107,6 @@ export async function POST(
       });
       newMessages.push(aiMessage);
 
-      // If second product also matched, add as quick follow-up card
       if (aiResult.recommendedProducts[1]) {
         const secondRec = aiResult.recommendedProducts[1];
         const secondMsg = await prisma.consultationMessage.create({

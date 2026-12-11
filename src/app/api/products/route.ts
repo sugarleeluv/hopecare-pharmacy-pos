@@ -53,7 +53,6 @@ export async function GET(request: NextRequest) {
           expiredDate: inv.expiredDate,
           stockQty: inv.stockQty,
           minStockAlert: inv.minStockAlert,
-          buyPriceHpp: inv.buyPriceHpp,
           sellPrice: inv.sellPrice,
           isLowStock: inv.stockQty < inv.minStockAlert,
         };

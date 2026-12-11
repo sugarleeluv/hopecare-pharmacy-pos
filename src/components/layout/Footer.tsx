@@ -9,7 +9,7 @@ export function Footer() {
   const { branches, activeBranch, openChat, openRxModal } = useHopeCare();
 
   return (
-    <footer className="bg-navy text-slate-300 py-12 border-t border-navy-light/40 mt-auto">
+    <footer className="bg-[#0B3B60] text-slate-300 py-12 border-t border-white/10 mt-auto">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-4 gap-8 text-xs">
         {/* Brand & Mission */}
         <div className="space-y-3">

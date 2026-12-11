@@ -7,7 +7,8 @@ export const COA = {
   "1-103": { code: "1-103", name: "Persediaan Obat & Alat Kesehatan", category: "Aset Lancar", normal: "debit" },
   "2-101": { code: "2-101", name: "Utang Dagang (Pembelian Stok Tempo ke PBF)", category: "Liabilitas", normal: "credit" },
   "3-101": { code: "3-101", name: "Modal Disetor Pemilik", category: "Ekuitas", normal: "credit" },
-  "4-101": { code: "4-101", name: "Pendapatan Penjualan (POS & Website)", category: "Pendapatan", normal: "credit" },
+  "4-101": { code: "4-101", name: "Pendapatan Penjualan Obat", category: "Pendapatan", normal: "credit" },
+  "4-102": { code: "4-102", name: "Pendapatan Ongkir & Kemasan", category: "Pendapatan", normal: "credit" },
   "5-101": { code: "5-101", name: "Harga Pokok Penjualan (HPP Obat)", category: "Beban Pokok", normal: "debit" },
   "6-101": { code: "6-101", name: "Beban Operasional Toko", category: "Beban Operasional", normal: "debit" },
 } as const;
@@ -36,6 +37,8 @@ export async function postSalePerpetualJournals(
     branchId: string;
     transactionId: string;
     paymentMethod: string;
+    productRevenue: number;
+    shippingAndPackagingRevenue: number;
     totalSales: number;
     totalHpp: number;
     descriptionPrefix: string;
@@ -46,7 +49,7 @@ export async function postSalePerpetualJournals(
   const now = new Date();
 
   const entries: Prisma.AccountingJournalCreateManyInput[] = [
-    // Pair 1: Revenue recognition
+    // Pair 1: Cash/Bank Debit vs Separated Revenue Credits (4-101 & 4-102)
     {
       journalRef: params.journalRef,
       branchId: params.branchId,
@@ -59,7 +62,10 @@ export async function postSalePerpetualJournals(
       description: `${params.descriptionPrefix} (${params.journalRef})`,
       entryType: "sales",
     },
-    {
+  ];
+
+  if (params.productRevenue > 0) {
+    entries.push({
       journalRef: params.journalRef,
       branchId: params.branchId,
       transactionId: params.transactionId,
@@ -67,11 +73,29 @@ export async function postSalePerpetualJournals(
       accountCode: "4-101",
       accountName: COA["4-101"].name,
       debit: 0,
-      credit: params.totalSales,
-      description: `Pendapatan Penjualan ${params.journalRef}`,
+      credit: params.productRevenue,
+      description: `Pendapatan Penjualan Obat ${params.journalRef}`,
       entryType: "sales",
-    },
-    // Pair 2: Perpetual COGS & Inventory reduction
+    });
+  }
+
+  if (params.shippingAndPackagingRevenue > 0) {
+    entries.push({
+      journalRef: params.journalRef,
+      branchId: params.branchId,
+      transactionId: params.transactionId,
+      entryDate: now,
+      accountCode: "4-102",
+      accountName: COA["4-102"].name,
+      debit: 0,
+      credit: params.shippingAndPackagingRevenue,
+      description: `Pendapatan Ongkir & Kemasan ${params.journalRef}`,
+      entryType: "sales",
+    });
+  }
+
+  // Pair 2: Perpetual COGS & Inventory reduction
+  entries.push(
     {
       journalRef: params.journalRef,
       branchId: params.branchId,
@@ -95,8 +119,8 @@ export async function postSalePerpetualJournals(
       credit: params.totalHpp,
       description: `Pengurangan Persediaan Obat (${params.journalRef})`,
       entryType: "cogs",
-    },
-  ];
+    }
+  );
 
   await tx.accountingJournal.createMany({ data: entries });
   return entries;
@@ -251,7 +275,7 @@ export async function computeFinancialReports(branchId?: string | null) {
       inventoryLedgerBalance += j.debit - j.credit;
     } else if (j.accountCode === "2-101") {
       accountsPayable += j.credit - j.debit;
-    } else if (j.accountCode === "4-101") {
+    } else if (j.accountCode === "4-101" || j.accountCode === "4-102") {
       revenue += j.credit - j.debit;
     } else if (j.accountCode === "5-101") {
       cogs += j.debit - j.credit;

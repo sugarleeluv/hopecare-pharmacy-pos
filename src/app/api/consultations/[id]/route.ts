@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { generateJournalRef, parseJsonArray } from "@/lib/format";
-import { assertBranchAccess, requireRoles } from "@/lib/auth";
+import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
 
 const patchConsultationSchema = z.object({
   action: z.enum(["escalate", "switch_ai", "approve_rx", "reject_rx", "upload_rx", "close"]),
@@ -18,6 +18,14 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionFromCookies();
+    if (!session) {
+      return NextResponse.json(
+        { error: "Autentikasi diperlukan untuk memperbarui sesi konsultasi." },
+        { status: 401 }
+      );
+    }
+
     const { id } = await context.params;
     const body = await request.json();
     const parsed = patchConsultationSchema.safeParse(body);
@@ -38,8 +46,34 @@ export async function PATCH(
       return NextResponse.json({ error: "Sesi konsultasi tidak ditemukan" }, { status: 404 });
     }
 
+    // RBAC & Ownership check
+    if (session.role === "customer") {
+      if (consultation.customerId !== session.userId) {
+        return NextResponse.json(
+          { error: "Akses ditolak: Anda tidak berwenang mengakses sesi konsultasi ini." },
+          { status: 403 }
+        );
+      }
+    } else if (session.role === "pharmacist") {
+      const branchErr = assertBranchAccess(session, consultation.branchId);
+      if (branchErr) return branchErr;
+    } else if (session.role !== "super_admin") {
+      return NextResponse.json(
+        { error: "Akses ditolak: Role Anda tidak berwenang mengakses konsultasi klinis." },
+        { status: 403 }
+      );
+    }
+
     const { action, productId, signaNote, prescriptionImageUrl, prescriptionNotes, pharmacistNote } =
       parsed.data;
+
+    if (action === "approve_rx" || action === "reject_rx") {
+      // Strict Segregation of Duties: ONLY licensed Pharmacist (SIPA) on assigned branch may verify prescriptions
+      const { session: pharmSession, errorResponse } = await requireRoles(["pharmacist"]);
+      if (errorResponse) return errorResponse;
+      const branchErr = assertBranchAccess(pharmSession, consultation.branchId);
+      if (branchErr) return branchErr;
+    }
 
     if (action === "escalate") {
       const pharmacist = await prisma.user.findFirst({
@@ -119,14 +153,6 @@ export async function PATCH(
       });
 
       return NextResponse.json({ consultation: updated });
-    }
-
-    if (action === "approve_rx" || action === "reject_rx") {
-      // Strict Segregation of Duties: ONLY licensed Pharmacist (SIPA) on assigned branch may verify prescriptions
-      const { session, errorResponse } = await requireRoles(["pharmacist"]);
-      if (errorResponse) return errorResponse;
-      const branchErr = assertBranchAccess(session, consultation.branchId);
-      if (branchErr) return branchErr;
     }
 
     if (action === "approve_rx") {

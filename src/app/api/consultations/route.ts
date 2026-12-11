@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { generateJournalRef, parseJsonArray } from "@/lib/format";
+import { getSessionFromCookies } from "@/lib/auth";
 
 const createConsultationSchema = z.object({
   branchId: z.string().min(1),
@@ -15,12 +16,40 @@ const createConsultationSchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
+    const session = await getSessionFromCookies();
+    if (!session) {
+      return NextResponse.json(
+        { error: "Autentikasi diperlukan untuk mengakses sesi konsultasi." },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const branchId = searchParams.get("branchId");
     const mode = searchParams.get("mode");
 
     const where: Record<string, unknown> = {};
-    if (branchId && branchId !== "all") where.branchId = branchId;
+
+    if (session.role === "super_admin") {
+      if (branchId && branchId !== "all") where.branchId = branchId;
+    } else if (session.role === "pharmacist") {
+      if (!session.branchId) {
+        return NextResponse.json(
+          { error: "Akun apoteker belum terhubung dengan cabang." },
+          { status: 403 }
+        );
+      }
+      where.branchId = session.branchId;
+    } else if (session.role === "customer") {
+      where.customerId = session.userId;
+      if (branchId && branchId !== "all") where.branchId = branchId;
+    } else {
+      return NextResponse.json(
+        { error: "Akses ditolak: Role Anda tidak berwenang mengakses konsultasi klinis." },
+        { status: 403 }
+      );
+    }
+
     if (mode && mode !== "all") where.mode = mode;
 
     const consultations = await prisma.consultation.findMany({
@@ -46,7 +75,7 @@ export async function GET(request: NextRequest) {
       take: 50,
     });
 
-    // Hydrate recommended product snapshots for messages
+    // Hydrate recommended product snapshots for messages (without leaking buyPriceHpp)
     const productIds = new Set<string>();
     for (const c of consultations) {
       for (const m of c.messages) {
@@ -57,12 +86,19 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const effectiveBranchFilter =
+      session.role === "pharmacist"
+        ? session.branchId
+        : branchId && branchId !== "all"
+        ? branchId
+        : undefined;
+
     const inventories =
       productIds.size > 0
         ? await prisma.branchInventory.findMany({
             where: {
               productId: { in: Array.from(productIds) },
-              ...(branchId && branchId !== "all" ? { branchId } : {}),
+              ...(effectiveBranchFilter ? { branchId: effectiveBranchFilter } : {}),
             },
             include: { product: true },
           })
@@ -90,7 +126,6 @@ export async function GET(request: NextRequest) {
                 unit: inv.product.unit,
                 drugClassification: inv.product.drugClassification,
                 sellPrice: inv.sellPrice,
-                buyPriceHpp: inv.buyPriceHpp,
                 stockQty: inv.stockQty,
               }
             : null,
@@ -110,6 +145,14 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const session = await getSessionFromCookies();
+    if (!session) {
+      return NextResponse.json(
+        { error: "Autentikasi diperlukan untuk memulai konsultasi." },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json();
     const parsed = createConsultationSchema.safeParse(body);
 
@@ -130,6 +173,12 @@ export async function POST(request: NextRequest) {
       where: { branchId: branch.id, role: "pharmacist" },
     });
 
+    // Always bind customerId from authenticated session for customers (prevents IDOR)
+    const resolvedCustomerId =
+      session.role === "customer" ? session.userId : data.customerId ?? session.userId;
+    const resolvedCustomerName =
+      session.role === "customer" ? session.name : data.customerName;
+
     const hasPrescription = Boolean(data.prescriptionImageUrl || data.prescriptionNotes);
     const rxCode = hasPrescription ? generateJournalRef("RX", branch.code) : null;
     const effectiveMode = hasPrescription ? "pharmacist_live" : data.mode;
@@ -141,7 +190,7 @@ export async function POST(request: NextRequest) {
     }> = [
       {
         sender: "ai",
-        content: `Halo ${data.customerName}! Saya Asisten Kesehatan HopeCare AI untuk Cabang ${branch.shortName}. Ceritakan gejala yang dirasakan atau pilih topik keluhan cepat di bawah ini.`,
+        content: `Halo ${resolvedCustomerName}! Saya Asisten Kesehatan HopeCare AI untuk Cabang ${branch.shortName}. Ceritakan gejala yang dirasakan atau pilih topik keluhan cepat di bawah ini.`,
       },
     ];
 
@@ -171,8 +220,8 @@ export async function POST(request: NextRequest) {
     const consultation = await prisma.consultation.create({
       data: {
         rxCode,
-        customerId: data.customerId ?? null,
-        customerName: data.customerName,
+        customerId: resolvedCustomerId,
+        customerName: resolvedCustomerName,
         customerPhone: data.customerPhone ?? null,
         branchId: branch.id,
         pharmacistId: pharmacist?.id ?? null,

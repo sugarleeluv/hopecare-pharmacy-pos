@@ -111,6 +111,8 @@ export function OrderTrackingView() {
         if (res.ok) {
           const data = await res.json();
           setOrders(data.transactions || []);
+        } else {
+          setOrders([]);
         }
       } finally {
         setLoading(false);

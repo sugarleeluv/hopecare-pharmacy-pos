@@ -8,6 +8,7 @@ import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/a
 const createTransactionSchema = z.object({
   branchId: z.string().min(1),
   customerId: z.string().optional().nullable(),
+  consultationId: z.string().optional().nullable(),
   customerName: z.string().min(1).default("Pelanggan Walk-In"),
   customerPhone: z.string().optional().nullable(),
   deliveryAddress: z.string().optional().nullable(),
@@ -37,6 +38,7 @@ const createTransactionSchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
+    const session = await getSessionFromCookies();
     const { searchParams } = new URL(request.url);
     const branchId = searchParams.get("branchId");
     const channel = searchParams.get("channel");
@@ -44,7 +46,80 @@ export async function GET(request: NextRequest) {
     const invoiceNumber = searchParams.get("invoiceNumber")?.trim();
 
     const where: Record<string, unknown> = {};
-    if (branchId && branchId !== "all") where.branchId = branchId;
+
+    if (!session) {
+      // Public unauthenticated access: ONLY exact invoiceNumber lookup with sensitive fields stripped
+      if (!invoiceNumber) {
+        return NextResponse.json(
+          { error: "Autentikasi diperlukan untuk melihat daftar transaksi." },
+          { status: 401 }
+        );
+      }
+      where.invoiceNumber = invoiceNumber;
+
+      const transactions = await prisma.transaction.findMany({
+        where,
+        include: {
+          branch: { select: { id: true, code: true, shortName: true, name: true, address: true } },
+          items: {
+            select: {
+              id: true,
+              productId: true,
+              productName: true,
+              unit: true,
+              qty: true,
+              unitSellPrice: true,
+              lineTotalSales: true,
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      });
+
+      const sanitized = transactions.map((t) => ({
+        id: t.id,
+        invoiceNumber: t.invoiceNumber,
+        branchId: t.branchId,
+        customerName: t.customerName,
+        clinicalNotes: t.clinicalNotes,
+        channel: t.channel,
+        deliveryMethod: t.deliveryMethod,
+        paymentMethod: t.paymentMethod,
+        subtotal: t.subtotal,
+        discount: t.discount,
+        shippingFee: t.shippingFee,
+        packagingFee: t.packagingFee,
+        totalSales: t.totalSales,
+        status: t.status,
+        createdAt: t.createdAt,
+        updatedAt: t.updatedAt,
+        branch: t.branch,
+        items: t.items,
+      }));
+
+      return NextResponse.json({ transactions: sanitized });
+    }
+
+    if (session.role === "super_admin") {
+      if (branchId && branchId !== "all") where.branchId = branchId;
+    } else if (session.role === "cashier_admin") {
+      if (!session.branchId) {
+        return NextResponse.json(
+          { error: "Akun kasir belum terhubung dengan cabang." },
+          { status: 403 }
+        );
+      }
+      where.branchId = session.branchId;
+    } else if (session.role === "customer") {
+      where.customerId = session.userId;
+    } else {
+      return NextResponse.json(
+        { error: "Akses ditolak: Role Anda tidak berwenang mengakses daftar transaksi." },
+        { status: 403 }
+      );
+    }
+
     if (channel && channel !== "all") where.channel = channel;
     if (status && status !== "all") where.status = status;
     if (invoiceNumber) where.invoiceNumber = invoiceNumber;
@@ -58,6 +133,14 @@ export async function GET(request: NextRequest) {
       orderBy: { createdAt: "desc" },
       take: 100,
     });
+
+    if (session.role === "customer") {
+      const sanitizedForCustomer = transactions.map(({ totalHpp: _omitHpp, items, ...rest }) => ({
+        ...rest,
+        items: items.map(({ unitBuyHpp: _u, lineTotalHpp: _l, ...itemRest }) => itemRest),
+      }));
+      return NextResponse.json({ transactions: sanitizedForCustomer });
+    }
 
     return NextResponse.json({ transactions });
   } catch (error) {
@@ -96,7 +179,9 @@ export async function POST(request: NextRequest) {
 
     const currentSession = await getSessionFromCookies();
     const resolvedCustomerId =
-      data.customerId ?? (currentSession?.role === "customer" ? currentSession.userId : null);
+      currentSession?.role === "customer"
+        ? currentSession.userId
+        : data.customerId ?? null;
 
     const branch = await prisma.branch.findUnique({ where: { id: data.branchId } });
     if (!branch) {
@@ -131,7 +216,7 @@ export async function POST(request: NextRequest) {
     }
     const productIds = Array.from(qtyByProduct.keys());
 
-    // Execute atomically: validate Qty_order <= Qty_branch_stock, deduct stock, create transaction & perpetual journals
+    // Execute atomically: validate Rx, validate stock, deduct atomically, create transaction & perpetual journals
     const result = await prisma.$transaction(async (tx) => {
       const inventories = await tx.branchInventory.findMany({
         where: {
@@ -142,6 +227,64 @@ export async function POST(request: NextRequest) {
       });
 
       const invMap = new Map(inventories.map((inv) => [inv.productId, inv]));
+
+      // Hard drug (Obat Keras / Rx) verification for web_online orders
+      if (data.channel === "web_online") {
+        const kerasInventories = Array.from(qtyByProduct.keys())
+          .map((pid) => invMap.get(pid))
+          .filter((inv): inv is NonNullable<typeof inv> => Boolean(inv && inv.product.drugClassification === "keras"));
+
+        if (kerasInventories.length > 0) {
+          if (!data.consultationId) {
+            throw new Error(
+              "RX_ERROR:Pembelian Obat Keras (Rx) secara online wajib melalui konsultasi & verifikasi resep Apoteker (consultationId diperlukan)."
+            );
+          }
+
+          const consultation = await tx.consultation.findUnique({
+            where: { id: data.consultationId },
+            include: {
+              messages: {
+                where: { isRxApproved: true },
+              },
+            },
+          });
+
+          if (!consultation) {
+            throw new Error("RX_ERROR:Sesi konsultasi / resep dokter tidak ditemukan.");
+          }
+          if (consultation.branchId !== branch.id) {
+            throw new Error(
+              "RX_ERROR:Sesi konsultasi resep tidak sesuai dengan cabang tujuan pesanan."
+            );
+          }
+          if (consultation.prescriptionStatus !== "approved") {
+            throw new Error(
+              "RX_ERROR:Resep belum disetujui (approved) oleh Apoteker SIPA."
+            );
+          }
+          if (
+            resolvedCustomerId &&
+            consultation.customerId &&
+            consultation.customerId !== resolvedCustomerId
+          ) {
+            throw new Error(
+              "RX_ERROR:Sesi resep tidak sesuai dengan akun pelanggan yang sedang login."
+            );
+          }
+
+          for (const kerasInv of kerasInventories) {
+            const approvedForProduct = consultation.messages.some(
+              (m) => m.isRxApproved && m.recommendedProductId === kerasInv.productId
+            );
+            if (!approvedForProduct) {
+              throw new Error(
+                `RX_ERROR:Obat Keras ${kerasInv.product.name} belum mendapat persetujuan Apoteker pada sesi konsultasi ini.`
+              );
+            }
+          }
+        }
+      }
 
       let subtotal = 0;
       let totalHpp = 0;
@@ -195,7 +338,9 @@ export async function POST(request: NextRequest) {
       }
 
       const discount = Math.min(data.discount, subtotal);
-      const totalSales = Math.max(0, subtotal - discount + shippingFee + packagingFee);
+      const productRevenue = Math.max(0, subtotal - discount);
+      const shippingAndPackagingRevenue = shippingFee + packagingFee;
+      const totalSales = productRevenue + shippingAndPackagingRevenue;
 
       let cashReceived = data.cashReceived ?? null;
       let changeAmount: number | null = null;
@@ -212,13 +357,16 @@ export async function POST(request: NextRequest) {
         changeAmount = 0;
       }
 
-      // Deduct stock atomically
+      // Atomic stock decrement guarded by gte: requestedQty to prevent overselling under concurrency
       for (const [productId, requestedQty] of qtyByProduct.entries()) {
         const inv = invMap.get(productId)!;
-        await tx.branchInventory.update({
-          where: { id: inv.id },
+        const updated = await tx.branchInventory.updateMany({
+          where: { id: inv.id, stockQty: { gte: requestedQty } },
           data: { stockQty: { decrement: requestedQty } },
         });
+        if (updated.count === 0) {
+          throw new Error(`STOCK_ERROR:Stok ${inv.product.name} tidak mencukupi`);
+        }
       }
 
       const invoiceNumber = generateInvoiceNumber(branch.code, data.channel);
@@ -234,6 +382,7 @@ export async function POST(request: NextRequest) {
           invoiceNumber,
           branchId: branch.id,
           customerId: resolvedCustomerId,
+          consultationId: data.consultationId ?? null,
           customerName: data.customerName,
           customerPhone: data.customerPhone ?? null,
           deliveryAddress: data.deliveryAddress ?? null,
@@ -268,34 +417,48 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      const descriptionPrefix =
-        data.channel === "web_online"
-          ? `Penjualan Web Checkout (${data.paymentMethod.toUpperCase()}) - ${data.customerName}`
-          : `Penjualan Kasir POS (${data.paymentMethod.toUpperCase()}) - ${branch.shortName}`;
+      // Defer perpetual sale journal for cash_counter until cashier marks status = completed
+      let journalsCount = 0;
+      if (data.paymentMethod !== "cash_counter") {
+        const descriptionPrefix =
+          data.channel === "web_online"
+            ? `Penjualan Web Checkout (${data.paymentMethod.toUpperCase()}) - ${data.customerName}`
+            : `Penjualan Kasir POS (${data.paymentMethod.toUpperCase()}) - ${branch.shortName}`;
 
-      const journals = await postSalePerpetualJournals(tx, {
-        journalRef: invoiceNumber,
-        branchId: branch.id,
-        transactionId: transaction.id,
-        paymentMethod: data.paymentMethod,
-        totalSales,
-        totalHpp,
-        descriptionPrefix,
-      });
+        const journals = await postSalePerpetualJournals(tx, {
+          journalRef: invoiceNumber,
+          branchId: branch.id,
+          transactionId: transaction.id,
+          paymentMethod: data.paymentMethod,
+          productRevenue,
+          shippingAndPackagingRevenue,
+          totalSales,
+          totalHpp,
+          descriptionPrefix,
+        });
+        journalsCount = journals.length;
+      }
 
-      return { transaction, journalsCount: journals.length };
+      return { transaction, journalsCount };
     });
 
     return NextResponse.json(
       {
-        message: "Transaksi berhasil diproses, stok cabang dipotong, dan 2 pasang jurnal perpetual tercatat otomatis.",
+        message:
+          data.paymentMethod === "cash_counter"
+            ? "Pesanan Click & Collect tercatat. Stok cabang dikunci; jurnal penjualan akan diposting saat pelunasan di kasir."
+            : "Transaksi berhasil diproses, stok cabang dipotong, dan jurnal perpetual tercatat otomatis.",
         ...result,
       },
       { status: 201 }
     );
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "";
-    if (msg.startsWith("STOCK_ERROR:") || msg.startsWith("PAYMENT_ERROR:")) {
+    if (
+      msg.startsWith("STOCK_ERROR:") ||
+      msg.startsWith("PAYMENT_ERROR:") ||
+      msg.startsWith("RX_ERROR:")
+    ) {
       return NextResponse.json({ error: msg.split(":").slice(1).join(":") }, { status: 400 });
     }
     console.error("POST /api/transactions error:", error);

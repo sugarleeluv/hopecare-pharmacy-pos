@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
-import { postSalePerpetualJournals } from "@/lib/accounting";
+import {
+  createBalancedJournal,
+  postSalePerpetualJournals,
+  recordStockMovement,
+} from "@/lib/accounting";
 
 const updateStatusSchema = z.object({
   status: z.enum([
@@ -93,11 +97,12 @@ export async function PATCH(
           shippingAndPackagingRevenue,
           totalSales: existing.totalSales,
           totalHpp: existing.totalHpp,
+          discountAmount: existing.discount,
           descriptionPrefix: `Pelunasan Kasir Click & Collect - ${existing.customerName}`,
         });
       }
 
-      // Transition to cancelled: restore branch stock & create reversal journals if already journaled
+      // Transition to cancelled: restore branch stock, record StockMovement & create reversal journals if already journaled
       if (nextStatus === "cancelled") {
         for (const item of existing.items) {
           await tx.branchInventory.updateMany({
@@ -108,6 +113,47 @@ export async function PATCH(
             data: {
               stockQty: { increment: item.qty },
             },
+          });
+
+          await recordStockMovement(tx, {
+            branchId: existing.branchId,
+            productId: item.productId,
+            type: "RETURN",
+            qtyIn: item.qty,
+            unitCost: item.unitBuyHpp,
+            referenceId: existing.invoiceNumber,
+            notes: `Pembatalan pesanan (${existing.invoiceNumber})`,
+            skipInventoryUpdate: true,
+          });
+        }
+
+        const originalEntries = await tx.journalEntry.findMany({
+          where: {
+            branchId: existing.branchId,
+            referenceType: "SALE",
+            referenceId: existing.id,
+          },
+          include: {
+            lines: { include: { account: true } },
+          },
+        });
+
+        for (let idx = 0; idx < originalEntries.length; idx += 1) {
+          const orig = originalEntries[idx];
+          await createBalancedJournal(tx, {
+            entryNumber: `REV-${orig.entryNumber}${idx > 0 ? `-${idx + 1}` : ""}`,
+            date: new Date(),
+            branchId: orig.branchId,
+            referenceType: "CORRECTION",
+            referenceId: existing.id,
+            description: `Reversal Pembatalan (${existing.invoiceNumber})`,
+            createdBy: session.name,
+            lines: orig.lines.map((l) => ({
+              accountCode: l.account.code,
+              debit: l.credit,
+              credit: l.debit,
+              memo: l.memo ? `Reversal: ${l.memo}` : "Reversal pembatalan",
+            })),
           });
         }
 
@@ -135,7 +181,9 @@ export async function PATCH(
         data: { status: nextStatus },
         include: { items: true },
       });
-    });
+    },
+    { maxWait: 15000, timeout: 30000 }
+    );
 
     return NextResponse.json({ transaction: updated });
   } catch (error: unknown) {
@@ -149,9 +197,60 @@ export async function PATCH(
         { status: 400 }
       );
     }
+    if (msg.startsWith("PERIOD_CLOSED:") || msg.startsWith("JOURNAL_")) {
+      return NextResponse.json(
+        { error: msg.split(":").slice(1).join(":") },
+        { status: 400 }
+      );
+    }
     console.error("PATCH /api/transactions/[id] error:", error);
     return NextResponse.json(
       { error: "Gagal memperbarui status pesanan" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  _request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { session, errorResponse } = await requireRoles([
+      "cashier_admin",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
+
+    const { id } = await context.params;
+    const existing = await prisma.transaction.findUnique({
+      where: { id },
+      select: { id: true, branchId: true, status: true },
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: "Transaksi tidak ditemukan" }, { status: 404 });
+    }
+
+    const branchErr = assertBranchAccess(session, existing.branchId);
+    if (branchErr) return branchErr;
+
+    if (existing.status !== "PENDING") {
+      return NextResponse.json(
+        {
+          error:
+            "Hanya transaksi berstatus PENDING (Hold) yang dapat dihapus. Gunakan Retur untuk transaksi selesai.",
+        },
+        { status: 400 }
+      );
+    }
+
+    await prisma.transaction.delete({ where: { id } });
+    return NextResponse.json({ message: "Transaksi ditahan berhasil dihapus." });
+  } catch (error) {
+    console.error("DELETE /api/transactions/[id] error:", error);
+    return NextResponse.json(
+      { error: "Gagal menghapus transaksi ditahan" },
       { status: 500 }
     );
   }

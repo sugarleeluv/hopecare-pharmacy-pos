@@ -1,234 +1,167 @@
 ---
 name: Clinical Clarity
+version: '2.0'
+brand: HOPECARE APOTEK
+domain: Multi-Branch Digital Pharmacy, Tele-Pharmacy & Perpetual Accounting POS
+accessibilityTarget: WCAG 2.2 AA (4.5:1 normal text, 3:1 large text/UI/focus)
 colors:
-  surface: '#f5fafd'
-  surface-dim: '#d6dbde'
-  surface-bright: '#f5fafd'
-  surface-container-lowest: '#ffffff'
-  surface-container-low: '#eff4f7'
-  surface-container: '#eaeff2'
-  surface-container-high: '#e4e9ec'
-  surface-container-highest: '#dee3e6'
-  on-surface: '#171c1f'
-  on-surface-variant: '#3d494d'
-  inverse-surface: '#2c3134'
-  inverse-on-surface: '#ecf1f4'
-  outline: '#6d797e'
-  outline-variant: '#bcc9ce'
-  surface-tint: '#00677d'
-  primary: '#00677d'
-  on-primary: '#ffffff'
-  primary-container: '#00b4d8'
-  on-primary-container: '#00414f'
-  inverse-primary: '#4cd6fb'
-  secondary: '#006399'
-  on-secondary: '#ffffff'
-  secondary-container: '#67bafd'
-  on-secondary-container: '#004972'
-  tertiary: '#495f82'
-  on-tertiary: '#ffffff'
-  tertiary-container: '#90a6cd'
-  on-tertiary-container: '#253b5d'
-  error: '#ba1a1a'
-  on-error: '#ffffff'
-  error-container: '#ffdad6'
-  on-error-container: '#93000a'
-  primary-fixed: '#b3ebff'
-  primary-fixed-dim: '#4cd6fb'
-  on-primary-fixed: '#001f27'
-  on-primary-fixed-variant: '#004e5f'
-  secondary-fixed: '#cde5ff'
-  secondary-fixed-dim: '#94ccff'
-  on-secondary-fixed: '#001d32'
-  on-secondary-fixed-variant: '#004b74'
-  tertiary-fixed: '#d5e3ff'
-  tertiary-fixed-dim: '#b1c7f0'
-  on-tertiary-fixed: '#001c3b'
-  on-tertiary-fixed-variant: '#314769'
-  background: '#f5fafd'
-  on-background: '#171c1f'
-  surface-variant: '#dee3e6'
+  # Brand Anchors
+  navy-900: '#0B2545'       # Deep Navy: primary headings, structural chrome, POS sidebar, high-contrast ink on Cyan CTA (15.39:1 on #FFFFFF)
+  navy-800: '#0A4D7C'       # Ocean Blue: hover state for Deep Navy buttons, tabular emphasis (8.88:1 on #FFFFFF)
+  royal-600: '#0077B6'      # Royal Blue: secondary actions, active nav borders, progressive highlights (4.87:1 on #FFFFFF)
+  royal-700: '#005F94'      # Royal Blue Hover/Text: high-contrast link/border hover (6.85:1 on #FFFFFF)
+  cyan-500: '#00B4D8'       # Primary Cyan CTA: interactive trigger paired ONLY with #0B2545 text (6.24:1)
+  cyan-400: '#22C6E5'       # Primary Cyan Hover: paired with #0B2545 text (7.53:1)
+
+  # Tonal Surfaces (60-30-10 Calm Clinical Hierarchy)
+  canvas-base: '#FFFFFF'    # Pure white root canvas, modals, POS inputs, primary data tables
+  surface-tint: '#F4F9FC'   # Soft clinical blue tint for alternating sections, cart/POS summaries, system chat bubbles
+  surface-muted: '#E8F2F8'  # Subtle elevated container for active filter bars & secondary table headers
+  border-subtle: '#E2E8F0'  # Default 1px structural card & table divider
+  border-strong: '#CBD5E1'  # Input field & interactive control resting border
+
+  # Typography Ink
+  ink-primary: '#0B2545'    # Display & section headings
+  ink-body: '#1E293B'       # Primary body copy & clinical instructions (13.79:1 on #F4F9FC)
+  ink-secondary: '#475569'  # Supporting metadata, timestamps, branch addresses (7.58:1 on #FFFFFF)
+  ink-muted: '#64748B'      # Placeholders & subtle captions — minimum passing gray on #FFFFFF (4.76:1)
+
+  # Semantic Clinical & Accounting States (Accessible Text + Tint Pairs >= 5.2:1)
+  success-text: '#047857'   # In-stock, BPOM Bebas, balanced journal, branch open (5.21:1 on #ECFDF5)
+  success-bg: '#ECFDF5'
+  success-accent: '#06D6A0' # Live indicator dots & border accents ONLY (never pair with white text)
+  warning-text: '#92400E'   # Low stock, scheduled order, pending verification (6.37:1 on #FEF3C7)
+  warning-bg: '#FEF3C7'
+  warning-accent: '#FFB703' # Indicator dots & chart accents ONLY (never pair with white text)
+  danger-text: '#B91C1C'    # Hard prescription (Rx), expired/out-of-stock, unbalanced ledger, destructive actions (5.30:1 on #FEE2E2)
+  danger-bg: '#FEE2E2'
+  danger-accent: '#E63946'
+  info-text: '#005F94'      # Bebas Terbatas, digital bank/QRIS channels (6.85:1 on #E0F2FE)
+  info-bg: '#E0F2FE'
+
 typography:
-  headline-xl:
-    fontFamily: Inter
-    fontSize: 40px
-    fontWeight: '700'
-    lineHeight: 48px
-  headline-xl-mobile:
-    fontFamily: Inter
-    fontSize: 30px
-    fontWeight: '700'
-    lineHeight: 38px
-  headline-lg:
-    fontFamily: Inter
-    fontSize: 32px
-    fontWeight: '700'
-    lineHeight: 40px
-  headline-lg-mobile:
-    fontFamily: Inter
-    fontSize: 24px
-    fontWeight: '600'
-    lineHeight: 32px
-  headline-md:
-    fontFamily: Inter
-    fontSize: 24px
-    fontWeight: '600'
-    lineHeight: 32px
-  headline-sm:
-    fontFamily: Inter
-    fontSize: 20px
-    fontWeight: '600'
-    lineHeight: 28px
-  title-md:
-    fontFamily: Inter
-    fontSize: 16px
-    fontWeight: '600'
-    lineHeight: 24px
-  title-sm:
-    fontFamily: Inter
-    fontSize: 14px
-    fontWeight: '600'
-    lineHeight: 20px
-  body-lg:
-    fontFamily: Inter
-    fontSize: 16px
-    fontWeight: '400'
-    lineHeight: 24px
-  body-md:
-    fontFamily: Inter
-    fontSize: 14px
-    fontWeight: '400'
-    lineHeight: 20px
-  body-sm:
-    fontFamily: Inter
-    fontSize: 12px
-    fontWeight: '400'
-    lineHeight: 16px
-  label-lg:
-    fontFamily: Inter
-    fontSize: 14px
-    fontWeight: '600'
-    lineHeight: 20px
-  label-md:
-    fontFamily: Inter
-    fontSize: 12px
-    fontWeight: '500'
-    lineHeight: 16px
-  label-sm:
-    fontFamily: Inter
-    fontSize: 11px
-    fontWeight: '600'
-    lineHeight: 14px
+  font-sans: Inter, system-ui, -apple-system, sans-serif
+  font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace
+  numeric-variant: tabular-nums
+  headline-xl: { size: 40px, weight: 700, lineHeight: 48px, letterSpacing: -0.02em }
+  headline-xl-mobile: { size: 30px, weight: 700, lineHeight: 38px, letterSpacing: -0.02em }
+  headline-lg: { size: 32px, weight: 700, lineHeight: 40px, letterSpacing: -0.015em }
+  headline-md: { size: 24px, weight: 600, lineHeight: 32px, letterSpacing: -0.01em }
+  headline-sm: { size: 20px, weight: 600, lineHeight: 28px }
+  title-md: { size: 16px, weight: 600, lineHeight: 24px }
+  title-sm: { size: 14px, weight: 600, lineHeight: 20px }
+  body-lg: { size: 16px, weight: 400, lineHeight: 24px }
+  body-md: { size: 14px, weight: 400, lineHeight: 20px }
+  body-sm: { size: 12px, weight: 400, lineHeight: 16px, letterSpacing: 0.01em }
+  label-md: { size: 12px, weight: 600, lineHeight: 16px, letterSpacing: 0.01em }
+  label-sm: { size: 11px, weight: 600, lineHeight: 14px, letterSpacing: 0.015em }
+
 rounded:
-  sm: 0.25rem
-  DEFAULT: 0.5rem
-  md: 0.75rem
-  lg: 1rem
-  xl: 1.5rem
-  full: 9999px
+  xs: 0.25rem     # 4px: checkboxes, dense table tags
+  sm: 0.5rem      # 8px: inputs, compact POS buttons
+  md: 0.75rem     # 12px: form cards, dropdown panels
+  lg: 1rem        # 16px: storefront cards, modals, drawers
+  xl: 1.5rem      # 24px: hero container
+  full: 9999px    # pill CTAs, BPOM/status chips, floating launcher
+
 spacing:
-  gutter: 1.5rem
-  gutter-sm: 0.75rem
-  margin: 2rem
-  margin-sm: 1rem
-  space-xs: 0.25rem
-  space-sm: 0.5rem
-  space-md: 1rem
-  space-lg: 1.5rem
-  space-xl: 2.5rem
+  # 8pt base rhythm with 4pt micro-step
+  space-xs: 0.25rem   # 4px
+  space-sm: 0.5rem    # 8px
+  space-md: 1rem      # 16px
+  space-lg: 1.5rem    # 24px
+  space-xl: 2.5rem    # 40px
+  storefront-gutter: 1.5rem
+  pos-dense-gutter: 1rem
+
+motion:
+  duration-instant: 120ms   # button press, POS quantity step
+  duration-fast: 150ms      # hover state, border/color transition
+  duration-modal: 220ms     # drawer & modal enter
+  duration-exit: 160ms      # exit faster than enter
+  easing-standard: cubic-bezier(0.22, 1, 0.36, 1)
+  reduced-motion: honor '@media (prefers-reduced-motion: reduce)'
+
+zIndex:
+  sticky-header: 40
+  floating-assistant: 50
+  drawer: 60
+  modal-backdrop: 70
+  modal-nested: 80
+  toast-alert: 90
 ---
 
 ## Brand & Style
-The design system establishes a clinical, precise, and reassuring interface tailored for digital healthcare, pharmacy management (POS), and tele-pharmacy consultations. It balances medical rigor with approachable digital convenience. 
+**Clinical Clarity v2.0** defines the visual and interaction system for **HOPECARE APOTEK** across two distinct surfaces:
+1. **Patient Storefront & Tele-Pharmacy:** Calm, trustworthy, high-clarity browsing, symptom search, and pharmacist verification without promotional clutter.
+2. **Internal Operations Portal (POS, Inventory, Accounting):** High-density, fatigue-free workspaces engineered for speed, numerical precision (`tabular-nums`), and zero misreads on drug classifications or financial ledgers.
 
 ### Aesthetic Philosophy
-The visual language merges **Modern Corporate** reliability with **Tonal Healthcare Minimalism**. It rejects decorative clutter in favor of high-legibility typographic hierarchies, calm structured surfaces, and purposeful focal accents. The primary atmosphere evokes clinical sterility without coldness—delivering trust, calm efficiency, and clear pharmaceutical transparency.
+The system combines **Modern Corporate Authority** (`#0B2545`) with **Tonal Healthcare Minimalism** (`#F4F9FC` / `#FFFFFF`). Avoid AI-slop gradients (neon/purple/pink) or ungrounded glassmorphism. Depth comes from crisp 1px borders (`#E2E8F0`) and subtle Navy-tinted elevation rather than heavy drop shadows.
 
-### Emotional Target
-- **Authority & Trust:** Users and pharmacy operators feel secure regarding medicine dosages, interactions, and financial transactions.
-- **Speed & Calm:** Pharmacists operating in high-volume environments experience zero cognitive fatigue, supported by high-contrast labels and logical groupings.
-- **Accessible Care:** Patients engaging with consultation services or prescription trackers encounter a supportive, unambiguous digital space.
+### Non-Negotiable Pharmacy & UX Rules
+- **No Color-Only Indicators:** Drug classifications, stock alerts, branch status, and journal balance checks must always combine **color + icon/glyph + explicit text label** (e.g., red dot with `K` + `Obat Keras (Rx)`).
+- **Zero Critical Text Truncation:** Never truncate medication names, active ingredients, dosage instructions (*aturan pakai*), expiry dates, batch numbers, or error messages behind single-line ellipsis without an inline wrap or full-detail view.
+- **Vector Icons Only:** Use a consistent stroke icon family (`lucide-react` at `1.75px–2px` stroke); never use emojis in navigation, badges, or clinical labels. Mark decorative icons beside visible text with `aria-hidden="true"`.
 
-## Colors
-The palette is built around structured blue spectrums to establish clinical authority and high-contrast usability across retail operations and patient workflows.
+---
 
-### Color Hierarchy & Roles
-- **Canvas Base (`#FFFFFF`):** Pure white reserved for the root application canvas, active modal interiors, and primary data tables.
-- **Surface & Cards (`#F4F9FC`):** A soft clinical blue tint used for underlying page background structures, neutral card containers, inactive rows, and subtle structural dividers.
-- **Deep Navy (`#0B2545`):** Structural foundation anchor. Used for primary typography, application headers, persistent POS navigation sidebars, and critical state indicators. Never used as a generic background for interactive components.
-- **Royal Blue (`#0077B6`):** Secondary structural accent. Employed for navigational active indicators, progressive data highlights, secondary button borders, and gradient bridges between the primary CTA and navy chrome.
-- **Cyan / Bright Blue (`#00B4D8`):** Dominant interactive trigger. Dedicated exclusively to primary calls-to-action (CTAs), checkout triggers, floating chatbot widgets, and confirmed status points.
+## Colors & WCAG Contrast Discipline
 
-### Functional Alerts
-- **Medical Warning / Prescription Alert:** `#E63946` for contraindications, expired stock, and destructive actions.
-- **Verification / In-Stock:** `#06D6A0` for approved prescriptions, dispensed medication, and successful payments.
-- **Caution / Expiry Notice:** `#FFB703` for near-expiry medications and pending lab verifications.
+### Surface & Brand Hierarchy
+- **Canvas Base (`#FFFFFF`):** Root application canvas, active modals, data tables, and input controls.
+- **Surface Tint (`#F4F9FC`):** Alternating page bands, POS order baskets, chat system bubbles, and summary strips.
+- **Deep Navy (`#0B2545`):** Primary headings, persistent admin POS sidebar, table headers, and **ink color on Cyan CTAs**.
+- **Royal Blue (`#0077B6` / hover `#005F94`):** Secondary outline buttons, active tab indicators, links, and active input focus rings.
+- **Primary Cyan (`#00B4D8` / hover `#22C6E5`):** Reserved exclusively for primary triggers (**Bayar Sekarang**, **Checkout**, **Bayar POS**, **Chatbot FAB**).
 
-## Typography
-Typographic clarity directly influences patient safety and error prevention in medication management. Inter is deployed systematically across all viewports for its tall x-height, neutral tone, and exceptional numerical distinction.
+> **Critical Contrast Rule:** Never place `#FFFFFF` text on `#00B4D8` (`2.46:1`, fails WCAG AA). Always pair `#00B4D8` backgrounds with **Deep Navy (`#0B2545`)** text (`6.24:1` resting, `7.53:1` hover `#22C6E5`), or use **Deep Navy (`#0B2545`)** background with **`#FFFFFF`** text (`15.39:1`) for authority CTAs.
 
-### Numerical Treatment
-All tabular data, including medication stock, prices, SKUs, and dosage schedules, must leverage tabular figures (`tnum`) to maintain vertical alignment and prevent misinterpretation during rapid POS entries.
+### Verified Functional & BPOM Status Pairs
+- **Obat Bebas / In-Stock / Open / Balanced:** `#ECFDF5` background + `#047857` text (`5.21:1`) + green indicator dot (`#06D6A0`).
+- **Bebas Terbatas / Digital Transfer:** `#E0F2FE` background + `#005F94` text (`6.85:1`) + blue dot (`#0077B6`).
+- **Caution / Low Stock / Scheduled Order:** `#FEF3C7` background + `#92400E` text (`6.37:1`) + amber clock/warning icon.
+- **Obat Keras (Rx) / Out-of-Stock / Unbalanced / Destructive:** `#FEE2E2` background + `#B91C1C` text (`5.30:1`) + red `K` badge or alert icon.
 
-### Hierarchy & Scale Rules
-- **Headlines:** Set exclusively in Deep Navy (`#0B2545`) with medium-tight line-heights for structured header blocks.
-- **Body:** Uses `#1E293B` for high contrast against white/soft-blue canvases, reserving lighter grays strictly for non-critical metadata.
-- **Labels & Microcopy:** Used extensively on dosage tags, batch numbers, and stock status indicators. Tracking is slightly loosened (+0.01em) on sizes 12px and below for enhanced print and screen legibility.
+---
 
-## Layout & Spacing
-The layout model employs a responsive 12-column grid optimized for complex data entry, inventory views, and rapid-response consultation flows.
+## Typography & Numerical Precision
+- **Primary Font:** `Inter` across all viewports (`font-feature-settings: "cv02", "cv03", "cv04", "cv11"` when supported).
+- **Mandatory `tabular-nums`:** Every price (`Rp`), stock quantity, SKU, COA account code, debit/credit column, invoice number, and countdown/clock MUST apply `font-variant-numeric: tabular-nums` (`tabular-nums` in Tailwind) so financial ledgers and POS totals align vertically.
+- **Accessible Ink Floors:** Body copy uses `#1E293B`; secondary metadata uses `#475569` (`7.58:1`); placeholders and subtle captions use `#64748B` (`4.76:1`). Do not use `#94A3B8` for readable text (`2.56:1`).
 
-### Grid & Breakpoints
-- **Desktop (1280px+):** 12 columns, 32px margins, 24px gutters. Standard configuration for the main pharmacy POS terminal, stock reconciliation tables, and consultation split-screens.
-- **Tablet (768px - 1279px):** 8 columns, 24px margins, 16px gutters. Optimized for pharmacist tablet counters, inventory handhelds, and mobile checkout.
-- **Mobile (< 768px):** 4 columns, 16px margins, 12px gutters. Single-column stacks for patient-facing prescription tracking and chat.
+---
 
-### Spacing Rhythm
-Spacing is governed by an 8pt base grid with a 4pt micro-increment (`space-xs`). Component padding never crowds data; cards utilize `space-md` internally for compact POS tiles and `space-lg` for customer-facing views.
+## Dual-Density Layout & Safe Layering
 
-## Elevation & Depth
-Depth in the system is achieved predominantly through **Tonal Layering** supplemented by crisp, low-opacity ambient shadows. The design avoids heavy, muddy drop shadows to maintain a clean clinical environment.
+### 1. Customer Storefront Density (Spacious / Touch-Friendly)
+- **Desktop (`1280px+`):** 12 columns, `max-w-7xl`, `24px` gutters, generous card padding (`16px–24px`).
+- **Touch Targets:** Minimum `44x44px` hit area on all interactive controls (cart steppers, category chips, mobile drawer triggers, floating widget launcher).
+- **Sticky Offset & Bottom Clearance:** Apply `scroll-padding-top: 88px` so anchor/error focus never hides behind the sticky header; reserve `pb-24` on footers so the floating chatbot (`z-50`) never obscures SIPA credentials or legal copy.
 
-### Surface Stacking Tiers
-1. **Base Layer (Level 0):** Canvas `#F4F9FC` with inner panels set to `#FFFFFF`. Flat, un-elevated.
-2. **Structural Panels (Level 1):** Prescription cards, product tiles, and catalog items. Defined by a 1px border (`#E2E8F0` or `#E0EFF7`) paired with a diffused ambient shadow: `0 1px 3px 0 rgba(11, 37, 69, 0.04), 0 1px 2px -1px rgba(11, 37, 69, 0.04)`.
-3. **Hover & Interactive (Level 2):** Focused table rows, interactive drug search dropdowns, floating summary panels: `0 4px 12px -2px rgba(11, 37, 69, 0.08), 0 2px 6px -2px rgba(11, 37, 69, 0.04)`.
-4. **Persistent Overlays & Modals (Level 3):** Telehealth consultation modals, prescription verification sheets: `0 20px 25px -5px rgba(11, 37, 69, 0.12), 0 8px 10px -6px rgba(11, 37, 69, 0.08)`.
-5. **Floating Assistant / Chatbot (Level 4):** Floating action buttons (FAB) and live consultation widgets: `0 12px 28px -4px rgba(0, 180, 216, 0.35)`. Subtle cyan ambient radiance separates the floating entry point from background operational data.
+### 2. Internal Admin POS & Accounting Density (Compact / High-Efficiency)
+- **Workspace Shell:** Persistent `#0B2545` left rail (`256px` on desktop) paired with a sticky `#FFFFFF` operational header (`z-30`) showing active branch, operational open/closed status, and cashier shift status.
+- **Data Tables:** `36px–40px` row height, sticky `#0B2545` headers, right-aligned `tabular-nums` financial columns, alternating hover state `#F8FAFC`, and explicit empty/error states with recovery actions.
 
-## Shapes
-A roundedness level of `2` provides a controlled, approachable geometry. It softens technical interfaces without reducing screen real estate or compromising precision.
+---
 
-### Geometric Application
-- **Base Components (Inputs, Buttons, Badges):** 0.5rem (8px). Ensures comfortable touch targets and clearly delineated input bounds.
-- **Cards & Data Groups:** 0.75rem to 1rem (12px - 16px). Encapsulates information clusters (e.g., patient prescriptions, invoice summaries) into digestible visual units.
-- **Pill Exceptions:** Interactive filter chips, status badges, and the chatbot entry bubble use fully rounded pill silhouettes (`9999px`) to immediately distinguish active controls from structural content.
+## Interaction, Motion & Accessibility
 
-## Components
+### Keyboard Focus & Form Validation
+- **Visible Focus Ring (WCAG 2.2):** Every button, link, input, and modal control must preserve a visible `:focus-visible` indicator (`outline: 2px solid #0077B6; outline-offset: 2px;` or `focus-visible:ring-2 focus-visible:ring-[#0077B6] focus-visible:ring-offset-2`). Never use `outline-none` without a replacement ring.
+- **Inline Validation & Error Summary:** Form fields must show field-level errors (`aria-describedby` + `role="alert"`) and preserve user input on failure. Checkout and accounting submissions must clearly show busy state (`aria-busy="true"`) and display persistent inline errors alongside toast alerts.
+- **Destructive & Period-Lock Confirmations:** Cancelling paid orders, deleting held POS carts, or closing monthly accounting periods (`CLOSED`) requires an explicit confirmation modal detailing financial/inventory impact.
 
-### Buttons
-- **Primary CTA:** Solid Cyan (`#00B4D8`) background, white text (`#FFFFFF`), `font-weight: 600`, radius `0.5rem`. Hover shifts to `#0096B4`. Focus ring: 3px solid `rgba(0, 180, 216, 0.35)`.
-- **Secondary Action:** Transparent fill, 1.5px solid border in Royal Blue (`#0077B6`), text `#0077B6`. Hover adds `#F4F9FC` background.
-- **Tertiary / Ghost:** Text Deep Navy (`#0B2545`), no border, subtle `#F4F9FC` fill on hover.
+### Motion & Reduced-Motion Discipline
+- Animate only `transform` and `opacity` (`120ms–220ms`, `cubic-bezier(0.22, 1, 0.36, 1)`), with exit animations faster than entrances (`160ms`).
+- Avoid layout-shifting scale/padding changes on hover or press (`scale` only on isolated thumbnails/buttons inside fixed bounds).
+- Wrap continuous decorative motion (pulse dots, subtle hero float) in `@media (prefers-reduced-motion: reduce) { animation: none; transition: none; }`.
 
-### Inputs & Dosage Selectors
-- **Text Fields:** Canvas `#FFFFFF`, 1px solid border `#CBD5E1`, text `#0B2545`, placeholder `#94A3B8`, radius `0.5rem`, internal padding `0.625rem 1rem`. Active focus shifts border to `#0077B6` with an inner shadow ring.
-- **Prescription Numeric Controls:** Integrated increment/decrement touch targets for rapid tablet counts and unit calculations.
+---
 
-### Chips & Prescription Badges
-- **Status Chips:** Pill-shaped, `padding: 0.25rem 0.75rem`, `font-size: 12px`, `font-weight: 600`.
-  - *In Stock / Approved:* Background `#E6FBF5`, Text `#059669`.
-  - *Hard Prescription Required (Rx):* Background `#FEE2E2`, Text `#DC2626`.
-  - *Pending Verification:* Background `#FEF3C7`, Text `#D97706`.
-
-### Cards
-- **Product & Medicine Cards:** White canvas (`#FFFFFF`), 1px solid `#E2E8F0`, radius `0.75rem`, interior padding `1rem`. Hover applies Level 2 elevation and a subtle border shift to `#00B4D8`.
-- **POS Order Basket Card:** Soft Blue Tint (`#F4F9FC`), no border, flush edges, interior separator borders in `#E2E8F0`.
-
-### Checkboxes & Radio Controls
-- **Checkboxes:** 18x18px, 4px corner radius, border 1.5px `#94A3B8`. Checked state transitions to Royal Blue (`#0077B6`) with a crisp white checkmark icon.
-- **Radio Buttons:** Concentric circles, active center filled with Royal Blue (`#0077B6`).
-
-### Chatbot & Tele-Pharmacy Widget
-- **Launcher:** Fixed position, 56x56px circular floating button, background Bright Blue (`#00B4D8`), icon white (`#FFFFFF`), surrounded by a gentle pulsing cyan glow.
-- **Dialog Container:** Canvas `#FFFFFF`, Level 4 shadow, 1rem border radius. Header styled in Deep Navy (`#0B2545`) with active pharmacist/bot status indicator in green (`#06D6A0`).
+## Print Specifications (`@media print`)
+Pharmacy operations depend on reliable paper output. All print targets (`#printable-receipt`, `#printable-labels`, `#printable-report`) must enforce:
+- **High-Contrast Ink:** `#000000` / `#0B2545` text on pure `#FFFFFF` background; hide all navigation, sidebars, filter bars, and modal buttons via `.print-hidden`.
+- **80mm Thermal POS Receipt (`#printable-receipt`):** Monospace alignment, `width: 80mm`, explicit subtotal, discount, PPN 11%, payment method, cashier name, and branch SIA/SIPA footer.
+- **Medication Dosage Labels / Etiket Obat (`#printable-labels`):** `break-inside: avoid` per sticker card, containing pharmacy branch, date, patient name, quantity, and highlighted *Aturan Pakai*.
+- **Financial & Stock Reports (`#printable-report`):** `width: 100%`, report title header, branch scope, and date range printed at top of page 1.

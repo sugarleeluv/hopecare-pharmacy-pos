@@ -189,7 +189,7 @@ export function StaffManagementPanel() {
                 Terbitkan Akun Staff Baru
               </h4>
               <p className="text-[11px] text-slate-500">
-                Password di-hash aman menggunakan scrypt
+                Buat akun login resmi untuk staf cabang
               </p>
             </div>
           </div>

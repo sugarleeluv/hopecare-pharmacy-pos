@@ -1,8 +1,18 @@
 "use client";
 
 import React, { useState } from "react";
-import { FileUp, X, UploadCloud, ShieldCheck, Loader2 } from "lucide-react";
+import { FileUp, UploadCloud, ShieldCheck, Loader2 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export function PrescriptionModal() {
   const {
@@ -20,8 +30,6 @@ export function PrescriptionModal() {
   const [notes, setNotes] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  if (!isRxModalOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,31 +101,26 @@ export function PrescriptionModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-[65] bg-navy/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-cleanwhite rounded-3xl shadow-2xl max-w-lg w-full border border-royal/20 p-6 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-cyan text-navy flex items-center justify-center font-bold">
-              <FileUp className="w-5 h-5" />
+    <Dialog open={isRxModalOpen} onOpenChange={(open) => !open && closeRxModal()}>
+      <DialogContent className="sm:max-w-lg rounded-3xl p-6 space-y-4">
+        <DialogHeader className="pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5 pr-6">
+            <div className="w-10 h-10 rounded-xl bg-[#00B4D8] text-[#0B2545] flex items-center justify-center font-bold shrink-0">
+              <FileUp className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="font-black text-navy text-base">Unggah Resep Dokter (Rx)</h3>
-              <p className="text-xs text-slate-500">
+              <DialogTitle className="text-base font-extrabold text-[#0B2545]">
+                Unggah Resep Dokter (Rx)
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#475569]">
                 Verifikasi legalitas &amp; dosis oleh {activeBranch?.pharmacistName}
-              </p>
+              </DialogDescription>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={closeRxModal}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-navy"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        </DialogHeader>
 
         {rxModalProduct && (
-          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900">
+          <div className="p-3 rounded-xl bg-[#FEE2E2] border border-[#FECACA] text-xs text-[#B91C1C]">
             <strong>{rxModalProduct.name}</strong> tergolong{" "}
             <strong>Obat Keras (Wajib Resep Dokter)</strong>. Unggah foto resep atau
             konsultasi dengan Apoteker cabang untuk penebusan resmi.
@@ -126,41 +129,39 @@ export function PrescriptionModal() {
 
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="font-bold text-navy block mb-1">
-                Nama Pasien Sesuai Resep *
-              </label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="rx-patient-name">Nama Pasien Sesuai Resep *</Label>
+              <Input
+                id="rx-patient-name"
                 type="text"
                 required
                 value={patientName}
                 onChange={(e) => setPatientName(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none focus:ring-2 focus:ring-cyan"
+                className="bg-[#F4F9FC] font-semibold"
               />
             </div>
-            <div>
-              <label className="font-bold text-navy block mb-1">No. WhatsApp Aktif</label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="rx-patient-phone">No. WhatsApp Aktif</Label>
+              <Input
+                id="rx-patient-phone"
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none focus:ring-2 focus:ring-cyan"
+                className="bg-[#F4F9FC] font-semibold"
               />
             </div>
           </div>
 
-          <div>
-            <label className="font-bold text-navy block mb-1">
-              Foto / Scan Lembar Resep Dokter (JPG/PNG/PDF, maks. 5MB)
-            </label>
-            <label className="block border-2 border-dashed border-royal/30 hover:border-cyan bg-softblue rounded-2xl p-5 text-center cursor-pointer transition">
-              <UploadCloud className="w-8 h-8 mx-auto text-royal mb-2" />
-              <span className="font-bold text-navy block">
+          <div className="space-y-1.5">
+            <Label>Foto / Scan Lembar Resep Dokter (JPG/PNG/PDF, maks. 5MB)</Label>
+            <label className="block border-2 border-dashed border-[#0077B6]/35 hover:border-[#00B4D8] bg-[#F4F9FC] rounded-2xl p-5 text-center cursor-pointer transition">
+              <UploadCloud className="w-8 h-8 mx-auto text-[#0077B6] mb-2" aria-hidden="true" />
+              <span className="font-bold text-[#0B2545] block">
                 {file
                   ? `${file.name} (${(file.size / 1024).toFixed(1)} KB)`
                   : "Klik untuk pilih foto resep dokter"}
               </span>
-              <span className="text-[11px] text-slate-500 mt-0.5 block">
+              <span className="text-[11px] text-[#475569] mt-0.5 block">
                 Terenkripsi &amp; hanya dilihat oleh Apoteker PJ cabang{" "}
                 {activeBranch?.shortName}
               </span>
@@ -173,21 +174,20 @@ export function PrescriptionModal() {
             </label>
           </div>
 
-          <div>
-            <label className="font-bold text-navy block mb-1">
-              Catatan Klinis / Nama Dokter / Alergi Obat
-            </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="rx-notes">Catatan Klinis / Nama Dokter / Alergi Obat</Label>
             <textarea
+              id="rx-notes"
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Contoh: Resep dari dr. Hartono Sp.PD, tidak ada alergi antibiotik..."
-              className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy focus:outline-none focus:ring-2 focus:ring-cyan"
+              className="w-full px-3.5 py-2 rounded-xl bg-[#F4F9FC] border border-[#CBD5E1] text-xs text-[#0B2545] placeholder:text-[#64748B] focus-visible:border-[#0077B6] focus-visible:ring-2 focus-visible:ring-[#0077B6]/25 outline-none"
             />
           </div>
 
-          <div className="flex items-center gap-1.5 text-[11px] text-royal bg-softblue p-2.5 rounded-xl">
-            <ShieldCheck className="w-4 h-4 shrink-0" />
+          <div className="flex items-center gap-2 text-[11px] text-[#005F94] bg-[#F4F9FC] p-3 rounded-xl border border-[#E2E8F0]">
+            <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>
               Resep akan langsung tampil di Dashboard Apoteker cabang{" "}
               <strong>{activeBranch?.shortName}</strong> untuk verifikasi &amp; injeksi
@@ -195,25 +195,27 @@ export function PrescriptionModal() {
             </span>
           </div>
 
-          <button
+          <Button
             type="submit"
+            variant="cta"
+            size="lg"
             disabled={submitting}
-            className="w-full py-3.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 disabled:opacity-60"
+            className="w-full rounded-xl shadow-md"
           >
             {submitting ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                 <span>Mengirim ke Apoteker...</span>
               </>
             ) : (
               <>
-                <FileUp className="w-4 h-4" />
+                <FileUp className="w-4 h-4" aria-hidden="true" />
                 <span>Kirim Resep &amp; Hubungi Apoteker</span>
               </>
             )}
-          </button>
+          </Button>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

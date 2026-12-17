@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { postSalePerpetualJournals } from "@/lib/accounting";
+import {
+  calculateSaleTax,
+  postSalePerpetualJournals,
+  recordStockMovement,
+} from "@/lib/accounting";
 import { generateInvoiceNumber } from "@/lib/format";
 import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
 
@@ -23,14 +27,33 @@ const createTransactionSchema = z.object({
     "cash_pos",
     "qris_pos",
     "debit_pos",
+    "CASH",
+    "QRIS",
+    "TRANSFER",
+    "CREDIT",
   ]),
   discount: z.number().int().min(0).default(0),
+  applyTax: z.boolean().default(false),
+  hold: z.boolean().default(false),
+  resumeTransactionId: z.string().optional().nullable(),
+  shiftId: z.string().optional().nullable(),
+  memberId: z.string().optional().nullable(),
+  redeemPoints: z.number().int().min(0).default(0),
   cashReceived: z.number().int().min(0).optional().nullable(),
+  creditDetails: z
+    .object({
+      clientName: z.string().min(1),
+      clientContact: z.string().optional().nullable(),
+      dueDate: z.string().min(1),
+    })
+    .optional()
+    .nullable(),
   items: z
     .array(
       z.object({
         productId: z.string().min(1),
         qty: z.number().int().positive("Kuantitas minimal 1"),
+        dosageInstruction: z.string().optional().nullable(),
       })
     )
     .min(1, "Minimal 1 item obat diperlukan"),
@@ -124,23 +147,53 @@ export async function GET(request: NextRequest) {
     if (status && status !== "all") where.status = status;
     if (invoiceNumber) where.invoiceNumber = invoiceNumber;
 
+    if (session.role === "customer") {
+      const customerTransactions = await prisma.transaction.findMany({
+        where,
+        include: {
+          branch: { select: { id: true, code: true, shortName: true, name: true, address: true } },
+          items: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      });
+
+      const sanitizedForCustomer = customerTransactions.map(
+        ({ totalHpp: _omitHpp, items, ...rest }) => ({
+          ...rest,
+          items: items.map(
+            ({ unitBuyHpp: _u, lineTotalHpp: _l, unitCost: _c, ...itemRest }) => itemRest
+          ),
+        })
+      );
+      return NextResponse.json({ transactions: sanitizedForCustomer });
+    }
+
     const transactions = await prisma.transaction.findMany({
       where,
       include: {
-        branch: { select: { id: true, code: true, shortName: true, name: true, address: true } },
+        branch: {
+          select: {
+            id: true,
+            code: true,
+            shortName: true,
+            name: true,
+            address: true,
+            siaNumber: true,
+            pharmacistName: true,
+          },
+        },
         items: true,
+        member: { select: { id: true, name: true, phone: true, points: true } },
+        receivable: true,
+        salesReturns: {
+          include: { items: true },
+          orderBy: { createdAt: "desc" },
+        },
       },
       orderBy: { createdAt: "desc" },
       take: 100,
     });
-
-    if (session.role === "customer") {
-      const sanitizedForCustomer = transactions.map(({ totalHpp: _omitHpp, items, ...rest }) => ({
-        ...rest,
-        items: items.map(({ unitBuyHpp: _u, lineTotalHpp: _l, ...itemRest }) => itemRest),
-      }));
-      return NextResponse.json({ transactions: sanitizedForCustomer });
-    }
 
     return NextResponse.json({ transactions });
   } catch (error) {
@@ -209,15 +262,79 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Aggregate duplicate productIds if any
+    if (data.hold && data.channel !== "pos_offline") {
+      return NextResponse.json(
+        { error: "Tahan transaksi (Hold) hanya tersedia untuk Kasir POS." },
+        { status: 400 }
+      );
+    }
+
+    if (data.channel === "pos_offline" && !data.hold && data.paymentMethod === "CREDIT") {
+      if (!data.creditDetails?.clientName?.trim() || !data.creditDetails?.dueDate) {
+        return NextResponse.json(
+          { error: "Penjualan kredit memerlukan nama instansi/klinik dan tanggal jatuh tempo." },
+          { status: 400 }
+        );
+      }
+      const parsedDue = new Date(data.creditDetails.dueDate);
+      if (Number.isNaN(parsedDue.getTime())) {
+        return NextResponse.json(
+          { error: "Format tanggal jatuh tempo piutang tidak valid." },
+          { status: 400 }
+        );
+      }
+    }
+
+    const isCashPos =
+      data.channel === "pos_offline" &&
+      (data.paymentMethod === "CASH" || data.paymentMethod === "cash_pos");
+
+    let resolvedShiftId: string | null = null;
+    if (data.channel === "pos_offline") {
+      const activeShift = data.shiftId
+        ? await prisma.cashierShift.findFirst({
+            where: { id: data.shiftId, branchId: branch.id, status: "OPEN" },
+          })
+        : await prisma.cashierShift.findFirst({
+            where: { branchId: branch.id, status: "OPEN" },
+            orderBy: { openedAt: "desc" },
+          });
+
+      if (!data.hold && isCashPos && !activeShift) {
+        return NextResponse.json(
+          {
+            error:
+              "Buka shift kasir terlebih dahulu sebelum memproses transaksi tunai.",
+          },
+          { status: 400 }
+        );
+      }
+      resolvedShiftId = activeShift?.id ?? null;
+    }
+
+    // Aggregate duplicate productIds and preserve latest dosageInstruction
     const qtyByProduct = new Map<string, number>();
+    const dosageByProduct = new Map<string, string | null>();
     for (const item of data.items) {
       qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) ?? 0) + item.qty);
+      if (item.dosageInstruction !== undefined) {
+        dosageByProduct.set(item.productId, item.dosageInstruction?.trim() || null);
+      }
     }
     const productIds = Array.from(qtyByProduct.keys());
 
     // Execute atomically: validate Rx, validate stock, deduct atomically, create transaction & perpetual journals
     const result = await prisma.$transaction(async (tx) => {
+      if (data.resumeTransactionId) {
+        const heldTx = await tx.transaction.findUnique({
+          where: { id: data.resumeTransactionId },
+          select: { id: true, branchId: true, status: true },
+        });
+        if (heldTx && heldTx.branchId === branch.id && heldTx.status === "PENDING") {
+          await tx.transaction.delete({ where: { id: heldTx.id } });
+        }
+      }
+
       const inventories = await tx.branchInventory.findMany({
         where: {
           branchId: branch.id,
@@ -295,8 +412,10 @@ export async function POST(request: NextRequest) {
         qty: number;
         unitSellPrice: number;
         unitBuyHpp: number;
+        unitCost: number;
         lineTotalSales: number;
         lineTotalHpp: number;
+        dosageInstruction: string | null;
       }> = [];
 
       for (const [productId, requestedQty] of qtyByProduct.entries()) {
@@ -304,7 +423,7 @@ export async function POST(request: NextRequest) {
         if (!inv) {
           throw new Error(`STOCK_ERROR:Produk tidak tersedia di cabang ${branch.shortName}`);
         }
-        if (requestedQty > inv.stockQty) {
+        if (!data.hold && requestedQty > inv.stockQty) {
           throw new Error(
             `STOCK_ERROR:Stok ${inv.product.name} di ${branch.shortName} tidak mencukupi (diminta ${requestedQty}, tersedia ${inv.stockQty})`
           );
@@ -322,8 +441,10 @@ export async function POST(request: NextRequest) {
           qty: requestedQty,
           unitSellPrice: inv.sellPrice,
           unitBuyHpp: inv.buyPriceHpp,
+          unitCost: inv.buyPriceHpp,
           lineTotalSales,
           lineTotalHpp,
+          dosageInstruction: dosageByProduct.get(productId) ?? null,
         });
       }
 
@@ -337,45 +458,86 @@ export async function POST(request: NextRequest) {
         else shippingFee = 0;
       }
 
-      const discount = Math.min(data.discount, subtotal);
+      // Member lookup & point redemption validation
+      let pointDiscount = 0;
+      if (data.memberId) {
+        const member = await tx.member.findUnique({ where: { id: data.memberId } });
+        if (!member) {
+          throw new Error("MEMBER_ERROR:Member tidak ditemukan.");
+        }
+        if (!data.hold && data.redeemPoints > 0) {
+          if (data.redeemPoints > member.points) {
+            throw new Error(
+              `MEMBER_ERROR:Poin member tidak mencukupi (diminta ${data.redeemPoints}, tersedia ${member.points}).`
+            );
+          }
+          pointDiscount = data.redeemPoints * 100;
+        }
+      } else if (data.redeemPoints > 0) {
+        throw new Error("MEMBER_ERROR:Pilih member terlebih dahulu untuk menukar poin.");
+      }
+
+      const discount = Math.min(data.discount + pointDiscount, subtotal);
       const productRevenue = Math.max(0, subtotal - discount);
+      const taxAmount =
+        data.channel === "pos_offline" && data.applyTax
+          ? calculateSaleTax(subtotal, discount, true)
+          : 0;
       const shippingAndPackagingRevenue = shippingFee + packagingFee;
-      const totalSales = productRevenue + shippingAndPackagingRevenue;
+      const totalSales = productRevenue + taxAmount + shippingAndPackagingRevenue;
 
       let cashReceived = data.cashReceived ?? null;
       let changeAmount: number | null = null;
 
-      if (data.channel === "pos_offline" && data.paymentMethod === "cash_pos") {
+      if (!data.hold && data.channel === "pos_offline" && isCashPos) {
         const received = cashReceived ?? totalSales;
         if (received < totalSales) {
           throw new Error("PAYMENT_ERROR:Nominal uang tunai diterima kurang dari total tagihan POS.");
         }
         cashReceived = received;
         changeAmount = received - totalSales;
-      } else if (data.channel === "pos_offline") {
+      } else if (!data.hold && data.channel === "pos_offline" && data.paymentMethod === "CREDIT") {
+        cashReceived = 0;
+        changeAmount = 0;
+      } else if (!data.hold && data.channel === "pos_offline") {
         cashReceived = totalSales;
         changeAmount = 0;
       }
 
-      // Atomic stock decrement guarded by gte: requestedQty to prevent overselling under concurrency
-      for (const [productId, requestedQty] of qtyByProduct.entries()) {
-        const inv = invMap.get(productId)!;
-        const updated = await tx.branchInventory.updateMany({
-          where: { id: inv.id, stockQty: { gte: requestedQty } },
-          data: { stockQty: { decrement: requestedQty } },
-        });
-        if (updated.count === 0) {
-          throw new Error(`STOCK_ERROR:Stok ${inv.product.name} tidak mencukupi`);
+      const invoiceNumber = generateInvoiceNumber(branch.code, data.channel);
+
+      // Atomic stock decrement & StockMovement only when NOT on Hold
+      if (!data.hold) {
+        for (const [productId, requestedQty] of qtyByProduct.entries()) {
+          const inv = invMap.get(productId)!;
+          const updated = await tx.branchInventory.updateMany({
+            where: { id: inv.id, stockQty: { gte: requestedQty } },
+            data: { stockQty: { decrement: requestedQty } },
+          });
+          if (updated.count === 0) {
+            throw new Error(`STOCK_ERROR:Stok ${inv.product.name} tidak mencukupi`);
+          }
+
+          await recordStockMovement(tx, {
+            branchId: branch.id,
+            productId,
+            type: "SALE",
+            qtyOut: requestedQty,
+            unitCost: inv.buyPriceHpp,
+            referenceId: invoiceNumber,
+            notes: `Penjualan ${data.channel} (${invoiceNumber})`,
+            skipInventoryUpdate: true,
+          });
         }
       }
 
-      const invoiceNumber = generateInvoiceNumber(branch.code, data.channel);
-      const initialStatus =
-        data.channel === "pos_offline"
-          ? "completed"
-          : !branch.isCurrentlyOpen || data.deliveryMethod === "scheduled"
-          ? "scheduled_next_day"
-          : "pending_queue";
+      const initialStatus = data.hold
+        ? "PENDING"
+        : data.channel === "pos_offline"
+        ? "COMPLETED"
+        : !branch.isCurrentlyOpen || data.deliveryMethod === "scheduled"
+        ? "scheduled_next_day"
+        : "pending_queue";
 
       const transaction = await tx.transaction.create({
         data: {
@@ -383,7 +545,13 @@ export async function POST(request: NextRequest) {
           branchId: branch.id,
           customerId: resolvedCustomerId,
           consultationId: data.consultationId ?? null,
+          memberId: data.memberId ?? null,
+          shiftId: resolvedShiftId,
           customerName: data.customerName,
+          cashierName:
+            currentSession && currentSession.role !== "customer"
+              ? currentSession.name
+              : null,
           customerPhone: data.customerPhone ?? null,
           deliveryAddress: data.deliveryAddress ?? null,
           clinicalNotes: data.clinicalNotes ?? null,
@@ -392,9 +560,12 @@ export async function POST(request: NextRequest) {
           paymentMethod: data.paymentMethod,
           subtotal,
           discount,
+          discountAmount: discount,
+          taxAmount,
           shippingFee,
           packagingFee,
           totalSales,
+          totalAmount: totalSales,
           totalHpp,
           cashReceived,
           changeAmount,
@@ -403,6 +574,7 @@ export async function POST(request: NextRequest) {
         },
         include: {
           items: true,
+          member: { select: { id: true, name: true, phone: true, points: true } },
           branch: {
             select: {
               id: true,
@@ -417,37 +589,99 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      // Defer perpetual sale journal for cash_counter until cashier marks status = completed
       let journalsCount = 0;
-      if (data.paymentMethod !== "cash_counter") {
-        const descriptionPrefix =
-          data.channel === "web_online"
-            ? `Penjualan Web Checkout (${data.paymentMethod.toUpperCase()}) - ${data.customerName}`
-            : `Penjualan Kasir POS (${data.paymentMethod.toUpperCase()}) - ${branch.shortName}`;
+      let earnedPoints = 0;
 
-        const journals = await postSalePerpetualJournals(tx, {
-          journalRef: invoiceNumber,
-          branchId: branch.id,
-          transactionId: transaction.id,
-          paymentMethod: data.paymentMethod,
-          productRevenue,
-          shippingAndPackagingRevenue,
-          totalSales,
-          totalHpp,
-          descriptionPrefix,
-        });
-        journalsCount = journals.length;
+      if (!data.hold) {
+        // Defer perpetual sale journal for cash_counter until cashier marks status = completed
+        if (data.paymentMethod !== "cash_counter") {
+          const descriptionPrefix =
+            data.channel === "web_online"
+              ? `Penjualan Web Checkout (${data.paymentMethod.toUpperCase()}) - ${data.customerName}`
+              : `Penjualan Kasir POS (${data.paymentMethod.toUpperCase()}) - ${branch.shortName}`;
+
+          const journals = await postSalePerpetualJournals(tx, {
+            journalRef: invoiceNumber,
+            branchId: branch.id,
+            transactionId: transaction.id,
+            paymentMethod: data.paymentMethod,
+            productRevenue,
+            shippingAndPackagingRevenue,
+            totalSales,
+            totalHpp,
+            discountAmount: discount,
+            taxAmount,
+            descriptionPrefix,
+          });
+          journalsCount = journals.length;
+        }
+
+        // Create Receivable for CREDIT sales
+        if (
+          data.channel === "pos_offline" &&
+          data.paymentMethod === "CREDIT" &&
+          data.creditDetails
+        ) {
+          await tx.receivable.create({
+            data: {
+              transactionId: transaction.id,
+              branchId: branch.id,
+              clientName: data.creditDetails.clientName.trim(),
+              clientContact: data.creditDetails.clientContact?.trim() || null,
+              dueDate: new Date(data.creditDetails.dueDate),
+              totalAmount: totalSales,
+              paidAmount: 0,
+              status: "UNPAID",
+            },
+          });
+        }
+
+        // Process Member PointLedger (Redeem + Earn 1 pt / Rp 10,000 net excluding tax)
+        if (data.memberId) {
+          earnedPoints = Math.floor(Math.max(0, totalSales - taxAmount) / 10000);
+          const netDelta = earnedPoints - data.redeemPoints;
+
+          if (data.redeemPoints > 0) {
+            await tx.pointLedger.create({
+              data: {
+                memberId: data.memberId,
+                type: "REDEEM",
+                pointsDelta: -data.redeemPoints,
+                transactionId: transaction.id,
+              },
+            });
+          }
+          if (earnedPoints > 0) {
+            await tx.pointLedger.create({
+              data: {
+                memberId: data.memberId,
+                type: "EARN",
+                pointsDelta: earnedPoints,
+                transactionId: transaction.id,
+              },
+            });
+          }
+          if (netDelta !== 0) {
+            await tx.member.update({
+              where: { id: data.memberId },
+              data: { points: { increment: netDelta } },
+            });
+          }
+        }
       }
 
-      return { transaction, journalsCount };
-    });
+      return { transaction, journalsCount, earnedPoints };
+    },
+    { maxWait: 15000, timeout: 30000 }
+    );
 
     return NextResponse.json(
       {
-        message:
-          data.paymentMethod === "cash_counter"
-            ? "Pesanan Click & Collect tercatat. Stok cabang dikunci; jurnal penjualan akan diposting saat pelunasan di kasir."
-            : "Transaksi berhasil diproses, stok cabang dipotong, dan jurnal perpetual tercatat otomatis.",
+        message: data.hold
+          ? "Transaksi ditahan (Hold) tanpa memotong stok dan jurnal."
+          : data.paymentMethod === "cash_counter"
+          ? "Pesanan Click & Collect tercatat. Stok cabang dikunci; jurnal penjualan akan diposting saat pelunasan di kasir."
+          : "Transaksi berhasil diproses, stok cabang dipotong, dan jurnal perpetual tercatat otomatis.",
         ...result,
       },
       { status: 201 }
@@ -457,7 +691,10 @@ export async function POST(request: NextRequest) {
     if (
       msg.startsWith("STOCK_ERROR:") ||
       msg.startsWith("PAYMENT_ERROR:") ||
-      msg.startsWith("RX_ERROR:")
+      msg.startsWith("RX_ERROR:") ||
+      msg.startsWith("MEMBER_ERROR:") ||
+      msg.startsWith("PERIOD_CLOSED:") ||
+      msg.startsWith("JOURNAL_")
     ) {
       return NextResponse.json({ error: msg.split(":").slice(1).join(":") }, { status: 400 });
     }

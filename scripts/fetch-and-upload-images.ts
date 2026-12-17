@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
@@ -76,16 +77,84 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function findLocalImageForSku(sku: string): { filePath: string; ext: string; mime: string } | null {
-  for (const [ext, mime] of Object.entries(SUPPORTED_EXT_TO_MIME)) {
-    const candidate = path.join(LOCAL_IMAGES_DIR, `${sku}${ext}`);
-    if (fs.existsSync(candidate)) {
-      const stat = fs.statSync(candidate);
-      if (stat.isFile() && stat.size > 0) {
-        return { filePath: candidate, ext, mime };
-      }
-    }
+function normalizeMatchToken(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function listLocalImageFiles(): Array<{
+  filePath: string;
+  stemNorm: string;
+  ext: string;
+  mime: string;
+}> {
+  if (!fs.existsSync(LOCAL_IMAGES_DIR)) return [];
+  const entries = fs.readdirSync(LOCAL_IMAGES_DIR, { withFileTypes: true });
+  const files: Array<{
+    filePath: string;
+    stemNorm: string;
+    ext: string;
+    mime: string;
+  }> = [];
+
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const ext = path.extname(entry.name).toLowerCase();
+    const mime = SUPPORTED_EXT_TO_MIME[ext];
+    if (!mime) continue;
+
+    const fullPath = path.join(LOCAL_IMAGES_DIR, entry.name);
+    const stat = fs.statSync(fullPath);
+    if (stat.size <= 0) continue;
+
+    const stem = path.basename(entry.name, path.extname(entry.name));
+    files.push({
+      filePath: fullPath,
+      stemNorm: normalizeMatchToken(stem),
+      ext,
+      mime,
+    });
   }
+
+  return files;
+}
+
+function findLocalImageForProduct(
+  product: { sku: string; name: string; brand: string },
+  localFiles: ReturnType<typeof listLocalImageFiles>
+): { filePath: string; ext: string; mime: string } | null {
+  const skuNorm = normalizeMatchToken(product.sku);
+  const nameNorm = normalizeMatchToken(product.name);
+  const firstWordNorm = nameNorm.split(" ")[0] ?? "";
+  const nameWords = new Set(nameNorm.split(" ").filter((w) => w.length >= 3));
+  const brandWords = new Set(
+    normalizeMatchToken(product.brand)
+      .split(" ")
+      .filter((w) => w.length >= 3)
+  );
+
+  // 1. Exact SKU match
+  const bySku = localFiles.find((f) => f.stemNorm === skuNorm);
+  if (bySku) return bySku;
+
+  // 2. Exact full product name match
+  const byFullName = localFiles.find((f) => f.stemNorm === nameNorm);
+  if (byFullName) return byFullName;
+
+  // 3. First word of product name match (e.g. Amlodipine.jpeg, OBH.jpeg, Termometer.jpeg)
+  if (firstWordNorm) {
+    const byFirstWord = localFiles.find((f) => f.stemNorm === firstWordNorm);
+    if (byFirstWord) return byFirstWord;
+  }
+
+  // 4. Token match inside product name or brand
+  const byWord = localFiles.find(
+    (f) => nameWords.has(f.stemNorm) || brandWords.has(f.stemNorm)
+  );
+  if (byWord) return byWord;
+
   return null;
 }
 
@@ -375,11 +444,12 @@ async function main() {
       select: { id: true, sku: true, name: true, brand: true },
       orderBy: { sku: "asc" },
     });
+    const localFiles = listLocalImageFiles();
 
-    console.log(`\nMemproses ${products.length} produk...\n`);
+    console.log(`\nMemproses ${products.length} produk (${localFiles.length} file lokal ditemukan)...\n`);
 
     for (const product of products) {
-      let imageAsset = findLocalImageForSku(product.sku);
+      let imageAsset = findLocalImageForProduct(product, localFiles);
       let source: "LOCAL" | "DOWNLOADED" = "LOCAL";
 
       if (imageAsset) {
@@ -402,13 +472,37 @@ async function main() {
         continue;
       }
 
-      const fileName = `${product.sku}${imageAsset.ext}`;
       const fileBuffer = fs.readFileSync(imageAsset.filePath);
+      const bufferFormat = detectImageTypeFromBuffer(fileBuffer);
+      const actualExt = bufferFormat?.ext ?? imageAsset.ext;
+      const actualMime = bufferFormat?.mime ?? imageAsset.mime;
+      const contentHash = crypto
+        .createHash("sha256")
+        .update(fileBuffer)
+        .digest("hex")
+        .slice(0, 8);
+      const fileName = `${product.sku}-${contentHash}${actualExt}`;
+
+      // Remove any older unhashed or stale-hash objects for this SKU in the bucket
+      const { data: existingObjects } = await supabase.storage
+        .from(BUCKET_NAME)
+        .list("", { limit: 200, search: product.sku });
+      const staleFiles = (existingObjects ?? [])
+        .map((obj) => obj.name)
+        .filter(
+          (name) =>
+            name !== fileName &&
+            (name.startsWith(`${product.sku}.`) || name.startsWith(`${product.sku}-`))
+        );
+      if (staleFiles.length > 0) {
+        await supabase.storage.from(BUCKET_NAME).remove(staleFiles);
+      }
 
       const { error: uploadError } = await supabase.storage
         .from(BUCKET_NAME)
         .upload(fileName, fileBuffer, {
-          contentType: imageAsset.mime,
+          contentType: actualMime,
+          cacheControl: "31536000",
           upsert: true,
         });
 
@@ -464,7 +558,7 @@ async function main() {
         console.log(`  ✗ ${item.sku} (${item.name} | ${item.brand}) -> ${item.reason}`);
       }
       console.log(
-        `\nTip: Simpan foto produk secara manual ke folder:\n  ${LOCAL_IMAGES_DIR}\ndengan nama {SKU}.jpg / {SKU}.png / {SKU}.webp lalu jalankan ulang script ini.`
+        `\nTip: Simpan foto produk secara manual ke folder:\n  ${LOCAL_IMAGES_DIR}\ndengan nama {NamaProduk}.jpg/.png/.webp atau {SKU}.jpg/.png/.webp lalu jalankan ulang script ini.`
       );
     }
     console.log("============================================================\n");

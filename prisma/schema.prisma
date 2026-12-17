@@ -28,6 +28,12 @@ model Branch {
   consultations      Consultation[]
   transactions       Transaction[]
   accountingJournals AccountingJournal[]
+  journalEntries     JournalEntry[]
+  stockMovements     StockMovement[]
+  salesReturns       SalesReturn[]
+  cashierShifts      CashierShift[]
+  receivables        Receivable[]
+  accountingPeriods  AccountingPeriod[]
 
   @@map("branches")
 }
@@ -59,6 +65,7 @@ model Product {
   unit               String
   category           String
   drugClassification String   @map("drug_classification") // bebas | bebas_terbatas | keras
+  activeIngredient   String?  @map("active_ingredient")
   indication         String
   symptomTags        String   @map("symptom_tags") // JSON array of symptom keywords
   imageUrl           String?  @map("image_url")
@@ -66,6 +73,8 @@ model Product {
 
   inventories      BranchInventory[]
   transactionItems TransactionItem[]
+  stockMovements   StockMovement[]
+  salesReturnItems SalesReturnItem[]
 
   @@map("products")
 }
@@ -134,60 +143,292 @@ model ConsultationMessage {
   @@map("consultation_messages")
 }
 
+model Member {
+  id        String   @id @default(cuid())
+  phone     String   @unique
+  name      String
+  points    Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  transactions Transaction[]
+  pointLedgers PointLedger[]
+
+  @@map("members")
+}
+
+model PointLedger {
+  id            String   @id @default(cuid())
+  memberId      String   @map("member_id")
+  type          String   // EARN | REDEEM
+  pointsDelta   Int      @map("points_delta")
+  transactionId String?  @map("transaction_id")
+  notes         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  member      Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([memberId, createdAt])
+  @@map("point_ledgers")
+}
+
+model CashierShift {
+  id           String    @id @default(cuid())
+  branchId     String    @map("branch_id")
+  cashierName  String    @map("cashier_name")
+  openedAt     DateTime  @default(now()) @map("opened_at")
+  closedAt     DateTime? @map("closed_at")
+  openingCash  Int       @map("opening_cash")
+  expectedCash Int       @default(0) @map("expected_cash")
+  actualCash   Int?      @map("actual_cash")
+  variance     Int       @default(0)
+  status       String    @default("OPEN") // OPEN | CLOSED
+  notes        String?
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  branch       Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  transactions Transaction[]
+
+  @@index([branchId, status, openedAt])
+  @@map("cashier_shifts")
+}
+
 model Transaction {
   id              String   @id @default(cuid())
   invoiceNumber   String   @unique @map("invoice_number")
   branchId        String   @map("branch_id")
   customerId      String?  @map("customer_id")
   consultationId  String?  @map("consultation_id")
+  memberId        String?  @map("member_id")
+  shiftId         String?  @map("shift_id")
   customerName    String   @map("customer_name")
+  cashierName     String?  @map("cashier_name")
   customerPhone   String?  @map("customer_phone")
   deliveryAddress String?  @map("delivery_address")
   clinicalNotes   String?  @map("clinical_notes")
   channel         String   // web_online | pos_offline
   deliveryMethod  String   @map("delivery_method") // instant_courier | pickup_store | scheduled | walk_in
-  paymentMethod   String   @map("payment_method") // qris | va_bank | e_wallet | cash_counter | cash_pos | qris_pos | debit_pos
+  paymentMethod   String   @map("payment_method") // CASH | QRIS | TRANSFER | CREDIT | qris | va_bank | e_wallet | cash_counter | cash_pos | qris_pos | debit_pos
   subtotal        Int
   discount        Int      @default(0)
+  discountAmount  Int      @default(0) @map("discount_amount")
+  taxAmount       Int      @default(0) @map("tax_amount")
   shippingFee     Int      @default(0) @map("shipping_fee")
   packagingFee    Int      @default(0) @map("packaging_fee")
   totalSales      Int      @map("total_sales")
+  totalAmount     Int      @default(0) @map("total_amount")
   totalHpp        Int      @map("total_hpp")
   cashReceived    Int?     @map("cash_received")
   changeAmount    Int?     @map("change_amount")
-  status          String   @default("pending_queue") // pending_queue | preparing | ready | completed | scheduled_next_day | cancelled
+  status          String   @default("pending_queue") // PENDING | COMPLETED | PARTIAL_RETURN | RETURNED | pending_queue | preparing | ready | completed | scheduled_next_day | cancelled
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   branch             Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
   customer           User?               @relation(fields: [customerId], references: [id], onDelete: SetNull)
   consultation       Consultation?       @relation(fields: [consultationId], references: [id], onDelete: SetNull)
+  member             Member?             @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  shift              CashierShift?       @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   items              TransactionItem[]
   accountingJournals AccountingJournal[]
+  salesReturns       SalesReturn[]
+  pointLedgers       PointLedger[]
+  receivable         Receivable?
 
   @@index([branchId, channel, status])
   @@index([customerId])
+  @@index([shiftId])
   @@map("transactions")
 }
 
 model TransactionItem {
-  id             String @id @default(cuid())
-  transactionId  String @map("transaction_id")
-  productId      String @map("product_id")
-  productName    String @map("product_name")
-  unit           String
-  qty            Int
-  unitSellPrice  Int    @map("unit_sell_price")
-  unitBuyHpp     Int    @map("unit_buy_hpp")
-  lineTotalSales Int    @map("line_total_sales")
-  lineTotalHpp   Int    @map("line_total_hpp")
+  id                String  @id @default(cuid())
+  transactionId     String  @map("transaction_id")
+  productId         String  @map("product_id")
+  productName       String  @map("product_name")
+  unit              String
+  qty               Int
+  unitSellPrice     Int     @map("unit_sell_price")
+  unitBuyHpp        Int     @map("unit_buy_hpp")
+  unitCost          Int     @default(0) @map("unit_cost")
+  lineTotalSales    Int     @map("line_total_sales")
+  lineTotalHpp      Int     @map("line_total_hpp")
+  dosageInstruction String? @map("dosage_instruction")
 
-  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
-  product     Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  transaction      Transaction       @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  product          Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  salesReturnItems SalesReturnItem[]
 
   @@index([transactionId])
   @@index([productId])
   @@map("transaction_items")
+}
+
+model Account {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  name          String
+  category      String   // ASSET | LIABILITY | EQUITY | REVENUE | COGS | EXPENSE
+  normalBalance String   @map("normal_balance") // DEBIT | CREDIT
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  journalLines JournalLine[]
+
+  @@map("accounts")
+}
+
+model JournalEntry {
+  id            String   @id @default(cuid())
+  entryNumber   String   @unique @map("entry_number")
+  date          DateTime @default(now())
+  branchId      String   @map("branch_id")
+  referenceType String   @map("reference_type") // OPENING | SALE | RETURN | RESTOCK | SHIFT_VARIANCE | EXPENSE | CREDIT_PAYMENT | CORRECTION
+  referenceId   String?  @map("reference_id")
+  description   String
+  isCorrection  Boolean  @default(false) @map("is_correction")
+  createdBy     String?  @map("created_by")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  branch       Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  lines        JournalLine[]
+  salesReturns SalesReturn[]
+
+  @@index([branchId, date])
+  @@index([referenceType, referenceId])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id             String  @id @default(cuid())
+  journalEntryId String  @map("journal_entry_id")
+  accountId      String  @map("account_id")
+  debit          Int     @default(0)
+  credit         Int     @default(0)
+  memo           String?
+
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account      Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([journalEntryId])
+  @@index([accountId])
+  @@map("journal_lines")
+}
+
+model SalesReturn {
+  id              String   @id @default(cuid())
+  returnNumber    String   @unique @map("return_number")
+  transactionId   String   @map("transaction_id")
+  branchId        String   @map("branch_id")
+  reason          String
+  returnNetAmount Int      @map("return_net_amount")
+  taxReversed     Int      @default(0) @map("tax_reversed")
+  refundAmount    Int      @map("refund_amount")
+  cogsReversed    Int      @default(0) @map("cogs_reversed")
+  journalEntryId  String?  @map("journal_entry_id")
+  createdBy       String?  @map("created_by")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  transaction  Transaction       @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  branch       Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  journalEntry JournalEntry?     @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+  items        SalesReturnItem[]
+
+  @@index([branchId, createdAt])
+  @@index([transactionId])
+  @@map("sales_returns")
+}
+
+model SalesReturnItem {
+  id                String @id @default(cuid())
+  salesReturnId     String @map("sales_return_id")
+  transactionItemId String @map("transaction_item_id")
+  productId         String @map("product_id")
+  qty               Int
+  unitRefundPrice   Int    @map("unit_refund_price")
+  unitCost          Int    @map("unit_cost")
+  lineRefundAmount  Int    @map("line_refund_amount")
+  lineCogsReversed  Int    @map("line_cogs_reversed")
+
+  salesReturn     SalesReturn     @relation(fields: [salesReturnId], references: [id], onDelete: Cascade)
+  transactionItem TransactionItem @relation(fields: [transactionItemId], references: [id], onDelete: Restrict)
+  product         Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([salesReturnId])
+  @@index([transactionItemId])
+  @@map("sales_return_items")
+}
+
+model StockMovement {
+  id           String   @id @default(cuid())
+  branchId     String   @map("branch_id")
+  productId    String   @map("product_id")
+  type         String   // OPENING | SALE | RESTOCK | RETURN | ADJUSTMENT
+  qtyIn        Int      @default(0) @map("qty_in")
+  qtyOut       Int      @default(0) @map("qty_out")
+  unitCost     Int      @default(0) @map("unit_cost")
+  balanceAfter Int      @map("balance_after")
+  referenceId  String?  @map("reference_id")
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  branch  Branch  @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([branchId, productId, createdAt])
+  @@map("stock_movements")
+}
+
+model Receivable {
+  id            String   @id @default(cuid())
+  transactionId String   @unique @map("transaction_id")
+  branchId      String   @map("branch_id")
+  clientName    String   @map("client_name")
+  clientContact String?  @map("client_contact")
+  dueDate       DateTime @map("due_date")
+  totalAmount   Int      @map("total_amount")
+  paidAmount    Int      @default(0) @map("paid_amount")
+  status        String   @default("UNPAID") // UNPAID | PARTIAL | PAID
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  transaction Transaction         @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  branch      Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  payments    ReceivablePayment[]
+
+  @@index([branchId, status, dueDate])
+  @@map("receivables")
+}
+
+model ReceivablePayment {
+  id            String   @id @default(cuid())
+  receivableId  String   @map("receivable_id")
+  amount        Int
+  paymentMethod String   @map("payment_method")
+  paidAt        DateTime @default(now()) @map("paid_at")
+  receivedBy    String?  @map("received_by")
+  notes         String?
+
+  receivable Receivable @relation(fields: [receivableId], references: [id], onDelete: Cascade)
+
+  @@index([receivableId, paidAt])
+  @@map("receivable_payments")
+}
+
+model AccountingPeriod {
+  id        String    @id @default(cuid())
+  year      Int
+  month     Int
+  branchId  String    @map("branch_id")
+  status    String    @default("OPEN") // OPEN | CLOSED
+  closedAt  DateTime? @map("closed_at")
+  closedBy  String?   @map("closed_by")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@unique([year, month, branchId])
+  @@map("accounting_periods")
 }
 
 model AccountingJournal {
@@ -196,12 +437,12 @@ model AccountingJournal {
   branchId      String   @map("branch_id")
   transactionId String?  @map("transaction_id")
   entryDate     DateTime @default(now()) @map("entry_date")
-  accountCode   String   @map("account_code") // 1-101 | 1-102 | 1-103 | 2-101 | 3-101 | 4-101 | 5-101 | 6-101
+  accountCode   String   @map("account_code")
   accountName   String   @map("account_name")
   debit         Int      @default(0)
   credit        Int      @default(0)
   description   String
-  entryType     String   @map("entry_type") // opening | sales | cogs | restock | expense
+  entryType     String   @map("entry_type") // opening | sales | cogs | restock | expense | reversal
 
   branch      Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
   transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)

@@ -2,14 +2,88 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Clinical Clarity v2.0 Brand & Surface Tokens */
+  --navy-900: #0B2545;
+  --navy-800: #0A4D7C;
+  --royal-600: #0077B6;
+  --royal-700: #005F94;
+  --cyan-500: #00B4D8;
+  --cyan-400: #22C6E5;
+
+  --canvas-base: #FFFFFF;
+  --surface-tint: #F4F9FC;
+  --surface-muted: #E8F2F8;
+  --border-subtle: #E2E8F0;
+  --border-strong: #CBD5E1;
+
+  --ink-primary: #0B2545;
+  --ink-body: #1E293B;
+  --ink-secondary: #475569;
+  --ink-muted: #64748B;
+
+  --success-text: #047857;
+  --success-bg: #ECFDF5;
+  --success-accent: #06D6A0;
+  --warning-text: #92400E;
+  --warning-bg: #FEF3C7;
+  --warning-accent: #FFB703;
+  --danger-text: #B91C1C;
+  --danger-bg: #FEE2E2;
+  --danger-accent: #E63946;
+  --info-text: #005F94;
+  --info-bg: #E0F2FE;
+
+  --duration-instant: 120ms;
+  --duration-fast: 150ms;
+  --duration-exit: 160ms;
+  --duration-modal: 220ms;
+  --easing-standard: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* shadcn/ui Semantic Tokens mapped to Clinical Clarity v2.0 */
+  --background: #FFFFFF;
+  --foreground: #0B2545;
+  --card: #FFFFFF;
+  --card-foreground: #0B2545;
+  --popover: #FFFFFF;
+  --popover-foreground: #0B2545;
+  --primary: #0B2545;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F4F9FC;
+  --secondary-foreground: #0B2545;
+  --muted: #F4F9FC;
+  --muted-foreground: #475569;
+  --accent: #00B4D8;
+  --accent-foreground: #0B2545;
+  --destructive: #B91C1C;
+  --destructive-foreground: #FFFFFF;
+  --border: #E2E8F0;
+  --input: #CBD5E1;
+  --ring: #0077B6;
+  --radius: 0.75rem;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
+    scroll-padding-top: 88px;
   }
+
   body {
-    background-color: #FFFFFF;
-    color: #1E293B;
+    background-color: var(--canvas-base);
+    color: var(--ink-body);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* WCAG 2.2 AA Focus Visibility */
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #0077B6;
+    outline-offset: 2px;
   }
 }
 
@@ -34,25 +108,109 @@
   background: #F4F9FC;
 }
 ::-webkit-scrollbar-thumb {
-  background: #BCC9CE;
+  background: #CBD5E1;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #0077B6;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 @media print {
+  @page {
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   body * {
     visibility: hidden;
   }
+
   #printable-receipt,
-  #printable-receipt * {
+  #printable-receipt *,
+  #printable-labels,
+  #printable-labels *,
+  #printable-report,
+  #printable-report * {
     visibility: visible;
+    color: #0B2545;
   }
-  #printable-receipt {
+
+  #printable-receipt,
+  #printable-labels,
+  #printable-report {
     position: absolute;
     left: 0;
     top: 0;
-    width: 80mm;
+    background: #FFFFFF !important;
+    box-shadow: none !important;
+  }
+
+  #printable-report {
+    width: 100% !important;
+    max-width: none !important;
+    border: none !important;
+    padding: 0 !important;
+  }
+
+  #printable-report table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  #printable-report th,
+  #printable-report td {
+    border-color: #CBD5E1 !important;
+  }
+
+  #printable-receipt {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+    color: #000000 !important;
+    background: #FFFFFF !important;
+    border: none !important;
+    padding: 2mm !important;
+  }
+
+  #printable-receipt * {
+    color: #000000 !important;
+  }
+
+  #printable-labels {
+    width: 100% !important;
+    max-width: 120mm !important;
+    background: #FFFFFF !important;
+  }
+
+  #printable-labels > div,
+  .break-inside-avoid {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-hidden {
+    display: none !important;
+    visibility: hidden !important;
   }
 }

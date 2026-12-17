@@ -183,6 +183,15 @@ export function HybridChatWidget() {
     if (isChatOpen) scrollToBottom();
   }, [consultation?.messages.length, isChatOpen, scrollToBottom]);
 
+  useEffect(() => {
+    if (!isChatOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeChat();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isChatOpen, closeChat]);
+
   const reloadCurrent = async () => {
     if (!activeBranch || !consultation) return;
     const res = await fetch(
@@ -312,37 +321,38 @@ export function HybridChatWidget() {
 
   return (
     <>
-      {/* FLOATING LAUNCHER BUTTON */}
+      {/* FLOATING LAUNCHER BUTTON (Primary Cyan #00B4D8 + Deep Navy #0B2545 Ink — 6.24:1) */}
       {!isChatOpen && (
         <motion.button
           type="button"
-          initial={{ opacity: 0, scale: 0.9, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          whileHover={{ scale: 1.03, y: -2 }}
-          whileTap={{ scale: 0.96 }}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
           onClick={() => openChat("chatbot")}
-          className="fixed right-5 bottom-5 z-50 px-5 py-3.5 rounded-full bg-[#0B3B60] hover:bg-[#0A4D7C] text-white font-bold shadow-[0_14px_30px_-6px_rgba(11,59,96,0.45)] flex items-center gap-3 transition border border-white/20"
+          aria-label="Buka Tanya Apoteker dan Asisten AI"
+          className="fixed right-5 bottom-5 z-50 print-hidden min-h-[52px] px-5 py-3 rounded-full bg-[#00B4D8] hover:bg-[#22C6E5] text-[#0B2545] font-bold shadow-[0_14px_30px_-6px_rgba(11,37,69,0.35)] flex items-center gap-3 transition-colors duration-150 border border-[#0B2545]/15"
         >
-          <div className="relative w-8 h-8 rounded-full bg-[#00A8C6]/20 border border-[#00A8C6]/40 flex items-center justify-center">
-            <MessageCircle className="w-4 h-4 text-[#38BDF8]" />
+          <div className="relative w-8 h-8 rounded-full bg-[#0B2545] text-[#FFFFFF] flex items-center justify-center shrink-0">
+            <MessageCircle className="w-4 h-4 text-[#00B4D8]" aria-hidden="true" />
             <span
-              className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#0B3B60] ${
-                isOpen ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+              aria-hidden="true"
+              className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#0B2545] ${
+                isOpen ? "bg-[#06D6A0] animate-pulse" : "bg-[#FFB703]"
               }`}
             />
           </div>
           <div className="text-left">
-            <div className="text-xs font-bold leading-tight">
+            <div className="text-xs font-extrabold leading-tight text-[#0B2545]">
               Tanya Apoteker &amp; AI
             </div>
-            <div className="text-[10px] text-sky-200 font-medium leading-tight">
-              {isOpen ? "Online • Respons < 3 Menit" : "Chatbot AI 24 Jam Aktif"}
+            <div className="text-[11px] text-[#0B2545]/85 font-semibold leading-tight">
+              {isOpen ? "Online • Apoteker On-Duty" : "Chatbot AI 24 Jam Aktif"}
             </div>
           </div>
         </motion.button>
       )}
 
-      {/* SLIDE-OVER CHAT DRAWER (FROM RIGHT) */}
+      {/* SLIDE-OVER CHAT DRAWER (FROM RIGHT, z-60) */}
       <AnimatePresence>
         {isChatOpen && (
           <>
@@ -352,46 +362,51 @@ export function HybridChatWidget() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
               onClick={closeChat}
-              className="fixed inset-0 z-[54] bg-[#0B3B60]/35 backdrop-blur-sm"
+              className="fixed inset-0 z-[60] bg-[#0B2545]/45 backdrop-blur-sm print-hidden"
             />
 
             {/* Slide-Over Panel */}
             <motion.aside
               key="chat-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Konsultasi Asisten AI dan Apoteker SIPA"
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
-              transition={{ type: "spring", stiffness: 340, damping: 34 }}
-              className="fixed right-0 top-0 bottom-0 z-[55] w-full sm:w-[450px] bg-white shadow-2xl border-l border-slate-200/80 flex flex-col overflow-hidden"
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="fixed right-0 top-0 bottom-0 z-[60] w-full sm:w-[450px] bg-[#FFFFFF] shadow-2xl border-l border-[#E2E8F0] flex flex-col overflow-hidden print-hidden"
             >
               {/* 1. HEADER DUAL-MODE */}
-              <header className="bg-gradient-to-br from-[#082F4E] via-[#0B3B60] to-[#0A4D7C] p-4 sm:p-5 text-white shadow-sm select-none shrink-0">
+              <header className="bg-[#0B2545] p-4 sm:p-5 text-white border-b border-white/10 select-none shrink-0">
                 <div className="flex items-center justify-between mb-3.5">
-                  <div className="inline-flex p-1 bg-white/10 rounded-full backdrop-blur-sm border border-white/15">
+                  <div className="inline-flex p-1 bg-white/10 rounded-full border border-white/15">
                     <button
                       type="button"
                       onClick={() => handleSwitchMode("chatbot")}
-                      className={`px-3 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 transition ${
+                      aria-pressed={currentMode === "chatbot"}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors duration-150 ${
                         currentMode === "chatbot"
-                          ? "bg-white text-[#0B3B60] shadow-sm"
-                          : "text-white/85 hover:text-white"
+                          ? "bg-[#FFFFFF] text-[#0B2545] shadow-sm"
+                          : "text-slate-100 hover:text-white"
                       }`}
                     >
-                      <Bot className="w-3.5 h-3.5" />
+                      <Bot className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Asisten AI</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleSwitchMode("pharmacist_live")}
-                      className={`px-3 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 transition ${
+                      aria-pressed={currentMode === "pharmacist_live"}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors duration-150 ${
                         currentMode === "pharmacist_live"
-                          ? "bg-white text-[#0B3B60] shadow-sm"
-                          : "text-white/85 hover:text-white"
+                          ? "bg-[#FFFFFF] text-[#0B2545] shadow-sm"
+                          : "text-slate-100 hover:text-white"
                       }`}
                     >
-                      <Stethoscope className="w-3.5 h-3.5" />
+                      <Stethoscope className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Apoteker SIPA</span>
                     </button>
                   </div>
@@ -400,40 +415,41 @@ export function HybridChatWidget() {
                     type="button"
                     onClick={closeChat}
                     aria-label="Tutup Panel Chat"
-                    className="p-1.5 rounded-full hover:bg-white/15 text-white transition"
+                    className="w-11 h-11 rounded-full hover:bg-white/15 text-white flex items-center justify-center transition-colors duration-150"
                   >
-                    <X className="w-5 h-5" />
+                    <X className="w-5 h-5" aria-hidden="true" />
                   </button>
                 </div>
 
                 {/* Identity Strip */}
                 <div className="flex items-center gap-3">
                   <div className="relative shrink-0">
-                    <div className="w-11 h-11 rounded-2xl bg-white text-[#0B3B60] flex items-center justify-center font-extrabold text-xs shadow">
+                    <div className="w-11 h-11 rounded-xl bg-[#FFFFFF] text-[#0B2545] flex items-center justify-center font-extrabold text-xs shadow">
                       {currentMode === "chatbot" ? (
-                        <Bot className="w-6 h-6 text-[#0A4D7C]" />
+                        <Bot className="w-6 h-6 text-[#0077B6]" aria-hidden="true" />
                       ) : (
                         <span>APT</span>
                       )}
                     </div>
                     <span
-                      className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[#0B3B60] ${
+                      aria-hidden="true"
+                      className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[#0B2545] ${
                         currentMode === "chatbot" || isOpen
-                          ? "bg-emerald-400"
-                          : "bg-amber-400"
+                          ? "bg-[#06D6A0]"
+                          : "bg-[#FFB703]"
                       }`}
                     />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <h4 className="font-bold text-sm text-white truncate">
+                      <h4 className="font-bold text-sm text-white">
                         {currentMode === "chatbot"
                           ? "Asisten Kesehatan HopeCare AI"
                           : activeBranch?.pharmacistName ?? "apt. Nadia Safira, S.Farm."}
                       </h4>
-                      <ShieldCheck className="w-4 h-4 text-[#00A8C6] shrink-0" />
+                      <ShieldCheck className="w-4 h-4 text-[#00B4D8] shrink-0" aria-hidden="true" />
                     </div>
-                    <p className="text-[11px] text-sky-100/90 truncate">
+                    <p className="text-[11px] text-[#E0F2FE]">
                       {currentMode === "chatbot"
                         ? `Rekomendasi Obat Bebas Real-Time • ${activeBranch?.shortName ?? ""}`
                         : `Apoteker PJ • ${activeBranch?.shortName ?? ""} • SIPA Aktif`}
@@ -442,19 +458,20 @@ export function HybridChatWidget() {
                 </div>
 
                 {/* Operational Status & Handover Trigger */}
-                <div className="mt-3 pt-2.5 border-t border-white/15 flex items-center justify-between text-[11px] text-sky-100">
-                  <span className="flex items-center gap-1.5">
+                <div className="mt-3 pt-2.5 border-t border-white/15 flex items-center justify-between text-[11px] text-[#E0F2FE]">
+                  <span className="flex items-center gap-1.5 tabular-nums">
                     <span
+                      aria-hidden="true"
                       className={`w-2 h-2 rounded-full ${
-                        isOpen ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                        isOpen ? "bg-[#06D6A0] animate-pulse" : "bg-[#FFB703]"
                       }`}
                     />
                     {isOpen
                       ? `Apoteker Aktif (${activeBranch?.openTime}-${activeBranch?.closeTime} WIB)`
                       : "Cabang Tutup • AI Siaga 24 Jam"}
                   </span>
-                  <span className="bg-white/15 text-white px-2.5 py-0.5 rounded-full font-semibold text-[10px]">
-                    {isOpen ? "Respons < 3 Mnt" : "Scheduled"}
+                  <span className="bg-white/15 text-white px-2.5 py-0.5 rounded-full font-semibold text-[11px]">
+                    {isOpen ? "Aktif" : "Scheduled"}
                   </span>
                 </div>
 
@@ -463,25 +480,25 @@ export function HybridChatWidget() {
                     type="button"
                     disabled={sending}
                     onClick={() => handleSwitchMode("pharmacist_live")}
-                    className="w-full mt-3 py-2 px-3 rounded-full bg-[#38BDF8] hover:bg-sky-300 text-[#082F4E] font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition"
+                    className="w-full mt-3 min-h-[44px] py-2 px-3 rounded-full bg-[#00B4D8] hover:bg-[#22C6E5] text-[#0B2545] font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors duration-150 disabled:opacity-50"
                   >
-                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                    <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Tanya Apoteker Sekarang (Teruskan Riwayat)</span>
                   </button>
                 )}
               </header>
 
               {/* 2. CHAT BODY */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-[#F8FAFC] text-xs">
+              <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-[#F4F9FC] text-xs">
                 <div className="text-center">
-                  <span className="px-3 py-1 rounded-full bg-white text-[10px] font-semibold text-slate-500 border border-slate-200/80 shadow-sm">
+                  <span className="px-3 py-1 rounded-full bg-[#FFFFFF] text-[11px] font-semibold text-[#475569] border border-[#E2E8F0]">
                     Enkripsi Farmasi End-to-End &bull; {activeBranch?.shortName}
                   </span>
                 </div>
 
                 {loading && !consultation ? (
-                  <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
-                    <Loader2 className="w-6 h-6 animate-spin text-[#0A4D7C]" />
+                  <div className="py-12 flex flex-col items-center justify-center text-[#475569] gap-2">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#0077B6]" aria-hidden="true" />
                     <span>Menghubungkan layanan farmasi...</span>
                   </div>
                 ) : (
@@ -490,17 +507,20 @@ export function HybridChatWidget() {
                       return (
                         <div
                           key={msg.id}
-                          className="p-3 rounded-2xl bg-white border border-sky-200/80 shadow-sm flex items-start gap-2.5"
+                          className="p-3 rounded-2xl bg-[#FFFFFF] border border-[#CBD5E1] flex items-start gap-2.5"
                         >
                           <div className="w-7 h-7 rounded-full bg-[#0A4D7C] text-white flex items-center justify-center shrink-0 mt-0.5">
-                            <ArrowRightLeft className="w-3.5 h-3.5" />
+                            <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
                           </div>
                           <div>
-                            <div className="font-bold text-[#0B3B60] text-[11px] flex items-center gap-1.5">
+                            <div className="font-bold text-[#0B2545] text-[11px] flex items-center gap-1.5">
                               <span>Info Sistem Tele-Farmasi</span>
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#00A8C6] animate-pulse" />
+                              <span
+                                aria-hidden="true"
+                                className="w-1.5 h-1.5 rounded-full bg-[#0077B6] animate-pulse"
+                              />
                             </div>
-                            <p className="text-slate-600 text-[11px] leading-relaxed mt-0.5">
+                            <p className="text-[#475569] text-[11px] leading-relaxed mt-0.5">
                               {msg.content}
                             </p>
                           </div>
@@ -521,10 +541,11 @@ export function HybridChatWidget() {
                       >
                         {!isUser && (
                           <div
+                            aria-hidden="true"
                             className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 font-bold text-[11px] ${
                               isPharmacist
-                                ? "bg-[#0B3B60] text-white"
-                                : "bg-sky-100 text-[#0A4D7C] border border-sky-200"
+                                ? "bg-[#0B2545] text-white"
+                                : "bg-[#E0F2FE] text-[#005F94] border border-[#BAE6FD]"
                             }`}
                           >
                             {isPharmacist ? "Apt" : <Bot className="w-4 h-4" />}
@@ -534,20 +555,20 @@ export function HybridChatWidget() {
                         <div className="max-w-[85%] space-y-1.5">
                           {isPharmacist && (
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] font-bold text-[#0B3B60]">
+                              <span className="text-[11px] font-bold text-[#0B2545]">
                                 {activeBranch?.pharmacistName ?? "Apoteker PJ"}
                               </span>
-                              <span className="px-1.5 py-0.5 rounded-full bg-sky-100 text-[#0A4D7C] text-[9px] font-bold">
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#E0F2FE] text-[#005F94] text-[10px] font-bold">
                                 Apoteker SIPA
                               </span>
                             </div>
                           )}
 
                           <div
-                            className={`p-3 rounded-2xl shadow-sm ${
+                            className={`p-3 rounded-2xl ${
                               isUser
-                                ? "rounded-tr-sm bg-[#0B3B60] text-white"
-                                : "rounded-tl-sm bg-white text-slate-800 border border-slate-200/80"
+                                ? "rounded-tr-sm bg-[#0B2545] text-white"
+                                : "rounded-tl-sm bg-[#FFFFFF] text-[#1E293B] border border-[#E2E8F0]"
                             }`}
                           >
                             <p className="leading-relaxed whitespace-pre-line">
@@ -556,12 +577,12 @@ export function HybridChatWidget() {
 
                             {msg.attachmentUrl && (
                               <div className="mt-2 p-2 rounded-xl bg-white/10 border border-white/20 flex items-center gap-2">
-                                <FileText className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                                <FileText className="w-4 h-4 text-[#22C6E5] shrink-0" aria-hidden="true" />
                                 <a
                                   href={msg.attachmentUrl}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="underline text-[11px] truncate"
+                                  className="underline text-[11px]"
                                 >
                                   Lampiran Foto Resep Dokter
                                 </a>
@@ -570,44 +591,44 @@ export function HybridChatWidget() {
 
                             {/* OFFICIAL APPROVED RX CARD FROM PHARMACIST */}
                             {prod && msg.isRxApproved && (
-                              <div className="mt-3 p-3.5 rounded-2xl bg-[#F8FAFC] border border-sky-200 shadow-sm space-y-2.5">
-                                <div className="flex items-center justify-between pb-2 border-b border-slate-200/70">
-                                  <span className="text-[11px] font-bold text-[#0B3B60] flex items-center gap-1">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                              <div className="mt-3 p-3.5 rounded-xl bg-[#F4F9FC] border border-[#CBD5E1] space-y-2.5">
+                                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0]">
+                                  <span className="text-[11px] font-bold text-[#0B2545] flex items-center gap-1">
+                                    <CheckCircle2 className="w-4 h-4 text-[#047857]" aria-hidden="true" />
                                     Verifikasi Resep Apoteker
                                   </span>
-                                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                                  <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#047857] text-[11px] font-semibold">
                                     Validasi SIPA
                                   </span>
                                 </div>
                                 <div>
-                                  <h5 className="font-bold text-[#0B3B60] text-xs">
+                                  <h5 className="font-bold text-[#0B2545] text-xs leading-snug">
                                     {prod.name}
                                   </h5>
-                                  <p className="text-[11px] text-slate-500">
+                                  <p className="text-[11px] text-[#475569]">
                                     {prod.brand} &bull; {prod.unit}
                                   </p>
                                   {msg.signaNote && (
-                                    <p className="mt-1.5 text-[11px] text-[#0A4D7C] font-semibold bg-white px-2.5 py-1 rounded-xl border border-slate-200/70">
+                                    <p className="mt-1.5 text-[11px] text-[#005F94] font-semibold bg-[#FFFFFF] px-2.5 py-1.5 rounded-lg border border-[#E2E8F0]">
                                       Signa: {msg.signaNote}
                                     </p>
                                   )}
                                 </div>
-                                <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2">
+                                <div className="pt-2 border-t border-[#E2E8F0] flex items-center justify-between gap-2">
                                   <div>
-                                    <span className="text-[10px] text-slate-400 block">
+                                    <span className="text-[11px] text-[#475569] block tabular-nums">
                                       Harga &amp; Stok ({prod.stockQty}):
                                     </span>
-                                    <span className="font-bold text-[#0B3B60] text-sm tabular-nums">
+                                    <span className="font-bold text-[#0B2545] text-sm tabular-nums">
                                       {formatIDR(prod.sellPrice)}
                                     </span>
                                   </div>
                                   <button
                                     type="button"
                                     onClick={() => handleAddRecommendedToCart(prod, true)}
-                                    className="px-3.5 py-2 rounded-full bg-[#0B3B60] hover:bg-[#0A4D7C] text-white font-semibold text-[11px] flex items-center gap-1.5 shadow-sm transition"
+                                    className="min-h-[40px] px-3.5 py-2 rounded-full bg-[#00B4D8] hover:bg-[#22C6E5] text-[#0B2545] font-bold text-xs flex items-center gap-1.5 transition-colors duration-150"
                                   >
-                                    <ShoppingCart className="w-3.5 h-3.5 text-[#00A8C6]" />
+                                    <ShoppingCart className="w-3.5 h-3.5" aria-hidden="true" />
                                     <span>Tebus</span>
                                   </button>
                                 </div>
@@ -616,21 +637,21 @@ export function HybridChatWidget() {
 
                             {/* MINI OTC RECOMMENDATION CARD FROM CHATBOT AI */}
                             {prod && !msg.isRxApproved && (
-                              <div className="mt-2.5 p-2.5 rounded-2xl bg-[#F8FAFC] border border-slate-200/80 flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <div className="w-9 h-9 rounded-xl bg-white border border-slate-200/80 text-[#0A4D7C] flex items-center justify-center shrink-0">
-                                    <Pill className="w-4 h-4" />
+                              <div className="mt-2.5 p-3 rounded-xl bg-[#F4F9FC] border border-[#E2E8F0] flex items-start justify-between gap-2.5">
+                                <div className="flex items-start gap-2 min-w-0">
+                                  <div className="w-9 h-9 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] text-[#0077B6] flex items-center justify-center shrink-0 mt-0.5">
+                                    <Pill className="w-4 h-4" aria-hidden="true" />
                                   </div>
                                   <div className="min-w-0">
-                                    <h5 className="font-bold text-[#0B3B60] text-[11px] truncate">
+                                    <h5 className="font-bold text-[#0B2545] text-xs leading-snug">
                                       {prod.name}
                                     </h5>
-                                    <div className="text-[10px] text-slate-500 truncate">
+                                    <div className="text-[11px] text-[#475569]">
                                       {prod.brand} &bull; {prod.unit}
                                     </div>
-                                    <div className="text-[11px] font-bold text-[#0A4D7C] tabular-nums">
+                                    <div className="text-xs font-bold text-[#0B2545] tabular-nums mt-0.5">
                                       {formatIDR(prod.sellPrice)}{" "}
-                                      <span className="font-medium text-emerald-700 text-[10px]">
+                                      <span className="font-semibold text-[#047857] text-[11px]">
                                         | Stok: {prod.stockQty}
                                       </span>
                                     </div>
@@ -639,9 +660,9 @@ export function HybridChatWidget() {
                                 <button
                                   type="button"
                                   onClick={() => handleAddRecommendedToCart(prod, false)}
-                                  className="px-3 py-1.5 rounded-full bg-[#0B3B60] hover:bg-[#0A4D7C] text-white font-semibold text-[11px] shrink-0 flex items-center gap-1 shadow-sm transition"
+                                  className="min-h-[38px] px-3 py-1.5 rounded-full bg-[#0B2545] hover:bg-[#0A4D7C] text-[#FFFFFF] font-semibold text-[11px] shrink-0 flex items-center gap-1 transition-colors duration-150"
                                 >
-                                  <ShoppingCart className="w-3 h-3 text-[#00A8C6]" />
+                                  <ShoppingCart className="w-3.5 h-3.5 text-[#00B4D8]" aria-hidden="true" />
                                   <span>+ Keranjang</span>
                                 </button>
                               </div>
@@ -649,7 +670,7 @@ export function HybridChatWidget() {
                           </div>
 
                           <div
-                            className={`text-[10px] text-slate-400 ${
+                            className={`text-[11px] text-[#64748B] tabular-nums ${
                               isUser ? "text-right" : "text-left"
                             }`}
                           >
@@ -664,7 +685,7 @@ export function HybridChatWidget() {
               </div>
 
               {/* QUICK REPLY CHIPS */}
-              <div className="px-4 py-2.5 bg-white border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto shrink-0">
+              <div className="px-4 py-2.5 bg-[#FFFFFF] border-t border-[#E2E8F0] flex items-center gap-1.5 overflow-x-auto shrink-0">
                 {QUICK_REPLIES.map((qr) => {
                   const Icon = qr.icon;
                   return (
@@ -673,9 +694,9 @@ export function HybridChatWidget() {
                       type="button"
                       disabled={sending}
                       onClick={() => handleSend(qr.text)}
-                      className="px-3 py-1.5 rounded-full bg-[#F8FAFC] hover:bg-sky-50 text-[#0B3B60] font-semibold text-[11px] border border-slate-200/80 hover:border-[#00A8C6]/50 shrink-0 inline-flex items-center gap-1.5 transition"
+                      className="min-h-[38px] px-3 py-1.5 rounded-full bg-[#F4F9FC] hover:bg-[#E8F2F8] text-[#0B2545] font-semibold text-[11px] border border-[#CBD5E1] hover:border-[#0077B6] shrink-0 inline-flex items-center gap-1.5 transition-colors duration-150"
                     >
-                      <Icon className="w-3 h-3 text-[#0A4D7C]" />
+                      <Icon className="w-3.5 h-3.5 text-[#0077B6]" aria-hidden="true" />
                       <span>{qr.label}</span>
                     </button>
                   );
@@ -683,22 +704,22 @@ export function HybridChatWidget() {
               </div>
 
               {/* 3. INPUT AREA + UPLOAD FOTO RESEP */}
-              <footer className="p-3.5 bg-white border-t border-slate-200/80 shrink-0 space-y-2">
+              <footer className="p-3.5 bg-[#FFFFFF] border-t border-[#E2E8F0] shrink-0 space-y-2">
                 {pendingFile && (
-                  <div className="px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-between text-[11px]">
-                    <span className="text-[#0B3B60] font-semibold truncate inline-flex items-center gap-1.5">
-                      <Paperclip className="w-3.5 h-3.5 text-[#00A8C6] shrink-0" />
-                      <span className="truncate">
+                  <div className="px-3 py-2 rounded-xl bg-[#E0F2FE] border border-[#BAE6FD] flex items-center justify-between text-xs">
+                    <span className="text-[#0B2545] font-semibold inline-flex items-center gap-1.5 min-w-0">
+                      <Paperclip className="w-3.5 h-3.5 text-[#005F94] shrink-0" aria-hidden="true" />
+                      <span className="break-all tabular-nums">
                         {pendingFile.name} ({(pendingFile.size / 1024).toFixed(1)} KB)
                       </span>
                     </span>
                     <button
                       type="button"
                       onClick={() => setPendingFile(null)}
-                      aria-label="Hapus lampiran"
-                      className="text-slate-400 hover:text-rose-600"
+                      aria-label="Hapus lampiran resep"
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-[#475569] hover:text-[#B91C1C] shrink-0"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
                 )}
@@ -706,19 +727,21 @@ export function HybridChatWidget() {
                 <div className="flex items-center gap-2">
                   <label
                     title="Unggah Foto Resep Dokter"
-                    className="p-2.5 rounded-full bg-[#F8FAFC] hover:bg-sky-50 text-[#0A4D7C] border border-slate-200/80 cursor-pointer transition shrink-0"
+                    aria-label="Unggah Foto Resep Dokter"
+                    className="w-11 h-11 rounded-full bg-[#F4F9FC] hover:bg-[#E8F2F8] text-[#0077B6] border border-[#CBD5E1] flex items-center justify-center cursor-pointer transition-colors duration-150 shrink-0 focus-within:ring-2 focus-within:ring-[#0077B6]"
                   >
-                    <Camera className="w-4 h-4" />
+                    <Camera className="w-4 h-4" aria-hidden="true" />
                     <input
                       type="file"
                       accept="image/*,.pdf"
-                      className="hidden"
+                      className="sr-only"
                       onChange={(e) => setPendingFile(e.target.files?.[0] || null)}
                     />
                   </label>
 
                   <input
                     type="text"
+                    aria-label="Pesan konsultasi farmasi"
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
                     onKeyDown={(e) => {
@@ -729,27 +752,28 @@ export function HybridChatWidget() {
                         ? "Ketik keluhan gejala atau nama obat..."
                         : `Ketik konsultasi ke ${activeBranch?.pharmacistName ?? "Apoteker"}...`
                     }
-                    className="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-[#F8FAFC] focus:bg-white text-[#0B3B60] placeholder:text-slate-400 text-xs focus:outline-none focus:ring-2 focus:ring-[#00A8C6]/30 border border-slate-200/90 focus:border-[#00A8C6]"
+                    className="flex-1 min-w-0 min-h-[44px] px-4 py-2.5 rounded-full bg-[#F4F9FC] focus:bg-[#FFFFFF] text-[#0B2545] placeholder:text-[#64748B] text-xs border border-[#CBD5E1] focus:border-[#0077B6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0077B6]"
                   />
 
                   <button
                     type="button"
                     disabled={sending || (!inputText.trim() && !pendingFile)}
+                    aria-busy={sending}
                     onClick={() => handleSend()}
                     aria-label="Kirim Pesan"
-                    className="w-10 h-10 rounded-full bg-[#0B3B60] hover:bg-[#0A4D7C] text-white flex items-center justify-center shrink-0 shadow-sm transition disabled:opacity-45"
+                    className="w-11 h-11 rounded-full bg-[#0B2545] hover:bg-[#0A4D7C] text-white flex items-center justify-center shrink-0 transition-colors duration-150 disabled:opacity-45"
                   >
                     {sending ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                     ) : (
-                      <Send className="w-4 h-4 text-[#38BDF8]" />
+                      <Send className="w-4 h-4 text-[#00B4D8]" aria-hidden="true" />
                     )}
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between text-[10px] text-slate-400 px-1">
+                <div className="flex items-center justify-between text-[11px] text-[#64748B] px-1">
                   <span className="flex items-center gap-1">
-                    <Lock className="w-3 h-3 text-[#0A4D7C]" />
+                    <Lock className="w-3 h-3 text-[#0077B6]" aria-hidden="true" />
                     Konsultasi terenkripsi &amp; diawasi Kemenkes RI
                   </span>
                   <span>Standar CDOB</span>

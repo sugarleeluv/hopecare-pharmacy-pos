@@ -10,6 +10,10 @@ export async function middleware(request: NextRequest) {
 
   // Protect /admin portal strictly for authenticated internal staff
   if (pathname.startsWith("/admin")) {
+    if (pathname === "/admin/login") {
+      return NextResponse.redirect(new URL("/staff/login", request.url));
+    }
+
     const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
     const session = await verifySessionToken(token);
 

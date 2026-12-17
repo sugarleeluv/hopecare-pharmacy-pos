@@ -45,6 +45,7 @@ export async function GET(request: NextRequest) {
             | "bebas"
             | "bebas_terbatas"
             | "keras",
+          activeIngredient: inv.product.activeIngredient ?? null,
           indication: inv.product.indication,
           symptomTags,
           imageUrl: inv.product.imageUrl,

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { postRestockPerpetualJournals } from "@/lib/accounting";
+import {
+  postRestockPerpetualJournals,
+  recordStockMovement,
+} from "@/lib/accounting";
 import { generateJournalRef } from "@/lib/format";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
 
@@ -115,8 +118,21 @@ export async function POST(request: NextRequest) {
         supplierName,
       });
 
+      await recordStockMovement(tx, {
+        branchId,
+        productId,
+        type: "RESTOCK",
+        qtyIn: qty,
+        unitCost: buyPriceHpp,
+        referenceId: journalRef,
+        notes: `Restock PBF: ${supplierName}`,
+        skipInventoryUpdate: true,
+      });
+
       return { inventory: updatedInv, journals };
-    });
+    },
+    { maxWait: 15000, timeout: 30000 }
+    );
 
     return NextResponse.json(
       {
@@ -128,6 +144,13 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    const msg = error instanceof Error ? error.message : "";
+    if (msg.startsWith("PERIOD_CLOSED:") || msg.startsWith("JOURNAL_")) {
+      return NextResponse.json(
+        { error: msg.split(":").slice(1).join(":") },
+        { status: 400 }
+      );
+    }
     console.error("POST /api/inventories/restock error:", error);
     return NextResponse.json(
       { error: "Gagal menyimpan transaksi restock stok PBF" },

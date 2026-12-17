@@ -23,7 +23,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="font-sans antialiased bg-cleanwhite text-slate-800 min-h-screen flex flex-col selection:bg-cyan/30 selection:text-navy">
+      <body className="font-sans antialiased bg-[#FFFFFF] text-[#1E293B] min-h-screen flex flex-col selection:bg-[#00B4D8]/30 selection:text-[#0B2545]">
         <AppShell>{children}</AppShell>
       </body>
     </html>

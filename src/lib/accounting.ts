@@ -1,34 +1,656 @@
+import crypto from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import type {
+  AccountCategory,
+  JournalReferenceType,
+  NormalBalance,
+  StockMovementType,
+} from "@/types/hopecare";
 
-export const COA = {
-  "1-101": { code: "1-101", name: "Kas Tunai (Laci Kasir POS)", category: "Aset Lancar", normal: "debit" },
-  "1-102": { code: "1-102", name: "Bank / Kas Digital (QRIS, VA, Transfer Web)", category: "Aset Lancar", normal: "debit" },
-  "1-103": { code: "1-103", name: "Persediaan Obat & Alat Kesehatan", category: "Aset Lancar", normal: "debit" },
-  "2-101": { code: "2-101", name: "Utang Dagang (Pembelian Stok Tempo ke PBF)", category: "Liabilitas", normal: "credit" },
-  "3-101": { code: "3-101", name: "Modal Disetor Pemilik", category: "Ekuitas", normal: "credit" },
-  "4-101": { code: "4-101", name: "Pendapatan Penjualan Obat", category: "Pendapatan", normal: "credit" },
-  "4-102": { code: "4-102", name: "Pendapatan Ongkir & Kemasan", category: "Pendapatan", normal: "credit" },
-  "5-101": { code: "5-101", name: "Harga Pokok Penjualan (HPP Obat)", category: "Beban Pokok", normal: "debit" },
-  "6-101": { code: "6-101", name: "Beban Operasional Toko", category: "Beban Operasional", normal: "debit" },
-} as const;
+export interface CoaAccountSeed {
+  code: string;
+  name: string;
+  category: AccountCategory;
+  normalBalance: NormalBalance;
+}
 
-export type CoaCode = keyof typeof COA;
+export const STANDARD_COA: readonly CoaAccountSeed[] = [
+  { code: "1-101", name: "Kas Laci", category: "ASSET", normalBalance: "DEBIT" },
+  { code: "1-102", name: "Bank/QRIS/Transfer", category: "ASSET", normalBalance: "DEBIT" },
+  { code: "1-103", name: "Piutang Usaha", category: "ASSET", normalBalance: "DEBIT" },
+  { code: "1-104", name: "Persediaan Obat", category: "ASSET", normalBalance: "DEBIT" },
+  { code: "2-101", name: "Utang Usaha", category: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "2-102", name: "Utang PPN", category: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "3-101", name: "Modal Pemilik", category: "EQUITY", normalBalance: "CREDIT" },
+  { code: "4-101", name: "Pendapatan Penjualan", category: "REVENUE", normalBalance: "CREDIT" },
+  { code: "4-102", name: "Diskon Penjualan", category: "REVENUE", normalBalance: "DEBIT" },
+  { code: "4-103", name: "Retur Penjualan", category: "REVENUE", normalBalance: "DEBIT" },
+  { code: "5-101", name: "HPP", category: "COGS", normalBalance: "DEBIT" },
+  { code: "5-201", name: "Beban Operasional", category: "EXPENSE", normalBalance: "DEBIT" },
+  { code: "5-209", name: "Selisih Kas", category: "EXPENSE", normalBalance: "DEBIT" },
+] as const;
+
+export const COA: Record<string, CoaAccountSeed> = Object.fromEntries(
+  STANDARD_COA.map((acc) => [acc.code, acc])
+);
+
+export type CoaCode = (typeof STANDARD_COA)[number]["code"];
 
 export function getPaymentAccountCode(paymentMethod: string): CoaCode {
-  switch (paymentMethod) {
+  const normalized = paymentMethod.trim().toLowerCase();
+  switch (normalized) {
+    case "cash":
     case "cash_pos":
     case "cash_counter":
     case "kas":
-    case "Tunai":
+    case "tunai":
       return "1-101";
+    case "credit":
+    case "receivable":
+    case "piutang":
+      return "1-103";
     case "utang":
-    case "kredit":
+    case "kredit_pbf":
       return "2-101";
     default:
       return "1-102";
   }
 }
+
+export function calculateSaleTax(
+  subtotal: number,
+  discountAmount = 0,
+  applyTax = true
+): number {
+  if (!applyTax) return 0;
+  const dpp = Math.max(0, subtotal - discountAmount);
+  return Math.round(dpp * 0.11);
+}
+
+function getJakartaYearMonth(date: Date): { year: number; month: number } {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "numeric",
+  });
+  const parts = formatter.formatToParts(date);
+  const year = Number(parts.find((p) => p.type === "year")?.value ?? date.getUTCFullYear());
+  const month = Number(
+    parts.find((p) => p.type === "month")?.value ?? date.getUTCMonth() + 1
+  );
+  return { year, month };
+}
+
+function generateEntryNumber(prefix: string): string {
+  const stamp = Date.now().toString(36).toUpperCase();
+  const rand = crypto.randomBytes(3).toString("hex").toUpperCase();
+  return `${prefix}-${stamp}-${rand}`;
+}
+
+async function resolveAccountsByCode(
+  tx: Prisma.TransactionClient,
+  codes: string[]
+): Promise<Map<string, { id: string; code: string; name: string }>> {
+  const uniqueCodes = Array.from(new Set(codes));
+  const existing = await tx.account.findMany({
+    where: { code: { in: uniqueCodes } },
+    select: { id: true, code: true, name: true },
+  });
+
+  const accountMap = new Map(existing.map((a) => [a.code, a]));
+
+  for (const code of uniqueCodes) {
+    if (accountMap.has(code)) continue;
+    const def = COA[code];
+    if (!def) {
+      throw new Error(`ACCOUNT_NOT_FOUND:Kode akun COA tidak dikenal: ${code}`);
+    }
+    const created = await tx.account.upsert({
+      where: { code: def.code },
+      update: {},
+      create: {
+        code: def.code,
+        name: def.name,
+        category: def.category,
+        normalBalance: def.normalBalance,
+      },
+      select: { id: true, code: true, name: true },
+    });
+    accountMap.set(created.code, created);
+  }
+
+  return accountMap;
+}
+
+/**
+ * Tolak mutasi keuangan apabila periode akuntansi (tahun & bulan pada cabang)
+ * sudah berstatus CLOSED, kecuali jurnal penyesuaian/koreksi (isCorrection = true).
+ */
+export async function assertPeriodOpen(
+  tx: Prisma.TransactionClient,
+  date: Date,
+  branchId: string,
+  isCorrection = false
+) {
+  if (isCorrection) return;
+  const { year, month } = getJakartaYearMonth(date);
+
+  const period = await tx.accountingPeriod.findUnique({
+    where: {
+      year_month_branchId: {
+        year,
+        month,
+        branchId,
+      },
+    },
+    select: { status: true },
+  });
+
+  if (period?.status === "CLOSED") {
+    const mm = String(month).padStart(2, "0");
+    throw new Error(
+      `PERIOD_CLOSED:Periode akuntansi ${mm}/${year} pada cabang ini sudah ditutup (CLOSED). Gunakan jurnal koreksi.`
+    );
+  }
+}
+
+export interface JournalLineInput {
+  accountCode: string;
+  debit: number;
+  credit: number;
+  memo?: string | null;
+}
+
+export interface CreateBalancedJournalPayload {
+  entryNumber?: string;
+  date?: Date;
+  branchId: string;
+  referenceType: JournalReferenceType;
+  referenceId?: string | null;
+  description: string;
+  isCorrection?: boolean;
+  createdBy?: string | null;
+  lines: JournalLineInput[];
+}
+
+/**
+ * Membuat JournalEntry + JournalLine secara atomik dengan validasi period guard
+ * dan keseimbangan wajib SUM(debit) === SUM(credit) serta debit/credit >= 0.
+ */
+export async function createBalancedJournal(
+  tx: Prisma.TransactionClient,
+  payload: CreateBalancedJournalPayload
+) {
+  const entryDate = payload.date ?? new Date();
+  const isCorrection = Boolean(payload.isCorrection);
+
+  await assertPeriodOpen(tx, entryDate, payload.branchId, isCorrection);
+
+  if (!payload.lines || payload.lines.length < 2) {
+    throw new Error(
+      "JOURNAL_INVALID:Minimal diperlukan 2 baris akun (debit & kredit) untuk membuat jurnal."
+    );
+  }
+
+  let totalDebit = 0;
+  let totalCredit = 0;
+
+  for (const line of payload.lines) {
+    if (!Number.isFinite(line.debit) || !Number.isFinite(line.credit)) {
+      throw new Error("JOURNAL_INVALID:Nilai debit/kredit harus berupa angka valid.");
+    }
+    if (line.debit < 0 || line.credit < 0) {
+      throw new Error("JOURNAL_NEGATIVE:Nilai debit dan kredit tidak boleh negatif.");
+    }
+    if (line.debit > 0 && line.credit > 0) {
+      throw new Error(
+        `JOURNAL_INVALID:Satu baris akun (${line.accountCode}) tidak boleh memiliki debit dan kredit sekaligus.`
+      );
+    }
+    if (line.debit === 0 && line.credit === 0) {
+      throw new Error(
+        `JOURNAL_INVALID:Baris akun (${line.accountCode}) tidak boleh bernilai 0 pada debit maupun kredit.`
+      );
+    }
+    totalDebit += Math.round(line.debit);
+    totalCredit += Math.round(line.credit);
+  }
+
+  if (totalDebit <= 0 || totalDebit !== totalCredit) {
+    throw new Error(
+      `JOURNAL_UNBALANCED:Jurnal tidak seimbang (Total Debit: ${totalDebit}, Total Kredit: ${totalCredit}).`
+    );
+  }
+
+  const accountMap = await resolveAccountsByCode(
+    tx,
+    payload.lines.map((l) => l.accountCode)
+  );
+
+  const entryNumber =
+    payload.entryNumber?.trim() || generateEntryNumber(payload.referenceType);
+
+  return tx.journalEntry.create({
+    data: {
+      entryNumber,
+      date: entryDate,
+      branchId: payload.branchId,
+      referenceType: payload.referenceType,
+      referenceId: payload.referenceId ?? null,
+      description: payload.description,
+      isCorrection,
+      createdBy: payload.createdBy ?? null,
+      lines: {
+        create: payload.lines.map((line) => ({
+          accountId: accountMap.get(line.accountCode)!.id,
+          debit: Math.round(line.debit),
+          credit: Math.round(line.credit),
+          memo: line.memo ?? null,
+        })),
+      },
+    },
+    include: {
+      lines: {
+        include: { account: true },
+      },
+    },
+  });
+}
+
+export interface RecordSaleJournalPayload {
+  entryNumber?: string;
+  date?: Date;
+  branchId: string;
+  transactionId: string;
+  paymentMethod: string;
+  subtotal: number;
+  discountAmount?: number;
+  taxAmount?: number;
+  applyTax?: boolean;
+  totalAmount?: number;
+  totalCogs: number;
+  description?: string;
+  createdBy?: string | null;
+  isCorrection?: boolean;
+}
+
+export async function recordSaleJournal(
+  tx: Prisma.TransactionClient,
+  payload: RecordSaleJournalPayload
+) {
+  const discountAmount = Math.max(0, Math.round(payload.discountAmount ?? 0));
+  const subtotal = Math.max(0, Math.round(payload.subtotal));
+  const taxAmount =
+    payload.taxAmount !== undefined
+      ? Math.max(0, Math.round(payload.taxAmount))
+      : calculateSaleTax(subtotal, discountAmount, Boolean(payload.applyTax));
+
+  const computedTotal = Math.max(0, subtotal - discountAmount + taxAmount);
+  const totalAmount =
+    payload.totalAmount !== undefined
+      ? Math.round(payload.totalAmount)
+      : computedTotal;
+
+  const settlementCode = getPaymentAccountCode(payload.paymentMethod);
+  const lines: JournalLineInput[] = [];
+
+  if (totalAmount > 0) {
+    lines.push({
+      accountCode: settlementCode,
+      debit: totalAmount,
+      credit: 0,
+      memo: `Penerimaan ${payload.paymentMethod}`,
+    });
+  }
+
+  if (discountAmount > 0) {
+    lines.push({
+      accountCode: "4-102",
+      debit: discountAmount,
+      credit: 0,
+      memo: "Diskon penjualan",
+    });
+  }
+
+  // If totalAmount carries extra fees (e.g., web shipping/packaging), include in revenue credit so Debit === Credit
+  const revenueCredit = totalAmount + discountAmount - taxAmount;
+  if (revenueCredit > 0) {
+    lines.push({
+      accountCode: "4-101",
+      debit: 0,
+      credit: revenueCredit,
+      memo: "Pendapatan penjualan",
+    });
+  }
+
+  if (taxAmount > 0) {
+    lines.push({
+      accountCode: "2-102",
+      debit: 0,
+      credit: taxAmount,
+      memo: "PPN keluaran 11%",
+    });
+  }
+
+  const totalCogs = Math.max(0, Math.round(payload.totalCogs));
+  if (totalCogs > 0) {
+    lines.push(
+      {
+        accountCode: "5-101",
+        debit: totalCogs,
+        credit: 0,
+        memo: "Harga pokok penjualan perpetual",
+      },
+      {
+        accountCode: "1-104",
+        debit: 0,
+        credit: totalCogs,
+        memo: "Pengurangan persediaan obat",
+      }
+    );
+  }
+
+  return createBalancedJournal(tx, {
+    entryNumber: payload.entryNumber,
+    date: payload.date,
+    branchId: payload.branchId,
+    referenceType: "SALE",
+    referenceId: payload.transactionId,
+    description:
+      payload.description ?? `Penjualan (${payload.paymentMethod.toUpperCase()})`,
+    isCorrection: payload.isCorrection,
+    createdBy: payload.createdBy,
+    lines,
+  });
+}
+
+export interface RecordSalesReturnJournalPayload {
+  entryNumber?: string;
+  date?: Date;
+  branchId: string;
+  salesReturnId: string;
+  transactionId: string;
+  paymentMethod: string;
+  returnNetAmount: number;
+  taxReversed?: number;
+  refundAmount: number;
+  cogsReversed: number;
+  reason?: string;
+  createdBy?: string | null;
+}
+
+export async function recordSalesReturnJournal(
+  tx: Prisma.TransactionClient,
+  payload: RecordSalesReturnJournalPayload
+) {
+  const returnNetAmount = Math.max(0, Math.round(payload.returnNetAmount));
+  const taxReversed = Math.max(0, Math.round(payload.taxReversed ?? 0));
+  const refundAmount = Math.max(0, Math.round(payload.refundAmount));
+  const cogsReversed = Math.max(0, Math.round(payload.cogsReversed));
+  const settlementCode = getPaymentAccountCode(payload.paymentMethod);
+
+  const lines: JournalLineInput[] = [];
+
+  if (returnNetAmount > 0) {
+    lines.push({
+      accountCode: "4-103",
+      debit: returnNetAmount,
+      credit: 0,
+      memo: payload.reason ? `Retur: ${payload.reason}` : "Retur penjualan",
+    });
+  }
+
+  if (taxReversed > 0) {
+    lines.push({
+      accountCode: "2-102",
+      debit: taxReversed,
+      credit: 0,
+      memo: "Pembalikan PPN keluaran retur",
+    });
+  }
+
+  if (refundAmount > 0) {
+    lines.push({
+      accountCode: settlementCode,
+      debit: 0,
+      credit: refundAmount,
+      memo: `Refund / pengurangan piutang (${payload.paymentMethod})`,
+    });
+  }
+
+  if (cogsReversed > 0) {
+    lines.push(
+      {
+        accountCode: "1-104",
+        debit: cogsReversed,
+        credit: 0,
+        memo: "Pengembalian persediaan retur penjualan",
+      },
+      {
+        accountCode: "5-101",
+        debit: 0,
+        credit: cogsReversed,
+        memo: "Pembalikan HPP retur penjualan",
+      }
+    );
+  }
+
+  return createBalancedJournal(tx, {
+    entryNumber: payload.entryNumber,
+    date: payload.date,
+    branchId: payload.branchId,
+    referenceType: "RETURN",
+    referenceId: payload.salesReturnId,
+    description: payload.reason
+      ? `Retur Penjualan (${payload.transactionId}): ${payload.reason}`
+      : `Retur Penjualan (${payload.transactionId})`,
+    createdBy: payload.createdBy,
+    lines,
+  });
+}
+
+export interface RecordShiftVarianceJournalPayload {
+  entryNumber?: string;
+  date?: Date;
+  branchId: string;
+  shiftId: string;
+  cashierName: string;
+  expectedCash: number;
+  actualCash: number;
+  createdBy?: string | null;
+}
+
+export async function recordShiftVarianceJournal(
+  tx: Prisma.TransactionClient,
+  payload: RecordShiftVarianceJournalPayload
+) {
+  const diff = Math.round(payload.actualCash) - Math.round(payload.expectedCash);
+  if (diff === 0) return null;
+
+  const absDiff = Math.abs(diff);
+  const isShortage = diff < 0;
+
+  const lines: JournalLineInput[] = isShortage
+    ? [
+        {
+          accountCode: "5-209",
+          debit: absDiff,
+          credit: 0,
+          memo: `Selisih kurang kas shift ${payload.cashierName}`,
+        },
+        {
+          accountCode: "1-101",
+          debit: 0,
+          credit: absDiff,
+          memo: "Penyesuaian kas laci kurang",
+        },
+      ]
+    : [
+        {
+          accountCode: "1-101",
+          debit: absDiff,
+          credit: 0,
+          memo: `Selisih lebih kas shift ${payload.cashierName}`,
+        },
+        {
+          accountCode: "5-209",
+          debit: 0,
+          credit: absDiff,
+          memo: "Penyesuaian kas laci lebih",
+        },
+      ];
+
+  return createBalancedJournal(tx, {
+    entryNumber: payload.entryNumber,
+    date: payload.date,
+    branchId: payload.branchId,
+    referenceType: "SHIFT_VARIANCE",
+    referenceId: payload.shiftId,
+    description: isShortage
+      ? `Selisih Kurang Tutup Shift Kasir (${payload.cashierName})`
+      : `Selisih Lebih Tutup Shift Kasir (${payload.cashierName})`,
+    createdBy: payload.createdBy ?? payload.cashierName,
+    lines,
+  });
+}
+
+export interface RecordCreditPaymentJournalPayload {
+  entryNumber?: string;
+  date?: Date;
+  branchId: string;
+  receivablePaymentId: string;
+  clientName: string;
+  paymentMethod: string;
+  amount: number;
+  createdBy?: string | null;
+}
+
+export async function recordCreditPaymentJournal(
+  tx: Prisma.TransactionClient,
+  payload: RecordCreditPaymentJournalPayload
+) {
+  const amount = Math.round(payload.amount);
+  const settlementCode =
+    getPaymentAccountCode(payload.paymentMethod) === "1-101" ? "1-101" : "1-102";
+
+  return createBalancedJournal(tx, {
+    entryNumber: payload.entryNumber,
+    date: payload.date,
+    branchId: payload.branchId,
+    referenceType: "CREDIT_PAYMENT",
+    referenceId: payload.receivablePaymentId,
+    description: `Pelunasan Piutang Usaha - ${payload.clientName}`,
+    createdBy: payload.createdBy,
+    lines: [
+      {
+        accountCode: settlementCode,
+        debit: amount,
+        credit: 0,
+        memo: `Penerimaan pembayaran piutang (${payload.paymentMethod})`,
+      },
+      {
+        accountCode: "1-103",
+        debit: 0,
+        credit: amount,
+        memo: `Pengurangan piutang ${payload.clientName}`,
+      },
+    ],
+  });
+}
+
+export interface RecordStockMovementPayload {
+  branchId: string;
+  productId: string;
+  type: StockMovementType;
+  qtyIn?: number;
+  qtyOut?: number;
+  unitCost: number;
+  referenceId?: string | null;
+  notes?: string | null;
+  skipInventoryUpdate?: boolean;
+}
+
+/**
+ * Mengubah stok cabang secara atomik (jika skipInventoryUpdate != true)
+ * dan mencatat mutasi kartu stok (StockMovement) dengan balanceAfter akurat.
+ */
+export async function recordStockMovement(
+  tx: Prisma.TransactionClient,
+  payload: RecordStockMovementPayload
+) {
+  const qtyIn = Math.max(0, Math.round(payload.qtyIn ?? 0));
+  const qtyOut = Math.max(0, Math.round(payload.qtyOut ?? 0));
+
+  if (qtyIn === 0 && qtyOut === 0) {
+    throw new Error("STOCK_ERROR:Mutasi kartu stok harus memiliki qtyIn atau qtyOut > 0.");
+  }
+
+  if (!payload.skipInventoryUpdate) {
+    if (qtyOut > 0) {
+      const dec = await tx.branchInventory.updateMany({
+        where: {
+          branchId: payload.branchId,
+          productId: payload.productId,
+          stockQty: { gte: qtyOut },
+        },
+        data: {
+          stockQty: { decrement: qtyOut },
+        },
+      });
+      if (dec.count === 0) {
+        throw new Error("STOCK_ERROR:Stok cabang tidak mencukupi untuk pengurangan stok.");
+      }
+    }
+
+    if (qtyIn > 0) {
+      const inc = await tx.branchInventory.updateMany({
+        where: {
+          branchId: payload.branchId,
+          productId: payload.productId,
+        },
+        data: {
+          stockQty: { increment: qtyIn },
+        },
+      });
+      if (inc.count === 0) {
+        throw new Error("STOCK_ERROR:Baris inventori cabang tidak ditemukan.");
+      }
+    }
+  }
+
+  const currentInv = await tx.branchInventory.findUnique({
+    where: {
+      branchId_productId: {
+        branchId: payload.branchId,
+        productId: payload.productId,
+      },
+    },
+    select: { stockQty: true },
+  });
+
+  if (!currentInv) {
+    throw new Error("STOCK_ERROR:Inventori cabang tidak ditemukan untuk mencatat kartu stok.");
+  }
+
+  return tx.stockMovement.create({
+    data: {
+      branchId: payload.branchId,
+      productId: payload.productId,
+      type: payload.type,
+      qtyIn,
+      qtyOut,
+      unitCost: Math.max(0, Math.round(payload.unitCost)),
+      balanceAfter: currentInv.stockQty,
+      referenceId: payload.referenceId ?? null,
+      notes: payload.notes ?? null,
+    },
+  });
+}
+
+// ============================================================================
+// BACKWARD-COMPATIBLE WRAPPERS FOR EXISTING API ROUTES
+// ============================================================================
 
 export async function postSalePerpetualJournals(
   tx: Prisma.TransactionClient,
@@ -41,6 +663,8 @@ export async function postSalePerpetualJournals(
     shippingAndPackagingRevenue: number;
     totalSales: number;
     totalHpp: number;
+    discountAmount?: number;
+    taxAmount?: number;
     descriptionPrefix: string;
   }
 ) {
@@ -48,8 +672,28 @@ export async function postSalePerpetualJournals(
   const cashOrBankName = COA[cashOrBankCode].name;
   const now = new Date();
 
-  const entries: Prisma.AccountingJournalCreateManyInput[] = [
-    // Pair 1: Cash/Bank Debit vs Separated Revenue Credits (4-101 & 4-102)
+  const subtotalFromParams =
+    params.productRevenue +
+    (params.discountAmount ?? 0) +
+    params.shippingAndPackagingRevenue -
+    (params.taxAmount ?? 0);
+
+  await recordSaleJournal(tx, {
+    entryNumber: params.journalRef,
+    date: now,
+    branchId: params.branchId,
+    transactionId: params.transactionId,
+    paymentMethod: params.paymentMethod,
+    subtotal: Math.max(params.totalSales, subtotalFromParams),
+    discountAmount: params.discountAmount ?? 0,
+    taxAmount: params.taxAmount ?? 0,
+    totalAmount: params.totalSales,
+    totalCogs: params.totalHpp,
+    description: `${params.descriptionPrefix} (${params.journalRef})`,
+  });
+
+  // Legacy AccountingJournal mirror preserved for existing [id]/route.ts & audit trail compatibility
+  const legacyEntries: Prisma.AccountingJournalCreateManyInput[] = [
     {
       journalRef: params.journalRef,
       branchId: params.branchId,
@@ -64,8 +708,28 @@ export async function postSalePerpetualJournals(
     },
   ];
 
-  if (params.productRevenue > 0) {
-    entries.push({
+  const discountAmt = Math.max(0, Math.round(params.discountAmount ?? 0));
+  const taxAmt = Math.max(0, Math.round(params.taxAmount ?? 0));
+
+  if (discountAmt > 0) {
+    legacyEntries.push({
+      journalRef: params.journalRef,
+      branchId: params.branchId,
+      transactionId: params.transactionId,
+      entryDate: now,
+      accountCode: "4-102",
+      accountName: COA["4-102"].name,
+      debit: discountAmt,
+      credit: 0,
+      description: `Diskon Penjualan (${params.journalRef})`,
+      entryType: "sales",
+    });
+  }
+
+  const totalRevenueCredit =
+    params.productRevenue + discountAmt + params.shippingAndPackagingRevenue;
+  if (totalRevenueCredit > 0) {
+    legacyEntries.push({
       journalRef: params.journalRef,
       branchId: params.branchId,
       transactionId: params.transactionId,
@@ -73,29 +737,28 @@ export async function postSalePerpetualJournals(
       accountCode: "4-101",
       accountName: COA["4-101"].name,
       debit: 0,
-      credit: params.productRevenue,
-      description: `Pendapatan Penjualan Obat ${params.journalRef}`,
+      credit: totalRevenueCredit,
+      description: `Pendapatan Penjualan ${params.journalRef}`,
       entryType: "sales",
     });
   }
 
-  if (params.shippingAndPackagingRevenue > 0) {
-    entries.push({
+  if (taxAmt > 0) {
+    legacyEntries.push({
       journalRef: params.journalRef,
       branchId: params.branchId,
       transactionId: params.transactionId,
       entryDate: now,
-      accountCode: "4-102",
-      accountName: COA["4-102"].name,
+      accountCode: "2-102",
+      accountName: COA["2-102"].name,
       debit: 0,
-      credit: params.shippingAndPackagingRevenue,
-      description: `Pendapatan Ongkir & Kemasan ${params.journalRef}`,
+      credit: taxAmt,
+      description: `Utang PPN Keluaran 11% (${params.journalRef})`,
       entryType: "sales",
     });
   }
 
-  // Pair 2: Perpetual COGS & Inventory reduction
-  entries.push(
+  legacyEntries.push(
     {
       journalRef: params.journalRef,
       branchId: params.branchId,
@@ -113,8 +776,8 @@ export async function postSalePerpetualJournals(
       branchId: params.branchId,
       transactionId: params.transactionId,
       entryDate: now,
-      accountCode: "1-103",
-      accountName: COA["1-103"].name,
+      accountCode: "1-104",
+      accountName: COA["1-104"].name,
       debit: 0,
       credit: params.totalHpp,
       description: `Pengurangan Persediaan Obat (${params.journalRef})`,
@@ -122,8 +785,8 @@ export async function postSalePerpetualJournals(
     }
   );
 
-  await tx.accountingJournal.createMany({ data: entries });
-  return entries;
+  await tx.accountingJournal.createMany({ data: legacyEntries });
+  return legacyEntries;
 }
 
 export async function postRestockPerpetualJournals(
@@ -140,14 +803,41 @@ export async function postRestockPerpetualJournals(
 ) {
   const creditCode = getPaymentAccountCode(params.paymentMethod);
   const now = new Date();
+  const creditDesc =
+    params.paymentMethod === "utang"
+      ? `Utang Usaha Faktur PBF ${params.supplierName} (${params.journalRef})`
+      : `Pembayaran Restock PBF ${params.supplierName} (${params.journalRef})`;
 
-  const entries: Prisma.AccountingJournalCreateManyInput[] = [
+  await createBalancedJournal(tx, {
+    entryNumber: params.journalRef,
+    date: now,
+    branchId: params.branchId,
+    referenceType: "RESTOCK",
+    referenceId: params.journalRef,
+    description: `Restock ${params.qty} unit ${params.productName} dari ${params.supplierName}`,
+    lines: [
+      {
+        accountCode: "1-104",
+        debit: params.totalCost,
+        credit: 0,
+        memo: `Persediaan masuk (${params.qty} unit)`,
+      },
+      {
+        accountCode: creditCode,
+        debit: 0,
+        credit: params.totalCost,
+        memo: creditDesc,
+      },
+    ],
+  });
+
+  const legacyEntries: Prisma.AccountingJournalCreateManyInput[] = [
     {
       journalRef: params.journalRef,
       branchId: params.branchId,
       entryDate: now,
-      accountCode: "1-103",
-      accountName: COA["1-103"].name,
+      accountCode: "1-104",
+      accountName: COA["1-104"].name,
       debit: params.totalCost,
       credit: 0,
       description: `Restock ${params.qty} unit ${params.productName} dari ${params.supplierName}`,
@@ -161,16 +851,13 @@ export async function postRestockPerpetualJournals(
       accountName: COA[creditCode].name,
       debit: 0,
       credit: params.totalCost,
-      description:
-        params.paymentMethod === "utang"
-          ? `Utang Dagang Faktur PBF ${params.supplierName} (${params.journalRef})`
-          : `Pembayaran Restock PBF ${params.supplierName} (${params.journalRef})`,
+      description: creditDesc,
       entryType: "restock",
     },
   ];
 
-  await tx.accountingJournal.createMany({ data: entries });
-  return entries;
+  await tx.accountingJournal.createMany({ data: legacyEntries });
+  return legacyEntries;
 }
 
 export async function postOperationalExpenseJournals(
@@ -188,13 +875,36 @@ export async function postOperationalExpenseJournals(
   const now = new Date();
   const detail = params.notes ? `${params.category} - ${params.notes}` : params.category;
 
-  const entries: Prisma.AccountingJournalCreateManyInput[] = [
+  await createBalancedJournal(tx, {
+    entryNumber: params.journalRef,
+    date: now,
+    branchId: params.branchId,
+    referenceType: "EXPENSE",
+    referenceId: params.journalRef,
+    description: `Beban Operasional: ${detail}`,
+    lines: [
+      {
+        accountCode: "5-201",
+        debit: params.amount,
+        credit: 0,
+        memo: detail,
+      },
+      {
+        accountCode: creditCode,
+        debit: 0,
+        credit: params.amount,
+        memo: `Pembayaran ${params.paymentSource === "kas" ? "Kas" : "Bank"}`,
+      },
+    ],
+  });
+
+  const legacyEntries: Prisma.AccountingJournalCreateManyInput[] = [
     {
       journalRef: params.journalRef,
       branchId: params.branchId,
       entryDate: now,
-      accountCode: "6-101",
-      accountName: COA["6-101"].name,
+      accountCode: "5-201",
+      accountName: COA["5-201"].name,
       debit: params.amount,
       credit: 0,
       description: `Beban Operasional: ${detail}`,
@@ -213,25 +923,38 @@ export async function postOperationalExpenseJournals(
     },
   ];
 
-  await tx.accountingJournal.createMany({ data: entries });
-  return entries;
+  await tx.accountingJournal.createMany({ data: legacyEntries });
+  return legacyEntries;
+}
+
+function mapReferenceTypeToLegacyEntryType(referenceType: string, accountCode: string): string {
+  if (referenceType === "OPENING") return "opening";
+  if (referenceType === "RESTOCK") return "restock";
+  if (referenceType === "EXPENSE" || referenceType === "SHIFT_VARIANCE") return "expense";
+  if (referenceType === "RETURN" || referenceType === "CORRECTION") return "reversal";
+  if (referenceType === "SALE") {
+    return accountCode === "5-101" || accountCode === "1-104" ? "cogs" : "sales";
+  }
+  return "sales";
 }
 
 export async function computeFinancialReports(branchId?: string | null) {
   const isAll = !branchId || branchId === "all";
-  const journalWhere = isAll ? {} : { branchId };
-  const inventoryWhere = isAll ? {} : { branchId };
+  const branchWhere = isAll ? {} : { branchId };
 
-  const [journals, inventories] = await Promise.all([
-    prisma.accountingJournal.findMany({
-      where: journalWhere,
+  const [journalEntries, inventories] = await Promise.all([
+    prisma.journalEntry.findMany({
+      where: branchWhere,
       include: {
         branch: { select: { id: true, code: true, shortName: true } },
+        lines: {
+          include: { account: true },
+        },
       },
-      orderBy: [{ entryDate: "desc" }, { id: "desc" }],
+      orderBy: [{ date: "desc" }, { id: "desc" }],
     }),
     prisma.branchInventory.findMany({
-      where: inventoryWhere,
+      where: branchWhere,
       include: {
         product: { select: { sku: true, name: true, unit: true, category: true } },
         branch: { select: { code: true, shortName: true } },
@@ -247,47 +970,108 @@ export async function computeFinancialReports(branchId?: string | null) {
   let cashInflows = 0;
   let cashOutflows = 0;
 
-  let revenue = 0;
+  let grossRevenue = 0;
+  let salesDiscount = 0;
+  let salesReturn = 0;
   let cogs = 0;
   let operatingExpenses = 0;
   let accountsPayable = 0;
+  let accountsReceivable = 0;
+  let taxPayable = 0;
   let inventoryLedgerBalance = 0;
   let totalDebit = 0;
   let totalCredit = 0;
 
-  for (const j of journals) {
-    totalDebit += j.debit;
-    totalCredit += j.credit;
+  const flattenedJournals: Array<{
+    id: string;
+    journalRef: string;
+    branchId: string;
+    entryDate: Date;
+    accountCode: string;
+    accountName: string;
+    debit: number;
+    credit: number;
+    description: string;
+    entryType: string;
+    branch: { code: string; shortName: string };
+  }> = [];
 
-    if (j.accountCode === "1-101") {
-      cashDebit += j.debit;
-      cashCredit += j.credit;
-      if (j.entryType === "opening") openingCashAndBank += j.debit - j.credit;
-      else if (j.entryType === "sales") cashInflows += j.debit;
-      else cashOutflows += j.credit;
-    } else if (j.accountCode === "1-102") {
-      bankDebit += j.debit;
-      bankCredit += j.credit;
-      if (j.entryType === "opening") openingCashAndBank += j.debit - j.credit;
-      else if (j.entryType === "sales") cashInflows += j.debit;
-      else cashOutflows += j.credit;
-    } else if (j.accountCode === "1-103") {
-      inventoryLedgerBalance += j.debit - j.credit;
-    } else if (j.accountCode === "2-101") {
-      accountsPayable += j.credit - j.debit;
-    } else if (j.accountCode === "4-101" || j.accountCode === "4-102") {
-      revenue += j.credit - j.debit;
-    } else if (j.accountCode === "5-101") {
-      cogs += j.debit - j.credit;
-    } else if (j.accountCode === "6-101") {
-      operatingExpenses += j.debit - j.credit;
+  for (const entry of journalEntries) {
+    for (const line of entry.lines) {
+      const code = line.account.code;
+      totalDebit += line.debit;
+      totalCredit += line.credit;
+
+      if (code === "1-101") {
+        cashDebit += line.debit;
+        cashCredit += line.credit;
+        if (entry.referenceType === "OPENING") {
+          openingCashAndBank += line.debit - line.credit;
+        } else if (
+          entry.referenceType === "SALE" ||
+          entry.referenceType === "CREDIT_PAYMENT"
+        ) {
+          cashInflows += line.debit;
+        } else {
+          cashOutflows += line.credit;
+        }
+      } else if (code === "1-102") {
+        bankDebit += line.debit;
+        bankCredit += line.credit;
+        if (entry.referenceType === "OPENING") {
+          openingCashAndBank += line.debit - line.credit;
+        } else if (
+          entry.referenceType === "SALE" ||
+          entry.referenceType === "CREDIT_PAYMENT"
+        ) {
+          cashInflows += line.debit;
+        } else {
+          cashOutflows += line.credit;
+        }
+      } else if (code === "1-103") {
+        accountsReceivable += line.debit - line.credit;
+      } else if (code === "1-104") {
+        inventoryLedgerBalance += line.debit - line.credit;
+      } else if (code === "2-101") {
+        accountsPayable += line.credit - line.debit;
+      } else if (code === "2-102") {
+        taxPayable += line.credit - line.debit;
+      } else if (code === "4-101") {
+        grossRevenue += line.credit - line.debit;
+      } else if (code === "4-102") {
+        salesDiscount += line.debit - line.credit;
+      } else if (code === "4-103") {
+        salesReturn += line.debit - line.credit;
+      } else if (code === "5-101") {
+        cogs += line.debit - line.credit;
+      } else if (code === "5-201" || code === "5-209" || code === "6-101") {
+        operatingExpenses += line.debit - line.credit;
+      }
+
+      flattenedJournals.push({
+        id: line.id,
+        journalRef: entry.entryNumber,
+        branchId: entry.branchId,
+        entryDate: entry.date,
+        accountCode: code,
+        accountName: line.account.name,
+        debit: line.debit,
+        credit: line.credit,
+        description: line.memo ? `${entry.description} — ${line.memo}` : entry.description,
+        entryType: mapReferenceTypeToLegacyEntryType(entry.referenceType, code),
+        branch: {
+          code: entry.branch.code,
+          shortName: entry.branch.shortName,
+        },
+      });
     }
   }
 
   const cashBalance = cashDebit - cashCredit;
   const bankBalance = bankDebit - bankCredit;
   const totalCashAndBank = cashBalance + bankBalance;
-  const grossProfit = revenue - cogs;
+  const netRevenue = grossRevenue - salesDiscount - salesReturn;
+  const grossProfit = netRevenue - cogs;
   const netProfit = grossProfit - operatingExpenses;
 
   const inventoryValuation = inventories.reduce(
@@ -307,7 +1091,10 @@ export async function computeFinancialReports(branchId?: string | null) {
       endingBalance: totalCashAndBank,
     },
     profitAndLoss: {
-      revenue,
+      grossRevenue,
+      salesDiscount,
+      salesReturn,
+      revenue: netRevenue,
       cogs,
       grossProfit,
       operatingExpenses,
@@ -317,6 +1104,8 @@ export async function computeFinancialReports(branchId?: string | null) {
       inventoryValuation,
       inventoryLedgerBalance,
       accountsPayable,
+      accountsReceivable,
+      taxPayable,
       totalSkuCount: inventories.length,
       lowStockCount,
     },
@@ -325,6 +1114,6 @@ export async function computeFinancialReports(branchId?: string | null) {
       totalCredit,
       isBalanced: totalDebit === totalCredit,
     },
-    journals,
+    journals: flattenedJournals,
   };
 }

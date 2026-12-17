@@ -3,29 +3,32 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
-  ShieldCheck,
   Store,
   Truck,
   CalendarClock,
   User,
   Phone,
   MapPin,
-  FileHeart,
   QrCode,
   Building2,
   Wallet,
   Banknote,
-  Lock,
   CheckCircle2,
   Pill,
   ShoppingCart,
-  ArrowLeft,
   Loader2,
-  ReceiptText,
   AlertTriangle,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR } from "@/lib/format";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 
 type DeliveryMethod = "pickup_store" | "instant_courier" | "scheduled";
 type PaymentMethod = "qris" | "va_bank" | "e_wallet" | "cash_counter";
@@ -37,11 +40,11 @@ interface CompletedInvoice {
   paymentLabel: string;
   totalSales: number;
   status: string;
-  journalsCount: number;
 }
 
 export function DirectCheckoutView() {
   const {
+    user,
     activeBranch,
     products,
     cart,
@@ -49,11 +52,11 @@ export function DirectCheckoutView() {
     updateCartQty,
     clearCart,
     refreshProducts,
-    openChat,
     showToast,
   } = useHopeCare();
 
   const isOpen = activeBranch?.isCurrentlyOpen ?? true;
+  const openTime = activeBranch?.openTime ?? "08:00";
 
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>(
     isOpen ? "instant_courier" : "scheduled"
@@ -67,8 +70,14 @@ export function DirectCheckoutView() {
   );
   const [clinicalNotes, setClinicalNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [invoice, setInvoice] = useState<CompletedInvoice | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (user?.name) setCustomerName(user.name);
+    if (user?.phone) setCustomerPhone(user.phone);
+  }, [user]);
 
   // Enforce non-24h operational rule whenever branch open/closed changes
   useEffect(() => {
@@ -93,6 +102,11 @@ export function DirectCheckoutView() {
   const packagingFee = cart.length > 0 ? 2000 : 0;
   const grandTotal = cartSubtotal + shippingFee + packagingFee;
 
+  const rawPharmacist = activeBranch?.pharmacistName ?? "apt. Nadia Safira, S.Farm.";
+  const pharmacistDisplay = rawPharmacist.endsWith(".")
+    ? rawPharmacist
+    : `${rawPharmacist}.`;
+
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeBranch) return;
@@ -109,6 +123,7 @@ export function DirectCheckoutView() {
       return;
     }
 
+    setSubmitError(null);
     setSubmitting(true);
     try {
       const res = await fetch("/api/transactions", {
@@ -133,19 +148,21 @@ export function DirectCheckoutView() {
 
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || "Gagal memproses pesanan", "error");
+        const errMsg = data.error || "Gagal memproses pesanan";
+        setSubmitError(errMsg);
+        showToast(errMsg, "error");
         return;
       }
 
       const deliveryLabels: Record<DeliveryMethod, string> = {
         pickup_store: "Ambil di Apotek (Click & Collect)",
-        instant_courier: "Kurir Instan Medis Lokal (< 1 Jam)",
-        scheduled: `Pengiriman Terjadwal (Besok ${activeBranch.openTime} WIB)`,
+        instant_courier: "Kurir Instan Lokal",
+        scheduled: `Pengiriman Terjadwal (Besok ${openTime} WIB)`,
       };
       const paymentLabels: Record<PaymentMethod, string> = {
-        qris: "QRIS Instan",
+        qris: "QRIS",
         va_bank: "Virtual Account Bank",
-        e_wallet: "E-Wallet Digital",
+        e_wallet: "E-Wallet",
         cash_counter: "Bayar di Kasir Cabang",
       };
 
@@ -156,94 +173,46 @@ export function DirectCheckoutView() {
         paymentLabel: paymentLabels[paymentMethod],
         totalSales: data.transaction.totalSales,
         status: data.transaction.status,
-        journalsCount: data.journalsCount ?? 4,
       });
 
       clearCart();
       await refreshProducts();
       showToast(
-        `Pesanan ${data.transaction.invoiceNumber} berhasil dikonfirmasi!`,
+        `Pesanan ${data.transaction.invoiceNumber} berhasil dibuat.`,
         "success"
       );
     } catch {
-      showToast("Terjadi kesalahan koneksi saat checkout", "error");
+      const connErr = "Terjadi kesalahan koneksi saat checkout";
+      setSubmitError(connErr);
+      showToast(connErr, "error");
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <main className="flex-1 bg-softblue/60">
-      {/* Sub-Header Status Strip (Stitch Layar 3) */}
-      <section className="bg-cleanwhite border-b border-slate-200/80 py-3">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row md:items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-slate-600">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1 text-royal hover:text-navy font-bold mr-2"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Kembali ke Katalog</span>
-            </Link>
-            <span className="text-slate-300">|</span>
-            <ShieldCheck className="w-4 h-4 text-royal" />
-            <span className="font-bold text-navy">Checkout Aman &amp; Terenkripsi</span>
-            <span className="text-slate-300">&bull;</span>
-            <span className="font-semibold text-royal">
-              Cabang {activeBranch?.shortName ?? "Semarang Tengah"}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                isOpen
-                  ? "bg-emerald-50 text-emerald-700"
-                  : "bg-amber-100 text-amber-800"
-              }`}
-            >
-              {isOpen
-                ? `Buka: ${activeBranch?.openTime}-${activeBranch?.closeTime} WIB`
-                : `Tutup • Scheduled Order Besok ${activeBranch?.openTime} WIB`}
-            </span>
-          </div>
-
-          <div className="inline-flex items-center gap-1.5 bg-softblue px-3 py-1 rounded-full border border-royal/15 text-[11px]">
-            <span className="text-slate-500">Apoteker PJ:</span>
-            <strong className="text-navy">
-              {activeBranch?.pharmacistName ?? "apt. Nadia Safira, S.Farm."}
-            </strong>
-            <span className="px-1.5 py-0.5 rounded bg-cyan/20 text-navy font-bold text-[10px]">
-              SIPA Valid
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* Main Checkout Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main className="flex-1 bg-[#F4F8FB]">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {cart.length === 0 && !invoice ? (
-          <div className="bg-cleanwhite rounded-3xl p-12 text-center border border-royal/15 shadow-sm max-w-xl mx-auto space-y-4">
-            <div className="w-16 h-16 rounded-2xl bg-softblue text-royal mx-auto flex items-center justify-center">
-              <ShoppingCart className="w-8 h-8" />
+          <div className="bg-white rounded-2xl p-12 text-center border border-slate-200/80 max-w-lg mx-auto space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-[#F4F8FB] text-[#0B2545] mx-auto flex items-center justify-center">
+              <ShoppingCart className="w-7 h-7" />
             </div>
-            <h2 className="text-xl font-black text-navy">Keranjang Belanja Masih Kosong</h2>
+            <h1 className="text-lg font-bold text-[#0B2545]">
+              Keranjang Belanja Kosong
+            </h1>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Tambahkan obat bebas dari katalog cabang{" "}
-              <strong>{activeBranch?.shortName}</strong> atau minta rekomendasi melalui
-              Chatbot &amp; Apoteker terlebih dahulu.
+              Pilih obat atau alat kesehatan dari katalog cabang{" "}
+              <strong className="text-[#0B2545]">{activeBranch?.shortName}</strong>{" "}
+              untuk melanjutkan pembayaran.
             </p>
-            <div className="flex items-center justify-center gap-3 pt-2">
+            <div className="pt-2">
               <Link
-                href="/#catalog-section"
-                className="px-6 py-3 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-xs shadow-sm transition"
+                href="/katalog"
+                className="inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-[#0B2545] hover:bg-[#133B6B] text-white font-semibold text-xs transition"
               >
                 Lihat Katalog Obat
               </Link>
-              <button
-                type="button"
-                onClick={() => openChat("chatbot")}
-                className="px-6 py-3 rounded-xl bg-softblue hover:bg-royal/10 text-royal font-bold text-xs border border-royal/20 transition"
-              >
-                Cek Gejala via AI
-              </button>
             </div>
           </div>
         ) : (
@@ -251,38 +220,31 @@ export function DirectCheckoutView() {
             onSubmit={handleCheckoutSubmit}
             className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
           >
-            {/* LEFT COLUMN: 3 Fulfillment Steps (Stitch Layar 3) */}
-            <div className="lg:col-span-7 xl:col-span-8 space-y-6">
-              {/* STEP 1: Pilihan Pengiriman Cabang */}
-              <section className="bg-cleanwhite p-6 rounded-2xl shadow-sm border border-royal/15 space-y-4">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex items-center gap-3">
-                    <span className="w-8 h-8 rounded-full bg-cyan text-navy font-black text-sm flex items-center justify-center">
-                      1
-                    </span>
-                    <div>
-                      <h2 className="font-extrabold text-navy text-base">
-                        Pilihan Pengiriman Cabang
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        Pilih metode penanganan dan pengantaran dari{" "}
-                        {activeBranch?.shortName}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full bg-softblue text-royal text-[11px] font-bold border border-royal/15">
-                    {isOpen ? "3 Metode Tersedia" : "Mode Tutup • Scheduled Aktif"}
+            {/* LEFT COLUMN: 3 Checkout Steps */}
+            <div className="lg:col-span-7 xl:col-span-8 space-y-5">
+              {/* STEP 1: Pengiriman */}
+              <section className="bg-white p-6 rounded-2xl border border-slate-200/80 space-y-4">
+                <div className="flex items-center gap-3">
+                  <span className="w-7 h-7 rounded-full bg-[#00B4D8] text-[#0B2545] font-bold text-xs flex items-center justify-center shrink-0">
+                    1
                   </span>
+                  <div>
+                    <h2 className="font-bold text-[#0B2545] text-base">
+                      Pilihan Pengiriman
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Dikirim dari cabang {activeBranch?.shortName ?? "Semarang Tengah"}
+                    </p>
+                  </div>
                 </div>
 
+                {/* Single subtle closed alert banner */}
                 {!isOpen && (
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                  <div className="px-4 py-2.5 rounded-xl bg-amber-50 text-amber-900 text-xs flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <span>
-                      Cabang sedang tutup operasional. <strong>Kurir Instan</strong>{" "}
-                      dinonaktifkan sementara — pesanan Anda akan diproses melalui{" "}
-                      <strong>Scheduled Order</strong> besok pukul{" "}
-                      {activeBranch?.openTime ?? "08:00"} WIB.
+                      Cabang sedang tutup. Pesanan akan diproses besok pukul {openTime}{" "}
+                      WIB.
                     </span>
                   </div>
                 )}
@@ -290,59 +252,52 @@ export function DirectCheckoutView() {
                 <div className="space-y-3">
                   {/* Click & Collect */}
                   <label
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl border-2 cursor-pointer transition ${
+                    className={`flex items-start justify-between gap-4 p-4 rounded-xl border cursor-pointer transition ${
                       deliveryMethod === "pickup_store"
-                        ? "border-royal bg-softblue shadow-sm"
-                        : "border-slate-200 hover:border-royal/40 bg-cleanwhite"
+                        ? "border-[#0B2545] bg-[#F4F8FB]"
+                        : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
                       <input
                         type="radio"
                         name="delivery_method"
                         value="pickup_store"
                         checked={deliveryMethod === "pickup_store"}
                         onChange={() => setDeliveryMethod("pickup_store")}
-                        className="mt-1 accent-royal h-4 w-4"
+                        className="mt-1 accent-[#0B2545] h-4 w-4 shrink-0"
                       />
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-navy text-sm">
-                            Ambil di Apotek (Click &amp; Collect)
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                            Gratis Ongkir
-                          </span>
-                        </div>
+                      <div className="space-y-1 min-w-0">
+                        <span className="font-semibold text-[#0B2545] text-sm block">
+                          Ambil di Apotek (Click &amp; Collect)
+                        </span>
                         <p className="text-xs text-slate-500">
                           {isOpen
-                            ? "Siap dalam 15 menit di kasir cabang • Bebas antre"
-                            : `Siap diambil esok hari mulai pukul ${activeBranch?.openTime ?? "08:00"} WIB`}
+                            ? "Siap diambil di kasir cabang dalam 15 menit"
+                            : `Siap diambil besok mulai pukul ${openTime} WIB`}
                         </p>
-                        <p className="text-[11px] text-royal font-medium flex items-center gap-1">
-                          <Store className="w-3.5 h-3.5" />
-                          {activeBranch?.address}
+                        <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                          <Store className="w-3.5 h-3.5 text-[#00B4D8] shrink-0" />
+                          <span className="truncate">{activeBranch?.address}</span>
                         </p>
                       </div>
                     </div>
-                    <div className="mt-2 sm:mt-0 text-right sm:pl-4">
-                      <span className="font-black text-navy text-sm tabular-nums">
-                        Rp 0
-                      </span>
-                    </div>
+                    <span className="font-bold text-[#0B2545] text-sm tabular-nums whitespace-nowrap shrink-0">
+                      Rp 0
+                    </span>
                   </label>
 
                   {/* Kurir Instan Lokal */}
                   <label
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl border-2 transition ${
+                    className={`flex items-start justify-between gap-4 p-4 rounded-xl border transition ${
                       !isOpen
-                        ? "border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed"
+                        ? "border-slate-200 bg-slate-50 opacity-55 cursor-not-allowed"
                         : deliveryMethod === "instant_courier"
-                        ? "border-royal bg-softblue shadow-sm cursor-pointer"
-                        : "border-slate-200 hover:border-royal/40 bg-cleanwhite cursor-pointer"
+                        ? "border-[#0B2545] bg-[#F4F8FB] cursor-pointer"
+                        : "border-slate-200 hover:border-slate-300 bg-white cursor-pointer"
                     }`}
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
                       <input
                         type="radio"
                         name="delivery_method"
@@ -350,106 +305,90 @@ export function DirectCheckoutView() {
                         disabled={!isOpen}
                         checked={deliveryMethod === "instant_courier"}
                         onChange={() => setDeliveryMethod("instant_courier")}
-                        className="mt-1 accent-royal h-4 w-4"
+                        className="mt-1 accent-[#0B2545] h-4 w-4 shrink-0"
                       />
-                      <div className="space-y-0.5">
+                      <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-navy text-sm">
-                            Kurir Instan Medis Lokal (&lt; 1 Jam)
+                          <span className="font-semibold text-[#0B2545] text-sm">
+                            Kurir Instan Lokal
                           </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              isOpen
-                                ? "bg-cyan text-navy"
-                                : "bg-slate-200 text-slate-600"
-                            }`}
-                          >
-                            {isOpen ? "Rekomendasi" : "Tutup Jam Operasional"}
-                          </span>
+                          {!isOpen && (
+                            <span className="text-[11px] font-medium text-slate-500">
+                              (Buka {openTime} WIB)
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-slate-500">
-                          Kurir farmasi bersegel higienis &amp; cold-chain bersertifikasi
-                          CDOB (Aktif 08:00 - 20:30 WIB)
+                          Pengantaran langsung di hari yang sama (08:00 - 20:30 WIB)
                         </p>
-                        <p className="text-[11px] text-royal font-medium flex items-center gap-1">
-                          <Truck className="w-3.5 h-3.5" />
-                          Estimasi tiba 35 - 45 menit &bull; Radius maks. 12 km
+                        <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                          <Truck className="w-3.5 h-3.5 text-[#00B4D8] shrink-0" />
+                          <span>Estimasi tiba 35 - 45 menit &bull; Radius maks. 12 km</span>
                         </p>
                       </div>
                     </div>
-                    <div className="mt-2 sm:mt-0 text-right sm:pl-4">
-                      <span className="font-black text-royal text-sm tabular-nums">
-                        Rp 15.000
-                      </span>
-                    </div>
+                    <span className="font-bold text-[#0B2545] text-sm tabular-nums whitespace-nowrap shrink-0">
+                      Rp 15.000
+                    </span>
                   </label>
 
-                  {/* Scheduled Order */}
+                  {/* Pengiriman Terjadwal */}
                   <label
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl border-2 cursor-pointer transition ${
+                    className={`flex items-start justify-between gap-4 p-4 rounded-xl border cursor-pointer transition ${
                       deliveryMethod === "scheduled"
-                        ? "border-royal bg-softblue shadow-sm"
-                        : "border-slate-200 hover:border-royal/40 bg-cleanwhite"
+                        ? "border-[#0B2545] bg-[#F4F8FB]"
+                        : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
                       <input
                         type="radio"
                         name="delivery_method"
                         value="scheduled"
                         checked={deliveryMethod === "scheduled"}
                         onChange={() => setDeliveryMethod("scheduled")}
-                        className="mt-1 accent-royal h-4 w-4"
+                        className="mt-1 accent-[#0B2545] h-4 w-4 shrink-0"
                       />
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-navy text-sm">
-                            Pengiriman Terjadwal (Scheduled Order)
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
-                            Slot Besok Pagi 08:00 WIB
-                          </span>
-                        </div>
+                      <div className="space-y-1 min-w-0">
+                        <span className="font-semibold text-[#0B2545] text-sm block">
+                          Pengiriman Terjadwal
+                        </span>
                         <p className="text-xs text-slate-500">
-                          Otomatis aktif di luar jam operasional; pesanan diprioritaskan
-                          diproses saat apotek buka besok pagi.
+                          Diproses pada jam buka berikutnya dan dikirim di slot pagi
                         </p>
                         <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                          <CalendarClock className="w-3.5 h-3.5 text-royal" />
-                          Pengantaran Batch 1 (08:00 - 10:00 WIB)
+                          <CalendarClock className="w-3.5 h-3.5 text-[#00B4D8] shrink-0" />
+                          <span>Batch 1 ({openTime} - 10:00 WIB)</span>
                         </p>
                       </div>
                     </div>
-                    <div className="mt-2 sm:mt-0 text-right sm:pl-4">
-                      <span className="font-black text-navy text-sm tabular-nums">
-                        Rp 10.000
-                      </span>
-                    </div>
+                    <span className="font-bold text-[#0B2545] text-sm tabular-nums whitespace-nowrap shrink-0">
+                      Rp 10.000
+                    </span>
                   </label>
                 </div>
               </section>
 
-              {/* STEP 2: Informasi Pasien & Catatan Klinis */}
-              <section className="bg-cleanwhite p-6 rounded-2xl shadow-sm border border-royal/15 space-y-4">
+              {/* STEP 2: Informasi Penerima */}
+              <section className="bg-white p-6 rounded-2xl border border-slate-200/80 space-y-4">
                 <div className="flex items-center gap-3">
-                  <span className="w-8 h-8 rounded-full bg-cyan text-navy font-black text-sm flex items-center justify-center">
+                  <span className="w-7 h-7 rounded-full bg-[#00B4D8] text-[#0B2545] font-bold text-xs flex items-center justify-center shrink-0">
                     2
                   </span>
                   <div>
-                    <h2 className="font-extrabold text-navy text-base">
-                      Informasi Pasien / Penerima &amp; Catatan Medis
+                    <h2 className="font-bold text-[#0B2545] text-base">
+                      Informasi Penerima
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Untuk pencetakan etiket aturan pakai obat &amp; koordinasi kurir
+                      Untuk pencetakan etiket obat dan konfirmasi pengantaran
                     </p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                   <div>
-                    <label className="font-bold text-navy flex items-center justify-between mb-1.5">
-                      <span>Nama Lengkap Penerima / Pasien</span>
-                      <span className="text-rose-600 text-[11px]">*Wajib</span>
+                    <label className="font-semibold text-[#0B2545] block mb-1.5">
+                      Nama Lengkap Penerima *
                     </label>
                     <div className="relative">
                       <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -458,15 +397,14 @@ export function DirectCheckoutView() {
                         required
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none focus:ring-2 focus:ring-cyan"
+                        className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#F4F8FB] border border-slate-200 text-[#0B2545] font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00B4D8]/30 focus:border-[#00B4D8]"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="font-bold text-navy flex items-center justify-between mb-1.5">
-                      <span>Nomor WhatsApp Aktif</span>
-                      <span className="text-rose-600 text-[11px]">*Wajib</span>
+                    <label className="font-semibold text-[#0B2545] block mb-1.5">
+                      Nomor WhatsApp Aktif *
                     </label>
                     <div className="relative">
                       <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -475,14 +413,14 @@ export function DirectCheckoutView() {
                         required
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none focus:ring-2 focus:ring-cyan"
+                        className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#F4F8FB] border border-slate-200 text-[#0B2545] font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00B4D8]/30 focus:border-[#00B4D8]"
                       />
                     </div>
                   </div>
 
                   {deliveryMethod !== "pickup_store" && (
                     <div className="md:col-span-2">
-                      <label className="font-bold text-navy block mb-1.5">
+                      <label className="font-semibold text-[#0B2545] block mb-1.5">
                         Alamat Lengkap Pengiriman *
                       </label>
                       <div className="relative">
@@ -492,59 +430,49 @@ export function DirectCheckoutView() {
                           required
                           value={deliveryAddress}
                           onChange={(e) => setDeliveryAddress(e.target.value)}
-                          className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-softblue border border-slate-200 text-navy focus:outline-none focus:ring-2 focus:ring-cyan"
+                          className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#F4F8FB] border border-slate-200 text-[#0B2545] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00B4D8]/30 focus:border-[#00B4D8]"
                         />
                       </div>
                     </div>
                   )}
 
                   <div className="md:col-span-2">
-                    <label className="font-bold text-navy flex items-center gap-1.5 mb-1.5">
-                      <FileHeart className="w-4 h-4 text-royal" />
-                      <span>
-                        Catatan untuk Apoteker (Opsional: Riwayat Alergi Obat / Kondisi
-                        Khusus)
-                      </span>
+                    <label className="font-semibold text-[#0B2545] block mb-1.5">
+                      Catatan untuk Apoteker (Opsional)
                     </label>
                     <input
                       type="text"
                       value={clinicalNotes}
                       onChange={(e) => setClinicalNotes(e.target.value)}
-                      placeholder="Contoh: Riwayat alergi penisilin / sedang menyusui / sertakan sendok takar"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-softblue border border-slate-200 text-navy focus:outline-none focus:ring-2 focus:ring-cyan"
+                      placeholder="Contoh: Riwayat alergi obat, atau sertakan sendok takar"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] border border-slate-200 text-[#0B2545] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00B4D8]/30 focus:border-[#00B4D8]"
                     />
                   </div>
                 </div>
               </section>
 
-              {/* STEP 3: Pilihan Metode Pembayaran */}
-              <section className="bg-cleanwhite p-6 rounded-2xl shadow-sm border border-royal/15 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="w-8 h-8 rounded-full bg-cyan text-navy font-black text-sm flex items-center justify-center">
-                      3
-                    </span>
-                    <div>
-                      <h2 className="font-extrabold text-navy text-base">
-                        Pilihan Metode Pembayaran
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        Kanal pembayaran instan terverifikasi &amp; terenkripsi
-                      </p>
-                    </div>
-                  </div>
-                  <span className="flex items-center gap-1 text-[11px] text-slate-500 font-semibold">
-                    <Lock className="w-3.5 h-3.5 text-royal" /> 256-Bit SSL
+              {/* STEP 3: Metode Pembayaran */}
+              <section className="bg-white p-6 rounded-2xl border border-slate-200/80 space-y-4">
+                <div className="flex items-center gap-3">
+                  <span className="w-7 h-7 rounded-full bg-[#00B4D8] text-[#0B2545] font-bold text-xs flex items-center justify-center shrink-0">
+                    3
                   </span>
+                  <div>
+                    <h2 className="font-bold text-[#0B2545] text-base">
+                      Metode Pembayaran
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Pilih metode pembayaran yang paling nyaman untuk Anda
+                    </p>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  {/* QRIS */}
                   <label
-                    className={`p-4 rounded-2xl border-2 cursor-pointer flex items-start gap-3 transition ${
+                    className={`p-4 rounded-xl border cursor-pointer flex items-start gap-3 transition ${
                       paymentMethod === "qris"
-                        ? "border-royal bg-softblue shadow-sm"
-                        : "border-slate-200 hover:border-royal/40"
+                        ? "border-[#0B2545] bg-[#F4F8FB]"
+                        : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
                   >
                     <input
@@ -553,25 +481,24 @@ export function DirectCheckoutView() {
                       value="qris"
                       checked={paymentMethod === "qris"}
                       onChange={() => setPaymentMethod("qris")}
-                      className="mt-1 accent-royal"
+                      className="mt-0.5 accent-[#0B2545]"
                     />
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-navy">QRIS Instan Otomatis</span>
-                        <QrCode className="w-4 h-4 text-royal" />
+                        <span className="font-semibold text-[#0B2545]">QRIS</span>
+                        <QrCode className="w-4 h-4 text-[#00B4D8]" />
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Semua M-Banking &amp; E-Wallet • Verifikasi &lt; 5 detik
+                        Semua M-Banking &amp; E-Wallet
                       </p>
                     </div>
                   </label>
 
-                  {/* Virtual Account */}
                   <label
-                    className={`p-4 rounded-2xl border-2 cursor-pointer flex items-start gap-3 transition ${
+                    className={`p-4 rounded-xl border cursor-pointer flex items-start gap-3 transition ${
                       paymentMethod === "va_bank"
-                        ? "border-royal bg-softblue shadow-sm"
-                        : "border-slate-200 hover:border-royal/40"
+                        ? "border-[#0B2545] bg-[#F4F8FB]"
+                        : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
                   >
                     <input
@@ -580,25 +507,26 @@ export function DirectCheckoutView() {
                       value="va_bank"
                       checked={paymentMethod === "va_bank"}
                       onChange={() => setPaymentMethod("va_bank")}
-                      className="mt-1 accent-royal"
+                      className="mt-0.5 accent-[#0B2545]"
                     />
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-navy">Virtual Account Bank</span>
-                        <Building2 className="w-4 h-4 text-royal" />
+                        <span className="font-semibold text-[#0B2545]">
+                          Virtual Account Bank
+                        </span>
+                        <Building2 className="w-4 h-4 text-[#00B4D8]" />
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        BCA VA, Mandiri, BNI, BRI BRIVA (Otomatis)
+                        BCA, Mandiri, BNI, BRI
                       </p>
                     </div>
                   </label>
 
-                  {/* E-Wallet */}
                   <label
-                    className={`p-4 rounded-2xl border-2 cursor-pointer flex items-start gap-3 transition ${
+                    className={`p-4 rounded-xl border cursor-pointer flex items-start gap-3 transition ${
                       paymentMethod === "e_wallet"
-                        ? "border-royal bg-softblue shadow-sm"
-                        : "border-slate-200 hover:border-royal/40"
+                        ? "border-[#0B2545] bg-[#F4F8FB]"
+                        : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
                   >
                     <input
@@ -607,12 +535,12 @@ export function DirectCheckoutView() {
                       value="e_wallet"
                       checked={paymentMethod === "e_wallet"}
                       onChange={() => setPaymentMethod("e_wallet")}
-                      className="mt-1 accent-royal"
+                      className="mt-0.5 accent-[#0B2545]"
                     />
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-navy">E-Wallet Digital</span>
-                        <Wallet className="w-4 h-4 text-royal" />
+                        <span className="font-semibold text-[#0B2545]">E-Wallet</span>
+                        <Wallet className="w-4 h-4 text-[#00B4D8]" />
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         GoPay, OVO, DANA, ShopeePay
@@ -620,14 +548,13 @@ export function DirectCheckoutView() {
                     </div>
                   </label>
 
-                  {/* Bayar di Kasir (Click & Collect only) */}
                   <label
-                    className={`p-4 rounded-2xl border-2 flex items-start gap-3 transition ${
+                    className={`p-4 rounded-xl border flex items-start gap-3 transition ${
                       deliveryMethod !== "pickup_store"
                         ? "border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed"
                         : paymentMethod === "cash_counter"
-                        ? "border-royal bg-softblue shadow-sm cursor-pointer"
-                        : "border-slate-200 hover:border-royal/40 cursor-pointer"
+                        ? "border-[#0B2545] bg-[#F4F8FB] cursor-pointer"
+                        : "border-slate-200 hover:border-slate-300 bg-white cursor-pointer"
                     }`}
                   >
                     <input
@@ -637,15 +564,17 @@ export function DirectCheckoutView() {
                       disabled={deliveryMethod !== "pickup_store"}
                       checked={paymentMethod === "cash_counter"}
                       onChange={() => setPaymentMethod("cash_counter")}
-                      className="mt-1 accent-royal"
+                      className="mt-0.5 accent-[#0B2545]"
                     />
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-navy">Bayar di Kasir</span>
-                        <Banknote className="w-4 h-4 text-royal" />
+                        <span className="font-semibold text-[#0B2545]">
+                          Bayar di Kasir
+                        </span>
+                        <Banknote className="w-4 h-4 text-[#00B4D8]" />
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Khusus metode Ambil di Apotek (Click &amp; Collect)
+                        Khusus metode Ambil di Apotek
                       </p>
                     </div>
                   </label>
@@ -653,83 +582,81 @@ export function DirectCheckoutView() {
               </section>
             </div>
 
-            {/* RIGHT COLUMN: Sticky Ringkasan Pesanan (Stitch Layar 3) */}
-            <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-28 space-y-4">
-              <div className="bg-cleanwhite rounded-2xl shadow-md border border-royal/20 overflow-hidden">
-                <div className="bg-softblue p-4 border-b border-royal/10 space-y-2">
-                  <h3 className="font-extrabold text-navy text-sm flex items-center gap-2">
-                    <ReceiptText className="w-4 h-4 text-royal" />
-                    <span>Ringkasan Pesanan &amp; Resep</span>
+            {/* RIGHT COLUMN: Single Flat Clean Order Summary Card */}
+            <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24">
+              <div className="bg-white rounded-2xl border border-slate-200/80">
+                {/* Summary Header */}
+                <div className="p-5 border-b border-slate-100">
+                  <h3 className="font-bold text-[#0B2545] text-base">
+                    Ringkasan Pesanan
                   </h3>
-                  <div className="flex items-center justify-between bg-cleanwhite px-3 py-1.5 rounded-xl border border-royal/15 text-[11px]">
-                    <span className="text-navy font-semibold flex items-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5 text-royal" />
-                      {cart.length} SKU dari {activeBranch?.shortName}
-                    </span>
-                    <span className="text-emerald-700 font-bold">(Stok Terkunci)</span>
-                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Cabang {activeBranch?.shortName ?? "Semarang Tengah"} &bull;{" "}
+                    {cart.length} item
+                  </p>
                 </div>
 
-                <div className="p-4 space-y-4">
-                  {/* Items with Qty Steppers */}
-                  <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
-                    {cart.map((item) => (
+                {/* Items List */}
+                <div className="p-5 border-b border-slate-100 space-y-4 max-h-72 overflow-y-auto">
+                  {cart.map((item) => {
+                    const resolvedImageUrl =
+                      item.imageUrl ??
+                      products.find((p) => p.id === item.productId)?.imageUrl ??
+                      null;
+
+                    return (
                       <div
                         key={item.productId}
                         className="flex items-start gap-3 pb-3 border-b border-slate-100 last:border-b-0 last:pb-0 text-xs"
                       >
-                        <div className="w-11 h-11 rounded-xl bg-softblue border border-slate-200/80 text-royal flex items-center justify-center shrink-0 overflow-hidden">
-                          {(() => {
-                            const resolvedImageUrl =
-                              item.imageUrl ??
-                              products.find((p) => p.id === item.productId)?.imageUrl ??
-                              null;
-                            return resolvedImageUrl && !failedImages[item.productId] ? (
-                              <img
-                                src={resolvedImageUrl}
-                                alt={item.name}
-                                onError={() =>
-                                  setFailedImages((prev) => ({
-                                    ...prev,
-                                    [item.productId]: true,
-                                  }))
-                                }
-                                className="w-full h-full object-contain p-0.5 bg-cleanwhite"
-                              />
-                            ) : (
-                              <Pill className="w-5 h-5" />
-                            );
-                          })()}
+                        <div className="w-11 h-11 rounded-lg bg-[#F4F8FB] flex items-center justify-center shrink-0 overflow-hidden">
+                          {resolvedImageUrl && !failedImages[item.productId] ? (
+                            <img
+                              src={resolvedImageUrl}
+                              alt={item.name}
+                              onError={() =>
+                                setFailedImages((prev) => ({
+                                  ...prev,
+                                  [item.productId]: true,
+                                }))
+                              }
+                              className="w-full h-full object-contain p-1 bg-white"
+                            />
+                          ) : (
+                            <Pill className="w-4 h-4 text-[#0B2545]/50" />
+                          )}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
-                            <h4 className="font-bold text-navy truncate">{item.name}</h4>
-                            <span className="font-extrabold text-navy shrink-0 tabular-nums">
+                            <h4 className="font-semibold text-[#0B2545] line-clamp-1">
+                              {item.name}
+                            </h4>
+                            <span className="font-bold text-[#0B2545] shrink-0 tabular-nums whitespace-nowrap">
                               {formatIDR(item.sellPrice * item.qty)}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-500 truncate">
-                            {item.brand} &bull; {formatIDR(item.sellPrice)}
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {formatIDR(item.sellPrice)} / {item.unit.split(" ")[0]}
                           </p>
-                          <div className="flex items-center justify-between mt-1.5">
-                            <span className="text-[10px] text-slate-400 tabular-nums">
-                              Maks. {item.stockQty} tersedia
+                          <div className="flex items-center justify-between mt-2">
+                            <span className="text-[11px] text-slate-400 tabular-nums">
+                              Stok: {item.stockQty}
                             </span>
-                            <div className="flex items-center gap-1 bg-softblue rounded-lg p-0.5 border border-slate-200">
+                            <div className="inline-flex items-center gap-1 bg-[#F4F8FB] rounded-lg px-1 py-0.5">
                               <button
                                 type="button"
                                 onClick={() => updateCartQty(item.productId, -1)}
-                                className="w-6 h-6 rounded bg-cleanwhite hover:bg-slate-100 font-bold text-navy"
+                                className="w-6 h-6 rounded hover:bg-slate-200/70 font-bold text-[#0B2545]"
                               >
                                 -
                               </button>
-                              <span className="w-6 text-center font-extrabold text-navy tabular-nums">
+                              <span className="w-5 text-center font-semibold text-[#0B2545] tabular-nums">
                                 {item.qty}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => updateCartQty(item.productId, 1)}
-                                className="w-6 h-6 rounded bg-cleanwhite hover:bg-slate-100 font-bold text-navy"
+                                className="w-6 h-6 rounded hover:bg-slate-200/70 font-bold text-[#0B2545]"
                               >
                                 +
                               </button>
@@ -737,74 +664,70 @@ export function DirectCheckoutView() {
                           </div>
                         </div>
                       </div>
-                    ))}
-                  </div>
+                    );
+                  })}
+                </div>
 
-                  {/* Pharmacist Clinical Notice */}
-                  <div className="p-3 bg-softblue rounded-xl border border-royal/15 flex items-start gap-2 text-[11px]">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <p className="text-slate-700 leading-relaxed">
-                      <strong className="text-navy">
-                        Diawasi {activeBranch?.pharmacistName}.
-                      </strong>{" "}
-                      Stok obat 100% asli BPOM diverifikasi real-time &amp; segera disiapkan
-                      oleh cabang terpilih.
-                    </p>
-                  </div>
-
-                  {/* Price Breakdown */}
-                  <div className="space-y-1.5 pt-2 border-t border-slate-100 text-xs">
+                {/* Price Breakdown & CTA */}
+                <div className="p-5 space-y-4">
+                  <div className="space-y-2 text-xs">
                     <div className="flex justify-between text-slate-600">
                       <span>Subtotal Produk</span>
-                      <span className="font-bold text-navy tabular-nums">
+                      <span className="font-semibold text-[#0B2545] tabular-nums whitespace-nowrap">
                         {formatIDR(cartSubtotal)}
                       </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
                       <span>Ongkos Kirim</span>
-                      <span className="font-bold text-navy tabular-nums">
+                      <span className="font-semibold text-[#0B2545] tabular-nums whitespace-nowrap">
                         {formatIDR(shippingFee)}
                       </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
-                      <span>Kemasan Higienis &amp; Segel Farmasi</span>
-                      <span className="font-bold text-navy tabular-nums">
+                      <span>Kemasan Farmasi</span>
+                      <span className="font-semibold text-[#0B2545] tabular-nums whitespace-nowrap">
                         {formatIDR(packagingFee)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-baseline pt-3 mt-2 border-t border-slate-200">
-                      <div>
-                        <span className="font-extrabold text-navy text-sm block">
-                          Total Pembayaran
-                        </span>
-                        <span className="text-[10px] text-slate-400">
-                          Termasuk PPN &amp; Segel BPOM
-                        </span>
-                      </div>
-                      <span className="text-xl font-black text-royal tabular-nums">
-                        {formatIDR(grandTotal)}
                       </span>
                     </div>
                   </div>
 
-                  {/* Primary Checkout CTA */}
-                  <button
-                    type="submit"
-                    disabled={submitting || cart.length === 0}
-                    className="w-full py-3.5 px-4 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 active:scale-95 disabled:opacity-60"
-                  >
-                    {submitting ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Memproses Transaksi &amp; Jurnal...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="w-4 h-4" />
-                        <span>Bayar &amp; Checkout Sekarang</span>
-                      </>
+                  <div className="flex justify-between items-baseline pt-3 border-t border-slate-100">
+                    <span className="font-bold text-[#0B2545] text-sm">
+                      Total Pembayaran
+                    </span>
+                    <span className="text-xl font-extrabold text-[#0B2545] tabular-nums whitespace-nowrap">
+                      {formatIDR(grandTotal)}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5 pt-1">
+                    {submitError && (
+                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+                        {submitError}
+                      </div>
                     )}
-                  </button>
+
+                    <Button
+                      type="submit"
+                      variant="cta"
+                      size="lg"
+                      disabled={submitting || cart.length === 0}
+                      className="w-full py-3.5 h-auto rounded-xl text-sm"
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                          <span>Memproses Pembayaran...</span>
+                        </>
+                      ) : (
+                        <span>Bayar Sekarang</span>
+                      )}
+                    </Button>
+
+                    <p className="text-xs text-slate-500 text-center">
+                      Pesanan diverifikasi oleh {pharmacistDisplay}
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -812,81 +735,79 @@ export function DirectCheckoutView() {
         )}
       </div>
 
-      {/* OFFICIAL INVOICE MODAL (POST-CHECKOUT SUCCESS) */}
-      {invoice && (
-        <div className="fixed inset-0 z-[70] bg-navy/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-cleanwhite rounded-3xl shadow-2xl max-w-lg w-full border border-royal/20 p-6 space-y-5">
-            <div className="text-center space-y-2">
-              <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 mx-auto flex items-center justify-center">
-                <CheckCircle2 className="w-8 h-8" />
+      {/* POST-CHECKOUT CONFIRMATION MODAL (shadcn Dialog) */}
+      <Dialog open={Boolean(invoice)} onOpenChange={(open) => !open && setInvoice(null)}>
+        {invoice && (
+          <DialogContent className="sm:max-w-md p-6 space-y-5">
+            <DialogHeader className="text-center items-center space-y-2">
+              <div className="w-12 h-12 rounded-full bg-[#ECFDF5] text-[#047857] mx-auto flex items-center justify-center">
+                <CheckCircle2 className="w-7 h-7" aria-hidden="true" />
               </div>
-              <h3 className="text-xl font-black text-navy">
-                Pesanan Farmasi Terkonfirmasi!
-              </h3>
-              <p className="text-xs text-slate-500">
-                Terima kasih telah berbelanja di HopeCare Apotek. Pesanan Anda telah
-                diterima oleh cabang dan sedang diproses oleh tim Apoteker kami.
-              </p>
-            </div>
+              <DialogTitle className="text-lg font-bold text-[#0B2545] text-center">
+                Pesanan Dikonfirmasi
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#475569] text-center">
+                Pesanan Anda telah diterima oleh cabang dan diteruskan ke tim apoteker.
+              </DialogDescription>
+            </DialogHeader>
 
-            <div className="p-4 bg-softblue rounded-2xl border border-royal/15 space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Nomor Invoice:</span>
-                <span className="font-mono font-bold text-navy">
+            <div className="divide-y divide-slate-100 border-y border-slate-100 text-xs">
+              <div className="py-2.5 flex justify-between gap-2">
+                <span className="text-[#475569]">Nomor Invoice</span>
+                <span className="font-mono font-bold text-[#0B2545]">
                   {invoice.invoiceNumber}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Cabang Pengirim:</span>
-                <span className="font-bold text-royal text-right">
+              <div className="py-2.5 flex justify-between gap-2">
+                <span className="text-[#475569]">Cabang</span>
+                <span className="font-semibold text-[#0B2545] text-right">
                   {invoice.branchName}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Metode Pengiriman:</span>
-                <span className="font-semibold text-navy text-right">
+              <div className="py-2.5 flex justify-between gap-2">
+                <span className="text-[#475569]">Pengiriman</span>
+                <span className="font-medium text-[#0B2545] text-right">
                   {invoice.deliveryLabel}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Metode Pembayaran:</span>
-                <span className="font-semibold text-navy">{invoice.paymentLabel}</span>
+              <div className="py-2.5 flex justify-between gap-2">
+                <span className="text-[#475569]">Pembayaran</span>
+                <span className="font-medium text-[#0B2545]">{invoice.paymentLabel}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Total Pembayaran:</span>
-                <span className="font-black text-royal text-sm tabular-nums">
+              <div className="py-2.5 flex justify-between gap-2">
+                <span className="text-[#475569]">Total</span>
+                <span className="font-bold text-[#0B2545] tabular-nums">
                   {formatIDR(invoice.totalSales)}
                 </span>
               </div>
-              <div className="pt-2 border-t border-slate-200 flex justify-between text-[11px] text-emerald-700">
-                <span>Status Pesanan:</span>
-                <span className="font-bold">
+              <div className="py-2.5 flex justify-between gap-2 text-[#047857]">
+                <span>Status</span>
+                <span className="font-semibold text-right">
                   {invoice.status === "scheduled_next_day"
-                    ? "Terjadwal (Diproses Besok 08:00 WIB)"
-                    : "✓ Diterima & Sedang Disiapkan Apoteker"}
+                    ? `Terjadwal (Besok ${openTime} WIB)`
+                    : "Diterima & Disiapkan Apoteker"}
                 </span>
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Link
-                href={`/pesanan?invoice=${encodeURIComponent(invoice.invoiceNumber)}`}
-                onClick={() => setInvoice(null)}
-                className="flex-1 py-3 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-xs text-center transition shadow-sm"
-              >
-                Lacak Status Pesanan
-              </Link>
-              <Link
-                href="/"
-                onClick={() => setInvoice(null)}
-                className="flex-1 py-3 rounded-xl bg-navy hover:bg-navy-light text-cyan font-bold text-xs text-center transition"
-              >
-                Kembali Belanja
-              </Link>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <Button asChild variant="cta" className="flex-1 rounded-xl">
+                <Link
+                  href={`/pesanan?invoice=${encodeURIComponent(invoice.invoiceNumber)}`}
+                  onClick={() => setInvoice(null)}
+                >
+                  Lacak Status Pesanan
+                </Link>
+              </Button>
+              <Button asChild variant="default" className="flex-1 rounded-xl">
+                <Link href="/katalog" onClick={() => setInvoice(null)}>
+                  Kembali ke Katalog
+                </Link>
+              </Button>
             </div>
-          </div>
-        </div>
-      )}
+          </DialogContent>
+        )}
+      </Dialog>
     </main>
   );
 }

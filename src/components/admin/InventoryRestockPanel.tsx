@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   PackagePlus,
   Search,
@@ -46,7 +46,13 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
 
   const [scopeBranch, setScopeBranch] = useState<string>("active");
   const [search, setSearch] = useState("");
+  const [stockStatusFilter, setStockStatusFilter] = useState<"all" | "low" | "out">(
+    "all"
+  );
   const [rows, setRows] = useState<InventoryRowDTO[]>([]);
+  const [branchInventoriesForModal, setBranchInventoriesForModal] = useState<
+    InventoryRowDTO[]
+  >([]);
   const [kpi, setKpi] = useState({ totalValuation: 0, totalSku: 0, lowStockCount: 0 });
   const [loading, setLoading] = useState(false);
 
@@ -88,9 +94,29 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     loadInventories();
   }, [loadInventories]);
 
-  const openRestockForRow = (row?: InventoryRowDTO) => {
+  // Keep complete unfiltered product list for the modal dropdown regardless of table search
+  const loadModalCatalog = useCallback(async (branchIdToLoad: string) => {
+    if (!branchIdToLoad) return;
+    try {
+      const res = await fetch(
+        `/api/inventories?branchId=${encodeURIComponent(branchIdToLoad)}`,
+        { cache: "no-store" }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setBranchInventoriesForModal(data.inventories || []);
+      }
+    } catch {
+      // ignore silent catalog load error
+    }
+  }, []);
+
+  const openRestockForRow = async (row?: InventoryRowDTO) => {
+    const resolvedBranchId = row?.branchId || activeBranch?.id || branches[0]?.id || "";
+    setTargetBranchId(resolvedBranchId);
+    await loadModalCatalog(resolvedBranchId);
+
     const firstRow = row || rows[0];
-    setTargetBranchId(row?.branchId || activeBranch?.id || branches[0]?.id || "");
     if (firstRow) {
       setSelectedProductId(firstRow.productId);
       setBuyPriceHpp(String(firstRow.buyPriceHpp));
@@ -103,9 +129,16 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     setModalOpen(true);
   };
 
+  const handleTargetBranchChange = async (newBranchId: string) => {
+    setTargetBranchId(newBranchId);
+    await loadModalCatalog(newBranchId);
+  };
+
   const handleProductSelectChange = (prodId: string) => {
     setSelectedProductId(prodId);
-    const match = rows.find((r) => r.productId === prodId);
+    const match =
+      branchInventoriesForModal.find((r) => r.productId === prodId) ||
+      rows.find((r) => r.productId === prodId);
     if (match) {
       setBuyPriceHpp(String(match.buyPriceHpp));
       setSellPrice(String(match.sellPrice));
@@ -185,10 +218,22 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
 
   const totalInvoicePreview = (Number(qty) || 0) * (Number(buyPriceHpp) || 0);
 
-  // Deduplicate products list for dropdown
-  const uniqueProducts = Array.from(
-    new Map(rows.map((r) => [r.productId, r])).values()
-  );
+  // Deduplicate complete unfiltered products list for dropdown
+  const uniqueProducts = useMemo(() => {
+    const sourceList =
+      branchInventoriesForModal.length > 0 ? branchInventoriesForModal : rows;
+    return Array.from(new Map(sourceList.map((r) => [r.productId, r])).values());
+  }, [branchInventoriesForModal, rows]);
+
+  const displayedRows = useMemo(() => {
+    if (stockStatusFilter === "out") {
+      return rows.filter((r) => r.stockQty <= 0);
+    }
+    if (stockStatusFilter === "low") {
+      return rows.filter((r) => r.stockQty > 0 && r.isLowStock);
+    }
+    return rows;
+  }, [rows, stockStatusFilter]);
 
   return (
     <div className="space-y-6">
@@ -231,7 +276,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 bg-cleanwhite rounded-2xl shadow-sm border border-slate-200">
-          <span className="text-xs text-slate-500">Total Valuasi Persediaan (1-103)</span>
+          <span className="text-xs text-slate-500">Total Valuasi Persediaan (1-104)</span>
           <div className="flex items-baseline gap-2 mt-1">
             <span className="text-xl font-black text-navy tabular-nums">
               {formatIDR(kpi.totalValuation)}
@@ -265,7 +310,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       {/* Inventory Table */}
       <div className="bg-cleanwhite rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-sm">
+          <div className="relative flex-1 min-w-[220px] max-w-sm">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -275,14 +320,40 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-softblue focus:outline-none focus:ring-1 focus:ring-cyan border border-slate-200 text-navy"
             />
           </div>
-          <button
-            type="button"
-            onClick={loadInventories}
-            className="p-2 rounded-xl bg-softblue hover:bg-royal/10 text-royal transition"
-            title="Refresh stok"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-          </button>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex items-center gap-1 p-1 bg-[#F4F8FB] rounded-xl border border-slate-200 text-[11px]">
+              {[
+                { key: "all", label: "Semua" },
+                { key: "low", label: "Stok Menipis" },
+                { key: "out", label: "Stok Habis" },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() =>
+                    setStockStatusFilter(opt.key as "all" | "low" | "out")
+                  }
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition ${
+                    stockStatusFilter === opt.key
+                      ? "bg-[#0B2545] text-white"
+                      : "text-slate-600 hover:text-[#0B2545]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={loadInventories}
+              className="p-2 rounded-xl bg-softblue hover:bg-royal/10 text-royal transition"
+              title="Refresh stok"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -302,7 +373,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((r) => (
+              {displayedRows.map((r) => (
                 <tr key={r.id} className="hover:bg-softblue/60 transition">
                   <td className="p-3.5">
                     <span className="font-extrabold text-navy block">{r.name}</span>
@@ -409,7 +480,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                     Input Pembelian Stok (Restock PBF / Supplier)
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Otomatis menambah stok cabang &amp; jurnal Dr Persediaan (1-103)
+                    Otomatis menambah stok cabang &amp; jurnal Dr Persediaan (1-104)
                   </p>
                 </div>
               </div>
@@ -429,7 +500,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   <select
                     value={targetBranchId}
                     disabled={!isSuperAdmin}
-                    onChange={(e) => setTargetBranchId(e.target.value)}
+                    onChange={(e) => handleTargetBranchChange(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold disabled:opacity-70"
                   >
                     {branches.map((b) => (

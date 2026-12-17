@@ -61,6 +61,13 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    const msg = error instanceof Error ? error.message : "";
+    if (msg.startsWith("PERIOD_CLOSED:") || msg.startsWith("JOURNAL_")) {
+      return NextResponse.json(
+        { error: msg.split(":").slice(1).join(":") },
+        { status: 400 }
+      );
+    }
     console.error("POST /api/accounting/expenses error:", error);
     return NextResponse.json(
       { error: "Gagal mencatat beban operasional" },

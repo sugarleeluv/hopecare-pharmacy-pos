@@ -2,86 +2,132 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import {
-  Wallet,
+  BookOpen,
+  FileSpreadsheet,
+  Scale,
   TrendingUp,
-  PieChart,
-  BadgeDollarSign,
-  CheckCircle2,
+  Landmark,
+  BarChart3,
+  Boxes,
+  Lock,
+  Download,
+  Printer,
+  RefreshCw,
+  Plus,
   X,
   Check,
   Loader2,
-  RefreshCw,
+  Calendar,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
-import { formatIDR, formatDateTimeWIB } from "@/lib/format";
-
-interface JournalRowDTO {
-  id: string;
-  journalRef: string;
-  branchId: string;
-  entryDate: string;
-  accountCode: string;
-  accountName: string;
-  debit: number;
-  credit: number;
-  description: string;
-  entryType: string;
-  branch?: { code: string; shortName: string };
-}
-
-interface AccountingReportDTO {
-  scope: string;
-  cashflow: {
-    openingBalance: number;
-    cashBalance: number;
-    bankBalance: number;
-    cashInflows: number;
-    cashOutflows: number;
-    endingBalance: number;
-  };
-  profitAndLoss: {
-    revenue: number;
-    cogs: number;
-    grossProfit: number;
-    operatingExpenses: number;
-    netProfit: number;
-  };
-  balanceSummary: {
-    inventoryValuation: number;
-    inventoryLedgerBalance: number;
-    accountsPayable: number;
-    totalSkuCount: number;
-    lowStockCount: number;
-  };
-  trialBalance: {
-    totalDebit: number;
-    totalCredit: number;
-    isBalanced: boolean;
-  };
-  journals: JournalRowDTO[];
-}
+import { formatDateTimeWIB } from "@/lib/format";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import {
+  exportRowsToCsv,
+  type AccountDTO,
+  type BalanceSheetResponse,
+  type GeneralJournalResponse,
+  type GeneralLedgerResponse,
+  type IncomeStatementResponse,
+  type PeriodRowDTO,
+  type SalesSummaryResponse,
+  type StockCardResponse,
+  type StockReportResponse,
+  type TrialBalanceResponse,
+} from "./reports/reportTypes";
+import {
+  BalanceSheetView,
+  GeneralJournalView,
+  GeneralLedgerView,
+  IncomeStatementView,
+  TrialBalanceView,
+} from "./reports/AccountingStatementViews";
+import {
+  PeriodsAndCorrectionView,
+  SalesSummaryView,
+  StockAndCardView,
+} from "./reports/SalesStockPeriodViews";
 
 interface AccountingReportPanelProps {
   refreshSignal?: number;
 }
 
+type ReportTab =
+  | "general-journal"
+  | "general-ledger"
+  | "trial-balance"
+  | "income-statement"
+  | "balance-sheet"
+  | "sales-summary"
+  | "stock"
+  | "periods";
+
 const EXPENSE_CATEGORIES = [
   "Listrik & Air PLN/PDAM Cabang",
+  "Sewa Gedung & Pemeliharaan Apotek",
   "Gaji & Insentif Apoteker / Staf",
   "Plastik Klip & Label Etiket Obat",
   "Ongkir Kurir Pengantaran Lokal",
-  "Kebersihan & Perlengkapan Apotek",
-  "Biaya Internet & POS Cloud",
+  "Biaya Internet & Sistem Kasir",
 ];
 
-export function AccountingReportPanel({ refreshSignal = 0 }: AccountingReportPanelProps) {
+function getInitialWibRange() {
+  const nowWib = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const y = nowWib.getUTCFullYear();
+  const m = String(nowWib.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(nowWib.getUTCDate()).padStart(2, "0");
+  return {
+    startDate: `${y}-${m}-01`,
+    endDate: `${y}-${m}-${d}`,
+  };
+}
+
+export function AccountingReportPanel({
+  refreshSignal = 0,
+}: AccountingReportPanelProps) {
   const { user, branches, activeBranch, showToast } = useHopeCare();
   const isSuperAdmin = user?.role === "super_admin";
 
+  const initialRange = getInitialWibRange();
+  const [activeTab, setActiveTab] = useState<ReportTab>("income-statement");
   const [branchFilter, setBranchFilter] = useState<string>("active");
-  const [entryTypeFilter, setEntryTypeFilter] = useState<string>("all");
-  const [report, setReport] = useState<AccountingReportDTO | null>(null);
+  const [startDate, setStartDate] = useState<string>(initialRange.startDate);
+  const [endDate, setEndDate] = useState<string>(initialRange.endDate);
   const [loading, setLoading] = useState(false);
+
+  // Per-tab parameters
+  const [journalRefFilter, setJournalRefFilter] = useState<string>("ALL");
+  const [ledgerAccountCode, setLedgerAccountCode] = useState<string>("1-101");
+  const [salesSubTab, setSalesSubTab] = useState<
+    "branch" | "cashier" | "payment" | "classification"
+  >("branch");
+  const [stockSubTab, setStockSubTab] = useState<"valuation" | "card">("valuation");
+  const [stockCardProductId, setStockCardProductId] = useState<string>("");
+
+  // Loaded report payloads
+  const [generalJournal, setGeneralJournal] = useState<GeneralJournalResponse | null>(null);
+  const [generalLedger, setGeneralLedger] = useState<GeneralLedgerResponse | null>(null);
+  const [trialBalance, setTrialBalance] = useState<TrialBalanceResponse | null>(null);
+  const [incomeStatement, setIncomeStatement] = useState<IncomeStatementResponse | null>(
+    null
+  );
+  const [balanceSheet, setBalanceSheet] = useState<BalanceSheetResponse | null>(null);
+  const [salesSummary, setSalesSummary] = useState<SalesSummaryResponse | null>(null);
+  const [stockReport, setStockReport] = useState<StockReportResponse | null>(null);
+  const [stockCard, setStockCard] = useState<StockCardResponse | null>(null);
+  const [periodsData, setPeriodsData] = useState<{
+    periods: PeriodRowDTO[];
+    accounts: AccountDTO[];
+  }>({ periods: [], accounts: [] });
 
   // Operational Expense Modal
   const [expenseOpen, setExpenseOpen] = useState(false);
@@ -92,49 +138,343 @@ export function AccountingReportPanel({ refreshSignal = 0 }: AccountingReportPan
   const [expNotes, setExpNotes] = useState("");
   const [submittingExp, setSubmittingExp] = useState(false);
 
-  const effectiveBranchId =
-    branchFilter === "all"
-      ? "all"
-      : branchFilter === "active"
-      ? activeBranch?.id || "all"
-      : branchFilter;
+  const effectiveBranchId = !isSuperAdmin
+    ? activeBranch?.id || "all"
+    : branchFilter === "all"
+    ? "all"
+    : branchFilter === "active"
+    ? activeBranch?.id || "all"
+    : branchFilter;
 
-  const loadReports = useCallback(async () => {
+  const loadActiveReport = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(
-        `/api/accounting/reports?branchId=${encodeURIComponent(effectiveBranchId)}`,
-        { cache: "no-store" }
-      );
-      if (res.ok) {
-        const data: AccountingReportDTO = await res.json();
-        setReport(data);
+      const baseQs = `branchId=${encodeURIComponent(
+        effectiveBranchId
+      )}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`;
+
+      if (activeTab === "general-journal") {
+        const res = await fetch(
+          `/api/admin/reports/general-journal?${baseQs}&referenceType=${encodeURIComponent(
+            journalRefFilter
+          )}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) setGeneralJournal(await res.json());
+      } else if (activeTab === "general-ledger") {
+        const res = await fetch(
+          `/api/admin/reports/general-ledger?${baseQs}&accountCode=${encodeURIComponent(
+            ledgerAccountCode
+          )}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) setGeneralLedger(await res.json());
+      } else if (activeTab === "trial-balance") {
+        const res = await fetch(`/api/admin/reports/trial-balance?${baseQs}`, {
+          cache: "no-store",
+        });
+        if (res.ok) setTrialBalance(await res.json());
+      } else if (activeTab === "income-statement") {
+        const res = await fetch(`/api/admin/reports/income-statement?${baseQs}`, {
+          cache: "no-store",
+        });
+        if (res.ok) setIncomeStatement(await res.json());
+      } else if (activeTab === "balance-sheet") {
+        const res = await fetch(
+          `/api/admin/reports/balance-sheet?branchId=${encodeURIComponent(
+            effectiveBranchId
+          )}&asOfDate=${encodeURIComponent(endDate)}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) setBalanceSheet(await res.json());
+      } else if (activeTab === "sales-summary") {
+        const res = await fetch(`/api/admin/reports/sales-summary?${baseQs}`, {
+          cache: "no-store",
+        });
+        if (res.ok) setSalesSummary(await res.json());
+      } else if (activeTab === "stock") {
+        if (stockSubTab === "valuation") {
+          const res = await fetch(
+            `/api/admin/reports/stock-report?branchId=${encodeURIComponent(
+              effectiveBranchId
+            )}`,
+            { cache: "no-store" }
+          );
+          if (res.ok) setStockReport(await res.json());
+        } else {
+          const prodParam = stockCardProductId
+            ? `&productId=${encodeURIComponent(stockCardProductId)}`
+            : "";
+          const res = await fetch(
+            `/api/admin/reports/stock-card?${baseQs}${prodParam}`,
+            { cache: "no-store" }
+          );
+          if (res.ok) setStockCard(await res.json());
+        }
+      } else if (activeTab === "periods") {
+        const res = await fetch(
+          `/api/admin/periods?branchId=${encodeURIComponent(effectiveBranchId)}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) setPeriodsData(await res.json());
       }
+    } catch {
+      showToast("Gagal memuat laporan dari server", "error");
     } finally {
       setLoading(false);
     }
-  }, [effectiveBranchId]);
+  }, [
+    activeTab,
+    effectiveBranchId,
+    startDate,
+    endDate,
+    journalRefFilter,
+    ledgerAccountCode,
+    stockSubTab,
+    stockCardProductId,
+    showToast,
+  ]);
 
   useEffect(() => {
-    loadReports();
-  }, [loadReports, refreshSignal]);
+    loadActiveReport();
+  }, [loadActiveReport, refreshSignal]);
+
+  const applyDatePreset = (preset: "today" | "7d" | "month" | "prevMonth") => {
+    const nowWib = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const fmt = (dt: Date) =>
+      `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(
+        dt.getUTCDate()
+      ).padStart(2, "0")}`;
+
+    if (preset === "today") {
+      const today = fmt(nowWib);
+      setStartDate(today);
+      setEndDate(today);
+    } else if (preset === "7d") {
+      const s = new Date(nowWib.getTime() - 6 * 24 * 60 * 60 * 1000);
+      setStartDate(fmt(s));
+      setEndDate(fmt(nowWib));
+    } else if (preset === "month") {
+      const y = nowWib.getUTCFullYear();
+      const m = String(nowWib.getUTCMonth() + 1).padStart(2, "0");
+      setStartDate(`${y}-${m}-01`);
+      setEndDate(fmt(nowWib));
+    } else {
+      const prevEnd = new Date(Date.UTC(nowWib.getUTCFullYear(), nowWib.getUTCMonth(), 0));
+      const prevStart = new Date(
+        Date.UTC(prevEnd.getUTCFullYear(), prevEnd.getUTCMonth(), 1)
+      );
+      setStartDate(fmt(prevStart));
+      setEndDate(fmt(prevEnd));
+    }
+  };
+
+  const handleExportCsv = () => {
+    const suffix = `${startDate}_sd_${endDate}`;
+    if (activeTab === "general-journal" && generalJournal) {
+      const rows = generalJournal.entries.flatMap((entry) =>
+        entry.lines.map((l) => [
+          formatDateTimeWIB(entry.date),
+          entry.entryNumber,
+          entry.referenceType,
+          entry.branch.shortName,
+          l.account.code,
+          l.account.name,
+          l.debit,
+          l.credit,
+          l.memo ? `${entry.description} - ${l.memo}` : entry.description,
+        ])
+      );
+      exportRowsToCsv(
+        `jurnal-umum-${suffix}.csv`,
+        ["Tanggal", "No Jurnal", "Tipe", "Cabang", "Kode Akun", "Nama Akun", "Debit", "Kredit", "Keterangan"],
+        rows
+      );
+    } else if (activeTab === "general-ledger" && generalLedger) {
+      const rows: Array<Array<string | number>> = [
+        ["-", "Saldo Awal", "-", "Saldo Awal Periode", 0, 0, generalLedger.openingBalance],
+        ...generalLedger.rows.map((r) => [
+          formatDateTimeWIB(r.date),
+          r.entryNumber,
+          r.branchName,
+          r.description,
+          r.debit,
+          r.credit,
+          r.runningBalance,
+        ]),
+      ];
+      exportRowsToCsv(
+        `buku-besar-${generalLedger.account?.code || "akun"}-${suffix}.csv`,
+        ["Tanggal", "No Jurnal", "Cabang", "Keterangan", "Debit", "Kredit", "Saldo Berjalan"],
+        rows
+      );
+    } else if (activeTab === "trial-balance" && trialBalance) {
+      exportRowsToCsv(
+        `neraca-saldo-${suffix}.csv`,
+        ["Kode", "Nama Akun", "Kategori", "Total Debit", "Total Kredit", "Saldo Akhir Debit", "Saldo Akhir Kredit"],
+        trialBalance.rows.map((r) => [
+          r.code,
+          r.name,
+          r.category,
+          r.totalDebit,
+          r.totalCredit,
+          r.endingDebit,
+          r.endingCredit,
+        ])
+      );
+    } else if (activeTab === "income-statement" && incomeStatement) {
+      const st = incomeStatement.statement;
+      exportRowsToCsv(
+        `laba-rugi-${suffix}.csv`,
+        ["Pos Akun", "Kode COA", "Nilai"],
+        [
+          ["Pendapatan Penjualan Bruto", "4-101", st.salesRevenue],
+          ["Diskon Penjualan", "4-102", -st.salesDiscount],
+          ["Retur Penjualan", "4-103", -st.salesReturn],
+          ["Penjualan Bersih", "-", st.netSales],
+          ["HPP Obat", "5-101", -st.cogs],
+          ["Laba Kotor", "-", st.grossProfit],
+          ["Beban Operasional", "5-201", -st.operatingExpenses],
+          ["Selisih Kas Shift", "5-209", -st.cashVariance],
+          ["Laba Bersih", "-", st.netProfit],
+        ]
+      );
+    } else if (activeTab === "balance-sheet" && balanceSheet) {
+      exportRowsToCsv(
+        `neraca-per-${balanceSheet.filters.asOfDate}.csv`,
+        ["Kelompok", "Kode COA", "Nama Akun", "Saldo"],
+        [
+          ...balanceSheet.assets.map((a) => ["Aset", a.code, a.name, a.balance]),
+          ["Aset", "-", "TOTAL ASET", balanceSheet.totals.totalAssets],
+          ...balanceSheet.liabilities.map((l) => ["Kewajiban", l.code, l.name, l.balance]),
+          ...balanceSheet.equityAccounts.map((e) => ["Ekuitas", e.code, e.name, e.balance]),
+          ["Ekuitas", "LR", "Laba Periode Berjalan", balanceSheet.currentPeriodEarnings],
+          [
+            "Pasiva",
+            "-",
+            "TOTAL KEWAJIBAN + EKUITAS",
+            balanceSheet.totals.totalLiabilitiesAndEquity,
+          ],
+        ]
+      );
+    } else if (activeTab === "sales-summary" && salesSummary) {
+      if (salesSubTab === "branch") {
+        exportRowsToCsv(
+          `penjualan-cabang-${suffix}.csv`,
+          ["Cabang", "Transaksi", "Omzet Bruto", "Diskon", "Retur", "Omzet Bersih", "Est Laba Kotor"],
+          salesSummary.byBranch.map((b) => [
+            b.branchName,
+            b.txCount,
+            b.grossSales,
+            b.discount,
+            b.returns,
+            b.netSales,
+            b.estimatedGrossProfit,
+          ])
+        );
+      } else if (salesSubTab === "cashier") {
+        exportRowsToCsv(
+          `penjualan-kasir-${suffix}.csv`,
+          ["Kasir", "Transaksi", "Omzet Bruto", "Diskon", "Penjualan Bersih"],
+          salesSummary.byCashier.map((c) => [
+            c.cashierName,
+            c.txCount,
+            c.grossSales,
+            c.discount,
+            c.netSales,
+          ])
+        );
+      } else if (salesSubTab === "payment") {
+        exportRowsToCsv(
+          `penjualan-metode-${suffix}.csv`,
+          ["Metode Bayar", "Transaksi", "Omzet Bruto", "Penjualan Bersih"],
+          salesSummary.byPaymentMethod.map((p) => [
+            p.paymentMethod,
+            p.txCount,
+            p.grossSales,
+            p.netSales,
+          ])
+        );
+      } else {
+        exportRowsToCsv(
+          `penjualan-golongan-${suffix}.csv`,
+          ["Golongan", "Unit Terjual", "Penjualan Bruto", "HPP", "Est Laba Kotor"],
+          salesSummary.byClassification.map((g) => [
+            g.classification,
+            g.qtySold,
+            g.grossSales,
+            g.cogs,
+            g.estimatedGrossProfit,
+          ])
+        );
+      }
+    } else if (activeTab === "stock") {
+      if (stockSubTab === "valuation" && stockReport) {
+        exportRowsToCsv(
+          `valuasi-persediaan-${endDate}.csv`,
+          ["Cabang", "SKU", "Nama Produk", "Batch", "Expired", "Stok", "HPP Satuan", "Nilai Persediaan"],
+          stockReport.rows.map((r) => [
+            r.branchName,
+            r.sku,
+            r.productName,
+            r.batchNo,
+            r.expiryDate,
+            r.stockQty,
+            r.unitCost,
+            r.valuation,
+          ])
+        );
+      } else if (stockSubTab === "card" && stockCard) {
+        exportRowsToCsv(
+          `kartu-stok-${stockCard.product?.sku || "produk"}-${suffix}.csv`,
+          ["Tanggal", "Cabang", "Tipe", "Referensi", "Catatan", "Masuk", "Keluar", "HPP Satuan", "Saldo Berjalan"],
+          stockCard.rows.map((m) => [
+            formatDateTimeWIB(m.createdAt),
+            m.branchName,
+            m.type,
+            m.referenceId || "",
+            m.notes || "",
+            m.qtyIn,
+            m.qtyOut,
+            m.unitCost,
+            m.runningQty,
+          ])
+        );
+      }
+    } else if (activeTab === "periods") {
+      exportRowsToCsv(
+        `periode-akuntansi-${endDate}.csv`,
+        ["Tahun", "Bulan", "Cabang", "Status", "Ditutup Oleh", "Waktu Tutup"],
+        periodsData.periods.map((p) => [
+          p.year,
+          p.month,
+          p.branchName,
+          p.status,
+          p.closedBy || "",
+          p.closedAt ? formatDateTimeWIB(p.closedAt) : "",
+        ])
+      );
+    }
+  };
 
   const openExpenseModal = () => {
-    setExpBranchId(activeBranch?.id || branches[0]?.id || "");
+    setExpBranchId(
+      effectiveBranchId !== "all" ? effectiveBranchId : activeBranch?.id || branches[0]?.id || ""
+    );
     setExpenseOpen(true);
   };
 
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    const amt = Number(expAmount);
+    const amt = Math.round(Number(expAmount) || 0);
     if (!expBranchId || amt <= 0) {
-      showToast("Nominal beban operasional harus lebih dari 0", "error");
+      showToast("Nominal beban operasional harus lebih dari Rp 0", "error");
       return;
     }
 
     setSubmittingExp(true);
     try {
-      const res = await fetch("/api/accounting/expenses", {
+      const res = await fetch("/api/admin/expenses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -142,7 +482,7 @@ export function AccountingReportPanel({ refreshSignal = 0 }: AccountingReportPan
           category: expCategory,
           amount: amt,
           paymentSource: expSource,
-          notes: expNotes.trim() || undefined,
+          notes: expNotes.trim() || null,
         }),
       });
       const data = await res.json();
@@ -153,37 +493,85 @@ export function AccountingReportPanel({ refreshSignal = 0 }: AccountingReportPan
 
       setExpenseOpen(false);
       setExpNotes("");
-      await loadReports();
+      await loadActiveReport();
       showToast(data.message, "success");
+    } catch {
+      showToast("Gagal menghubungi server beban operasional", "error");
     } finally {
       setSubmittingExp(false);
     }
   };
 
-  const filteredJournals = (report?.journals || []).filter(
-    (j) => entryTypeFilter === "all" || j.entryType === entryTypeFilter
-  );
+  const REPORT_TABS: Array<{
+    id: ReportTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: "general-journal", label: "Jurnal Umum", icon: BookOpen },
+    { id: "general-ledger", label: "Buku Besar", icon: FileSpreadsheet },
+    { id: "trial-balance", label: "Neraca Saldo", icon: Scale },
+    { id: "income-statement", label: "Laba Rugi", icon: TrendingUp },
+    { id: "balance-sheet", label: "Neraca", icon: Landmark },
+    { id: "sales-summary", label: "Laporan Penjualan", icon: BarChart3 },
+    { id: "stock", label: "Stok & Kartu Stok", icon: Boxes },
+    { id: "periods", label: "Periode & Koreksi", icon: Lock },
+  ];
+
+  const activeBranchLabel =
+    effectiveBranchId === "all"
+      ? "Konsolidasi Semua Cabang"
+      : branches.find((b) => b.id === effectiveBranchId)?.shortName ||
+        activeBranch?.shortName ||
+        "Cabang";
 
   return (
-    <div className="space-y-6">
-      {/* Top Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-cleanwhite p-5 rounded-2xl shadow-sm border border-slate-200">
-        <div>
-          <h3 className="font-black text-navy text-lg">
-            Pencatatan Akuntansi Simpel Otomatis (Metode Perpetual)
-          </h3>
-          <p className="text-xs text-slate-500">
-            Real-time Auto-Journaling dari transaksi Web Checkout, Kasir POS, Restock PBF,
-            &amp; Beban Operasional
-          </p>
+    <div className="space-y-5">
+      {/* SHARED FILTER & ACTION BAR */}
+      <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200 space-y-4 print-hidden">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h3 className="font-bold text-[#0B3B60] text-base">
+              Laporan Akuntansi, Penjualan, Stok &amp; Penutupan Periode
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Seluruh angka dihitung real-time dari buku besar (JournalEntry &amp;
+              StockMovement) cabang aktif atau konsolidasi.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="cta" onClick={openExpenseModal}>
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Catat Beban Operasional</span>
+            </Button>
+            <Button type="button" variant="outline" onClick={handleExportCsv}>
+              <Download className="w-3.5 h-3.5 text-[#0077B6]" aria-hidden="true" />
+              <span>Export CSV</span>
+            </Button>
+            <Button type="button" onClick={() => window.print()}>
+              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Cetak</span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              onClick={loadActiveReport}
+              title="Muat ulang laporan"
+              aria-label="Muat ulang laporan"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        {/* FILTER CONTROLS */}
+        <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-100 text-xs">
           {isSuperAdmin ? (
             <select
               value={branchFilter}
               onChange={(e) => setBranchFilter(e.target.value)}
-              className="text-xs px-3 py-2.5 rounded-xl bg-softblue border border-slate-200 text-navy font-bold focus:outline-none"
+              className="px-3 py-2 rounded-xl bg-[#F4F8FB] border border-slate-200 text-[#0B3B60] font-bold outline-none focus:border-[#00A8C6]"
             >
               <option value="all">Konsolidasi Semua Cabang</option>
               <option value="active">Cabang Aktif ({activeBranch?.shortName})</option>
@@ -194,383 +582,263 @@ export function AccountingReportPanel({ refreshSignal = 0 }: AccountingReportPan
               ))}
             </select>
           ) : (
-            <span className="text-xs px-3 py-2.5 rounded-xl bg-softblue border border-royal/20 text-royal font-bold">
-              Laporan Cabang: {activeBranch?.shortName}
+            <span className="px-3 py-2 rounded-xl bg-[#F4F8FB] border border-slate-200 text-[#0A4D7C] font-bold">
+              Cabang: {activeBranch?.shortName}
             </span>
           )}
 
-          <button
-            type="button"
-            onClick={openExpenseModal}
-            className="px-4 py-2.5 rounded-xl bg-navy hover:bg-navy-light text-cyan font-bold text-xs shadow-sm transition flex items-center gap-2"
-          >
-            <BadgeDollarSign className="w-4 h-4 text-cyan" />
-            <span>+ Catat Biaya Operasional</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={loadReports}
-            className="p-2.5 rounded-xl bg-softblue hover:bg-royal/10 text-royal transition"
-            title="Refresh laporan"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-          </button>
-        </div>
-      </div>
-
-      {/* 3 FINANCIAL SUMMARY CARDS */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Card 1: Buku Kas Harian */}
-        <div className="bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-            <span className="text-xs font-extrabold text-royal uppercase tracking-wide">
-              Buku Kas Harian (Cashflow)
-            </span>
-            <Wallet className="w-4 h-4 text-royal" />
+          <div className="flex items-center gap-2 bg-[#F4F8FB] px-3 py-1.5 rounded-xl border border-slate-200">
+            <Calendar className="w-3.5 h-3.5 text-[#0A4D7C]" />
+            {activeTab !== "balance-sheet" ? (
+              <>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="bg-transparent font-semibold text-[#0B3B60] outline-none tabular-nums"
+                />
+                <span className="text-slate-400">s/d</span>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="bg-transparent font-semibold text-[#0B3B60] outline-none tabular-nums"
+                />
+              </>
+            ) : (
+              <>
+                <span className="text-slate-500">Per Tanggal (As Of):</span>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="bg-transparent font-semibold text-[#0B3B60] outline-none tabular-nums"
+                />
+              </>
+            )}
           </div>
-          <div className="space-y-1.5 text-xs">
-            <div className="flex justify-between text-slate-600">
-              <span>Saldo Awal Kas &amp; Bank:</span>
-              <span className="font-bold text-navy tabular-nums">
-                {formatIDR(report?.cashflow.openingBalance ?? 0)}
-              </span>
-            </div>
-            <div className="flex justify-between text-slate-600">
-              <span>Kas Tunai (1-101 Laci POS):</span>
-              <span className="font-bold text-navy tabular-nums">
-                {formatIDR(report?.cashflow.cashBalance ?? 0)}
-              </span>
-            </div>
-            <div className="flex justify-between text-slate-600">
-              <span>Bank / Digital (1-102 QRIS/VA):</span>
-              <span className="font-bold text-navy tabular-nums">
-                {formatIDR(report?.cashflow.bankBalance ?? 0)}
-              </span>
-            </div>
-            <div className="flex justify-between text-emerald-700 pt-1">
-              <span>(+) Kas Masuk Penjualan:</span>
-              <span className="font-bold tabular-nums">
-                + {formatIDR(report?.cashflow.cashInflows ?? 0)}
-              </span>
-            </div>
-            <div className="flex justify-between text-rose-600">
-              <span>(-) Kas Keluar (Stok + Beban):</span>
-              <span className="font-bold tabular-nums">
-                - {formatIDR(report?.cashflow.cashOutflows ?? 0)}
-              </span>
-            </div>
-            <div className="flex justify-between text-sm font-black text-navy pt-2 border-t border-slate-200">
-              <span>Saldo Akhir Kas &amp; Bank:</span>
-              <span className="text-royal tabular-nums">
-                {formatIDR(report?.cashflow.endingBalance ?? 0)}
-              </span>
-            </div>
-          </div>
-        </div>
 
-        {/* Card 2: Laporan Laba Rugi Simpel */}
-        <div className="bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-            <span className="text-xs font-extrabold text-royal uppercase tracking-wide">
-              Laporan Laba Rugi Simpel (P&amp;L)
-            </span>
-            <TrendingUp className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="space-y-1.5 text-xs">
-            <div className="flex justify-between text-slate-600">
-              <span>Pendapatan Penjualan (4-101):</span>
-              <span className="font-bold text-navy tabular-nums">
-                {formatIDR(report?.profitAndLoss.revenue ?? 0)}
-              </span>
-            </div>
-            <div className="flex justify-between text-slate-600">
-              <span>(-) Harga Pokok / HPP (5-101):</span>
-              <span className="font-bold text-rose-600 tabular-nums">
-                ({formatIDR(report?.profitAndLoss.cogs ?? 0)})
-              </span>
-            </div>
-            <div className="flex justify-between text-slate-800 font-bold pt-1.5 border-t border-slate-100">
-              <span>= Laba Kotor (Gross Profit):</span>
-              <span className="text-emerald-700 tabular-nums">
-                {formatIDR(report?.profitAndLoss.grossProfit ?? 0)}
-              </span>
-            </div>
-            <div className="flex justify-between text-slate-600">
-              <span>(-) Beban Operasional (6-101):</span>
-              <span className="font-bold text-rose-600 tabular-nums">
-                ({formatIDR(report?.profitAndLoss.operatingExpenses ?? 0)})
-              </span>
-            </div>
-            <div className="flex justify-between text-sm font-black text-navy pt-2 border-t border-slate-200">
-              <span>= Laba Bersih (Net Profit):</span>
-              <span
-                className={`tabular-nums ${
-                  (report?.profitAndLoss.netProfit ?? 0) >= 0
-                    ? "text-emerald-600"
-                    : "text-rose-600"
-                }`}
+          <div className="flex items-center gap-1.5">
+            {(
+              [
+                { id: "today", label: "Hari Ini" },
+                { id: "7d", label: "7 Hari" },
+                { id: "month", label: "Bulan Ini" },
+                { id: "prevMonth", label: "Bulan Lalu" },
+              ] as const
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyDatePreset(preset.id)}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#00A8C6]/15 hover:text-[#0A4D7C] text-slate-600 font-semibold transition"
               >
-                {formatIDR(report?.profitAndLoss.netProfit ?? 0)}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Valuasi Persediaan & Utang Dagang */}
-        <div className="bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-            <span className="text-xs font-extrabold text-royal uppercase tracking-wide">
-              Valuasi Persediaan &amp; Kewajiban
-            </span>
-            <PieChart className="w-4 h-4 text-cyan" />
-          </div>
-          <div className="space-y-2.5 text-xs">
-            <div className="p-3 bg-softblue rounded-xl border border-royal/10">
-              <span className="text-slate-500 block text-[11px]">
-                Total Valuasi Persediaan Cabang (1-103)
-              </span>
-              <span className="text-lg font-black text-navy block mt-0.5 tabular-nums">
-                {formatIDR(report?.balanceSummary.inventoryValuation ?? 0)}
-              </span>
-              <span className="text-[10px] text-slate-500">
-                &Sigma; (Stok Tersedia &times; Harga Beli HPP)
-              </span>
-            </div>
-            <div className="p-3 bg-rose-50 rounded-xl border border-rose-100">
-              <span className="text-rose-700 block text-[11px] font-semibold">
-                Utang Dagang PBF Tempo (2-101)
-              </span>
-              <span className="text-lg font-black text-rose-800 block mt-0.5 tabular-nums">
-                {formatIDR(report?.balanceSummary.accountsPayable ?? 0)}
-              </span>
-            </div>
+                {preset.label}
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* JURNAL UMUM OTOMATIS (DOUBLE-ENTRY GENERAL LEDGER) */}
-      <div className="bg-cleanwhite rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h4 className="font-black text-navy text-sm">
-              Jurnal Umum Otomatis (Double-Entry Perpetual Ledger)
-            </h4>
-            <p className="text-xs text-slate-500">
-              COA Ringkas: 1-101 Kas | 1-102 Bank | 1-103 Persediaan | 2-101 Utang | 4-101
-              Penjualan | 5-101 HPP | 6-101 Beban
-            </p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <select
-              value={entryTypeFilter}
-              onChange={(e) => setEntryTypeFilter(e.target.value)}
-              className="text-xs px-2.5 py-1.5 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold"
-            >
-              <option value="all">Semua Tipe Jurnal</option>
-              <option value="sales">Penjualan (4-101)</option>
-              <option value="cogs">HPP &amp; Persediaan (5-101)</option>
-              <option value="restock">Pembelian Restock PBF</option>
-              <option value="expense">Beban Operasional (6-101)</option>
-              <option value="opening">Saldo Awal</option>
-            </select>
-
-            <span
-              className={`px-3 py-1 rounded-full text-xs font-bold border inline-flex items-center gap-1 ${
-                report?.trialBalance.isBalanced
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                  : "bg-rose-50 text-rose-700 border-rose-200"
+      {/* REPORT MODULE NAVIGATION */}
+      <div className="flex flex-wrap gap-2 print-hidden">
+        {REPORT_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${
+                active
+                  ? "bg-[#0B3B60] text-white border-[#0B3B60] shadow-xs"
+                  : "bg-white text-slate-600 border-slate-200 hover:border-[#00A8C6] hover:text-[#0B3B60]"
               }`}
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {report?.trialBalance.isBalanced ? "Trial Balance: BALANCED" : "Unbalanced"}
-            </span>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto max-h-[460px]">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-softblue text-navy font-bold uppercase tracking-wider text-[11px] sticky top-0 border-b border-slate-200 z-10">
-              <tr>
-                <th className="p-3.5">Ref &amp; Waktu</th>
-                <th className="p-3.5">Cabang</th>
-                <th className="p-3.5">Keterangan Jurnal</th>
-                <th className="p-3.5">Kode &amp; Nama Akun (COA)</th>
-                <th className="p-3.5 text-right">Debit (Rp)</th>
-                <th className="p-3.5 text-right">Kredit (Rp)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredJournals.map((j) => (
-                <tr key={j.id} className="hover:bg-softblue/60 transition">
-                  <td className="p-3.5">
-                    <span className="font-mono font-extrabold text-navy block">
-                      {j.journalRef}
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      {formatDateTimeWIB(j.entryDate)}
-                    </span>
-                  </td>
-                  <td className="p-3.5 font-semibold text-slate-600">
-                    {j.branch?.shortName ?? "-"}
-                  </td>
-                  <td className="p-3.5 text-slate-700">{j.description}</td>
-                  <td className="p-3.5 font-bold text-royal">
-                    <span className="font-mono text-navy mr-1.5">{j.accountCode}</span>
-                    {j.accountName}
-                  </td>
-                  <td
-                    className={`p-3.5 text-right font-mono tabular-nums ${
-                      j.debit > 0 ? "text-navy font-bold" : "text-slate-300"
-                    }`}
-                  >
-                    {j.debit > 0 ? formatIDR(j.debit) : "-"}
-                  </td>
-                  <td
-                    className={`p-3.5 text-right font-mono tabular-nums ${
-                      j.credit > 0 ? "text-navy font-bold" : "text-slate-300"
-                    }`}
-                  >
-                    {j.credit > 0 ? formatIDR(j.credit) : "-"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            {report && (
-              <tfoot className="bg-navy text-white font-mono font-bold text-xs sticky bottom-0">
-                <tr>
-                  <td colSpan={4} className="p-3.5 font-sans">
-                    Total Akumulasi Neraca Saldo ({report.journals.length} baris jurnal)
-                  </td>
-                  <td className="p-3.5 text-right text-cyan tabular-nums">
-                    {formatIDR(report.trialBalance.totalDebit)}
-                  </td>
-                  <td className="p-3.5 text-right text-cyan tabular-nums">
-                    {formatIDR(report.trialBalance.totalCredit)}
-                  </td>
-                </tr>
-              </tfoot>
-            )}
-          </table>
-        </div>
+              <Icon className={`w-3.5 h-3.5 ${active ? "text-[#00A8C6]" : "text-[#0A4D7C]"}`} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* OPERATIONAL EXPENSE MODAL */}
-      {expenseOpen && (
-        <div className="fixed inset-0 z-[70] bg-navy/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-cleanwhite rounded-3xl shadow-2xl max-w-md w-full border border-royal/20 p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-navy text-cyan flex items-center justify-center">
-                  <BadgeDollarSign className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-black text-navy text-base">
-                    Catat Biaya Operasional Toko
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Auto-Jurnal: Dr 6-101 Beban Operasional / Cr Kas atau Bank
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setExpenseOpen(false)}
-                className="p-1 text-slate-400 hover:text-navy"
+      {/* PRINTABLE REPORT BODY */}
+      <div id="printable-report" className="space-y-4">
+        <div className="hidden print:block border-b border-slate-300 pb-3 mb-4">
+          <h2 className="text-base font-extrabold text-[#0B3B60]">
+            HOPECARE APOTEK — {REPORT_TABS.find((t) => t.id === activeTab)?.label}
+          </h2>
+          <p className="text-xs text-slate-600">
+            {activeBranchLabel} • Periode: {startDate} s/d {endDate}
+          </p>
+        </div>
+
+        {loading ? (
+          <div className="bg-white rounded-2xl p-12 border border-slate-200 flex items-center justify-center gap-2 text-xs text-slate-500">
+            <Loader2 className="w-5 h-5 animate-spin text-[#0A4D7C]" />
+            <span>Menyusun laporan real-time dari database...</span>
+          </div>
+        ) : (
+          <>
+            {activeTab === "general-journal" && (
+              <GeneralJournalView
+                data={generalJournal}
+                referenceType={journalRefFilter}
+                onReferenceTypeChange={setJournalRefFilter}
+              />
+            )}
+            {activeTab === "general-ledger" && (
+              <GeneralLedgerView
+                data={generalLedger}
+                accountCode={ledgerAccountCode}
+                onAccountCodeChange={setLedgerAccountCode}
+              />
+            )}
+            {activeTab === "trial-balance" && <TrialBalanceView data={trialBalance} />}
+            {activeTab === "income-statement" && (
+              <IncomeStatementView
+                data={incomeStatement}
+                onOpenExpenseModal={openExpenseModal}
+              />
+            )}
+            {activeTab === "balance-sheet" && <BalanceSheetView data={balanceSheet} />}
+            {activeTab === "sales-summary" && (
+              <SalesSummaryView
+                data={salesSummary}
+                subTab={salesSubTab}
+                onSubTabChange={setSalesSubTab}
+              />
+            )}
+            {activeTab === "stock" && (
+              <StockAndCardView
+                subTab={stockSubTab}
+                onSubTabChange={setStockSubTab}
+                stockReport={stockReport}
+                stockCard={stockCard}
+                selectedProductId={stockCardProductId}
+                onProductIdChange={setStockCardProductId}
+              />
+            )}
+            {activeTab === "periods" && (
+              <PeriodsAndCorrectionView
+                periods={periodsData.periods}
+                accounts={periodsData.accounts}
+                branches={branches}
+                defaultBranchId={
+                  effectiveBranchId !== "all"
+                    ? effectiveBranchId
+                    : activeBranch?.id || branches[0]?.id || ""
+                }
+                onSuccess={loadActiveReport}
+                showToast={showToast}
+              />
+            )}
+          </>
+        )}
+      </div>
+
+      {/* OPERATIONAL EXPENSE MODAL (shadcn Dialog) */}
+      <Dialog open={expenseOpen} onOpenChange={setExpenseOpen}>
+        <DialogContent className="sm:max-w-md p-0 overflow-hidden print-hidden gap-0">
+          <DialogHeader className="px-6 py-4 bg-[#0B2545] text-white">
+            <DialogTitle className="text-sm font-bold text-white">
+              Catat Beban Operasional Cabang
+            </DialogTitle>
+            <DialogDescription className="text-[11px] text-sky-200">
+              Otomatis menjurnal Dr 5-201 Beban Operasional / Cr Kas atau Bank
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveExpense} className="p-6 space-y-4 text-xs">
+            <div className="space-y-1.5">
+              <Label htmlFor="exp-branch">Cabang Penanggung Biaya</Label>
+              <select
+                id="exp-branch"
+                value={expBranchId}
+                disabled={!isSuperAdmin}
+                onChange={(e) => setExpBranchId(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-[#F4F9FC] border border-[#CBD5E1] font-semibold text-[#0B2545] disabled:opacity-75"
               >
-                <X className="w-5 h-5" />
-              </button>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <form onSubmit={handleSaveExpense} className="space-y-3 text-xs">
-              <div>
-                <label className="font-bold text-navy block mb-1">Cabang *</label>
-                <select
-                  value={expBranchId}
-                  disabled={!isSuperAdmin}
-                  onChange={(e) => setExpBranchId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold disabled:opacity-70"
-                >
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="exp-category">Kategori Pengeluaran</Label>
+              <select
+                id="exp-category"
+                value={expCategory}
+                onChange={(e) => setExpCategory(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-[#F4F9FC] border border-[#CBD5E1] font-semibold text-[#0B2545]"
+              >
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <div>
-                <label className="font-bold text-navy block mb-1">
-                  Jenis Beban Operasional *
-                </label>
-                <select
-                  value={expCategory}
-                  onChange={(e) => setExpCategory(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold"
-                >
-                  {EXPENSE_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="font-bold text-navy block mb-1">Nominal (Rp) *</label>
-                <input
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="exp-amount">Nominal (Rp)</Label>
+                <Input
+                  id="exp-amount"
                   type="number"
                   min={1000}
                   required
                   value={expAmount}
                   onChange={(e) => setExpAmount(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-black text-sm tabular-nums"
+                  className="bg-[#F4F9FC] font-bold tabular-nums"
                 />
               </div>
-
-              <div>
-                <label className="font-bold text-navy block mb-1">
-                  Sumber Pembayaran *
-                </label>
+              <div className="space-y-1.5">
+                <Label htmlFor="exp-source">Sumber Dana</Label>
                 <select
+                  id="exp-source"
                   value={expSource}
                   onChange={(e) => setExpSource(e.target.value as "kas" | "bank")}
-                  className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold"
+                  className="w-full h-10 px-3 rounded-xl bg-[#F4F9FC] border border-[#CBD5E1] font-semibold text-[#0B2545]"
                 >
-                  <option value="kas">Kas Tunai Laci POS (1-101)</option>
-                  <option value="bank">Bank / Kas Digital (1-102)</option>
+                  <option value="kas">1-101 Kas Laci</option>
+                  <option value="bank">1-102 Bank / Digital</option>
                 </select>
               </div>
+            </div>
 
-              <div>
-                <label className="font-bold text-navy block mb-1">
-                  Catatan Tambahan (Opsional)
-                </label>
-                <input
-                  type="text"
-                  value={expNotes}
-                  onChange={(e) => setExpNotes(e.target.value)}
-                  placeholder="Misal: Tagihan listrik bulan November 2026"
-                  className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy"
-                />
-              </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="exp-notes">Catatan Tambahan (Opsional)</Label>
+              <Input
+                id="exp-notes"
+                type="text"
+                value={expNotes}
+                onChange={(e) => setExpNotes(e.target.value)}
+                placeholder="Contoh: Pembayaran tagihan PLN bulan berjalan"
+                className="bg-[#F4F9FC]"
+              />
+            </div>
 
-              <button
-                type="submit"
-                disabled={submittingExp}
-                className="w-full py-3.5 rounded-xl bg-navy hover:bg-navy-light text-cyan font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {submittingExp ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Check className="w-4 h-4" />
-                )}
-                <span>Posting Jurnal Beban (6-101)</span>
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+            <Button
+              type="submit"
+              size="lg"
+              disabled={submittingExp}
+              className="w-full rounded-xl"
+            >
+              {submittingExp ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Check className="w-4 h-4 text-[#00B4D8]" aria-hidden="true" />
+              )}
+              <span>Simpan Beban &amp; Posting Jurnal</span>
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

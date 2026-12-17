@@ -86,10 +86,14 @@ export function HybridChatWidget() {
   const [consultation, setConsultation] = useState<ConsultationDTO | null>(null);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
   const [inputText, setInputText] = useState("");
   const [pendingFile, setPendingFile] = useState<File | null>(null);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const consultationRef = useRef<ConsultationDTO | null>(null);
+  consultationRef.current = consultation;
 
   const scrollToBottom = useCallback(() => {
     setTimeout(() => {
@@ -97,65 +101,98 @@ export function HybridChatWidget() {
     }, 60);
   }, []);
 
-  const fetchOrCreateConsultation = useCallback(async () => {
-    if (!activeBranch) return;
-    setLoading(true);
-    try {
-      const res = await fetch(
-        `/api/consultations?branchId=${encodeURIComponent(activeBranch.id)}`,
-        { cache: "no-store" }
-      );
-      if (res.status === 401) {
-        setConsultation(null);
-        showToast(
-          "Silakan masuk akun pasien terlebih dahulu untuk menggunakan konsultasi.",
-          "info"
-        );
+  const fetchOrCreateConsultation = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!activeBranch) return;
+      if (
+        consultationRef.current &&
+        consultationRef.current.id === activeConsultationId &&
+        consultationRef.current.branchId === activeBranch.id
+      ) {
         return;
       }
-      const data = await res.json();
-      const list: ConsultationDTO[] = data.consultations || [];
 
-      if (activeConsultationId) {
-        const found = list.find((c) => c.id === activeConsultationId);
-        if (found) {
-          setConsultation(found);
+      setLoading(true);
+      setFetchError(null);
+      setAuthRequired(false);
+      try {
+        const res = await fetch(
+          `/api/consultations?branchId=${encodeURIComponent(activeBranch.id)}`,
+          { cache: "no-store", signal }
+        );
+        if (res.status === 401) {
+          setConsultation(null);
+          setAuthRequired(true);
           return;
         }
-      }
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          setFetchError(errData.error || "Layanan konsultasi sedang tidak tersedia.");
+          return;
+        }
 
-      if (list.length > 0 && chatInitialMode === "pharmacist_live") {
-        setConsultation(list[0]);
-        setActiveConsultationId(list[0].id);
-        return;
-      }
+        const data = await res.json();
+        const list: ConsultationDTO[] = data.consultations || [];
 
-      const createRes = await fetch("/api/consultations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          branchId: activeBranch.id,
-          customerName: "Bpk. Hendra Darmadi",
-          customerPhone: "0812-3456-7890",
-          mode: chatInitialMode,
-        }),
-      });
-      if (createRes.ok) {
+        if (activeConsultationId) {
+          const found = list.find((c) => c.id === activeConsultationId);
+          if (found) {
+            setConsultation(found);
+            return;
+          }
+        }
+
+        if (list.length > 0 && chatInitialMode === "pharmacist_live") {
+          setConsultation(list[0]);
+          setActiveConsultationId(list[0].id);
+          return;
+        }
+
+        const createRes = await fetch("/api/consultations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal,
+          body: JSON.stringify({
+            branchId: activeBranch.id,
+            customerName: "Bpk. Hendra Darmadi",
+            customerPhone: "0812-3456-7890",
+            mode: chatInitialMode,
+          }),
+        });
+        if (createRes.status === 401) {
+          setConsultation(null);
+          setAuthRequired(true);
+          return;
+        }
+        if (!createRes.ok) {
+          const errData = await createRes.json().catch(() => ({}));
+          setFetchError(errData.error || "Gagal memulai sesi konsultasi baru.");
+          return;
+        }
         const created = await createRes.json();
         setConsultation(created.consultation);
         setActiveConsultationId(created.consultation.id);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        setFetchError(
+          "Koneksi ke server konsultasi terputus. Pastikan server berjalan lalu coba lagi."
+        );
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
-    } catch (err) {
-      console.error("Error loading consultation", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeBranch, activeConsultationId, chatInitialMode, setActiveConsultationId, showToast]);
+    },
+    [activeBranch, activeConsultationId, chatInitialMode, setActiveConsultationId]
+  );
 
   useEffect(() => {
-    if (isChatOpen && activeBranch) {
-      fetchOrCreateConsultation();
-    }
+    if (!isChatOpen || !activeBranch) return;
+    const controller = new AbortController();
+    fetchOrCreateConsultation(controller.signal);
+    return () => controller.abort();
   }, [isChatOpen, activeBranch, fetchOrCreateConsultation]);
 
   useEffect(() => {
@@ -194,16 +231,20 @@ export function HybridChatWidget() {
 
   const reloadCurrent = async () => {
     if (!activeBranch || !consultation) return;
-    const res = await fetch(
-      `/api/consultations?branchId=${encodeURIComponent(activeBranch.id)}`,
-      { cache: "no-store" }
-    );
-    if (res.ok) {
-      const data = await res.json();
-      const found = (data.consultations || []).find(
-        (c: ConsultationDTO) => c.id === consultation.id
+    try {
+      const res = await fetch(
+        `/api/consultations?branchId=${encodeURIComponent(activeBranch.id)}`,
+        { cache: "no-store" }
       );
-      if (found) setConsultation(found);
+      if (res.ok) {
+        const data = await res.json();
+        const found = (data.consultations || []).find(
+          (c: ConsultationDTO) => c.id === consultation.id
+        );
+        if (found) setConsultation(found);
+      }
+    } catch {
+      // ignore transient reload failure
     }
   };
 
@@ -500,6 +541,34 @@ export function HybridChatWidget() {
                   <div className="py-12 flex flex-col items-center justify-center text-[#475569] gap-2">
                     <Loader2 className="w-6 h-6 animate-spin text-[#0077B6]" aria-hidden="true" />
                     <span>Menghubungkan layanan farmasi...</span>
+                  </div>
+                ) : authRequired ? (
+                  <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] text-center space-y-2.5">
+                    <p className="font-bold text-[#0B2545]">
+                      Masuk Akun Pasien Diperlukan
+                    </p>
+                    <p className="text-[11px] text-[#475569] leading-relaxed">
+                      Silakan masuk terlebih dahulu agar riwayat chat AI, resep dokter,
+                      dan verifikasi Apoteker tersimpan aman pada akun Anda.
+                    </p>
+                    <a
+                      href="/login"
+                      className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#00B4D8] hover:bg-[#22C6E5] text-[#0B2545] font-bold text-xs transition"
+                    >
+                      Masuk / Daftar Pasien
+                    </a>
+                  </div>
+                ) : fetchError && !consultation ? (
+                  <div className="p-4 rounded-2xl bg-[#FEE2E2]/60 border border-[#FECACA] text-center space-y-2.5">
+                    <p className="font-bold text-[#B91C1C]">Gagal Memuat Konsultasi</p>
+                    <p className="text-[11px] text-[#475569]">{fetchError}</p>
+                    <button
+                      type="button"
+                      onClick={() => fetchOrCreateConsultation()}
+                      className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#0B2545] hover:bg-[#0A4D7C] text-white font-semibold text-xs transition"
+                    >
+                      Coba Lagi
+                    </button>
                   </div>
                 ) : (
                   consultation?.messages.map((msg) => {

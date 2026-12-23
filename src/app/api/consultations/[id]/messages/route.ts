@@ -4,11 +4,20 @@ import { prisma } from "@/lib/prisma";
 import { generateChatbotResponse } from "@/lib/chatbot";
 import { parseJsonArray } from "@/lib/format";
 import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
+import { hydrateMessagesForBranch } from "@/lib/consultation-hydration";
+
+const recommendationItemInputSchema = z.object({
+  productId: z.string().min(1),
+  qty: z.number().int().min(1).max(99).default(1),
+  note: z.string().max(300).optional().nullable(),
+});
 
 const postMessageSchema = z.object({
   sender: z.enum(["user", "pharmacist"]),
-  content: z.string().min(1, "Pesan tidak boleh kosong"),
+  messageType: z.enum(["TEXT", "PRODUCT_RECOMMENDATION"]).optional(),
+  content: z.string().optional().default(""),
   recommendedProductId: z.string().optional().nullable(),
+  recommendationItems: z.array(recommendationItemInputSchema).max(10).optional(),
   isRxApproved: z.boolean().optional().default(false),
   signaNote: z.string().optional().nullable(),
   attachmentUrl: z.string().optional().nullable(),
@@ -34,6 +43,16 @@ export async function POST(
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Pesan tidak valid", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const data = parsed.data;
+    const hasRecItems = Boolean(data.recommendationItems && data.recommendationItems.length > 0);
+    const trimmedContent = data.content.trim();
+    if (!trimmedContent && !hasRecItems && !data.attachmentUrl) {
+      return NextResponse.json(
+        { error: "Pesan atau rekomendasi produk tidak boleh kosong." },
         { status: 400 }
       );
     }
@@ -65,26 +84,101 @@ export async function POST(
       );
     }
 
-    const data = parsed.data;
-
-    // Strict Segregation of Duties: ONLY licensed Pharmacist may send clinical replies as pharmacist
-    if (data.sender === "pharmacist") {
-      const { session: pharmSession, errorResponse } = await requireRoles(["pharmacist"]);
+    // Only licensed Pharmacist or Super Admin may send clinical replies or product recommendations as pharmacist
+    if (data.sender === "pharmacist" || hasRecItems) {
+      if (data.sender !== "pharmacist") {
+        return NextResponse.json(
+          { error: "Hanya Apoteker/Admin yang dapat mengirim kartu rekomendasi obat." },
+          { status: 403 }
+        );
+      }
+      const { session: staffSession, errorResponse } = await requireRoles([
+        "pharmacist",
+        "super_admin",
+      ]);
       if (errorResponse) return errorResponse;
-      const branchErr = assertBranchAccess(pharmSession, consultation.branchId);
-      if (branchErr) return branchErr;
+      if (staffSession.role === "pharmacist") {
+        const branchErr = assertBranchAccess(staffSession, consultation.branchId);
+        if (branchErr) return branchErr;
+      }
     }
+
+    let preparedRecommendationRows: Array<{
+      productId: string;
+      snapshotName: string;
+      snapshotPrice: number;
+      qty: number;
+      note: string | null;
+    }> = [];
+
+    if (hasRecItems && data.recommendationItems) {
+      const requestedIds = Array.from(
+        new Set(data.recommendationItems.map((i) => i.productId))
+      );
+      const branchInvs = await prisma.branchInventory.findMany({
+        where: {
+          branchId: consultation.branchId,
+          productId: { in: requestedIds },
+        },
+        include: { product: true },
+      });
+      const invMap = new Map(branchInvs.map((inv) => [inv.productId, inv]));
+
+      for (const item of data.recommendationItems) {
+        const inv = invMap.get(item.productId);
+        if (!inv) {
+          return NextResponse.json(
+            { error: "Produk rekomendasi tidak ditemukan di cabang sesi ini." },
+            { status: 400 }
+          );
+        }
+        preparedRecommendationRows.push({
+          productId: inv.productId,
+          snapshotName: inv.product.name,
+          snapshotPrice: inv.sellPrice,
+          qty: item.qty,
+          note: item.note?.trim() || null,
+        });
+      }
+    }
+
+    const effectiveMessageType =
+      preparedRecommendationRows.length > 0
+        ? "PRODUCT_RECOMMENDATION"
+        : data.messageType ?? "TEXT";
+
+    const finalContent =
+      trimmedContent ||
+      (preparedRecommendationRows.length > 0
+        ? `Rekomendasi ${preparedRecommendationRows.length} produk obat dari Apoteker (${consultation.branch.shortName}):`
+        : "Lampiran resep");
 
     // 1. Save sender message
     const createdMessage = await prisma.consultationMessage.create({
       data: {
         consultationId: id,
         sender: data.sender,
-        content: data.content,
-        recommendedProductId: data.recommendedProductId ?? null,
+        messageType: effectiveMessageType,
+        content: finalContent,
+        recommendedProductId:
+          data.recommendedProductId ??
+          preparedRecommendationRows[0]?.productId ??
+          null,
         isRxApproved: data.isRxApproved ?? false,
         signaNote: data.signaNote ?? null,
         attachmentUrl: data.attachmentUrl ?? null,
+        ...(preparedRecommendationRows.length > 0
+          ? {
+              recommendationItems: {
+                create: preparedRecommendationRows,
+              },
+            }
+          : {}),
+      },
+      include: {
+        recommendationItems: {
+          include: { product: true },
+        },
       },
     });
 
@@ -93,32 +187,39 @@ export async function POST(
 
     // 2. If user sent message while in chatbot mode, auto-reply using Layer 1 symptom engine
     if (data.sender === "user" && consultation.mode === "chatbot") {
-      const aiResult = await generateChatbotResponse(consultation.branchId, data.content);
+      const aiResult = await generateChatbotResponse(consultation.branchId, finalContent);
       aiRecommendedProducts = aiResult.recommendedProducts;
 
-      const primaryRec = aiResult.recommendedProducts[0];
+      const aiRecRows = aiResult.recommendedProducts.map((p) => ({
+        productId: p.productId,
+        snapshotName: p.name,
+        snapshotPrice: p.sellPrice,
+        qty: 1,
+        note: null,
+      }));
+
       const aiMessage = await prisma.consultationMessage.create({
         data: {
           consultationId: id,
           sender: "ai",
+          messageType: aiRecRows.length > 0 ? "PRODUCT_RECOMMENDATION" : "TEXT",
           content: aiResult.replyText,
-          recommendedProductId: primaryRec?.productId ?? null,
+          recommendedProductId: aiResult.recommendedProducts[0]?.productId ?? null,
+          ...(aiRecRows.length > 0
+            ? {
+                recommendationItems: {
+                  create: aiRecRows,
+                },
+              }
+            : {}),
+        },
+        include: {
+          recommendationItems: {
+            include: { product: true },
+          },
         },
       });
       newMessages.push(aiMessage);
-
-      if (aiResult.recommendedProducts[1]) {
-        const secondRec = aiResult.recommendedProducts[1];
-        const secondMsg = await prisma.consultationMessage.create({
-          data: {
-            consultationId: id,
-            sender: "ai",
-            content: `Alternatif / pelengkap yang juga tersedia di Cabang ${consultation.branch.shortName}:`,
-            recommendedProductId: secondRec.productId,
-          },
-        });
-        newMessages.push(secondMsg);
-      }
 
       if (aiResult.recommendedProducts.length > 0) {
         const currentRecs = parseJsonArray<string>(consultation.recommendedProductIds);
@@ -133,6 +234,18 @@ export async function POST(
           },
         });
       }
+    } else if (preparedRecommendationRows.length > 0) {
+      const currentRecs = parseJsonArray<string>(consultation.recommendedProductIds);
+      for (const p of preparedRecommendationRows) {
+        if (!currentRecs.includes(p.productId)) currentRecs.push(p.productId);
+      }
+      await prisma.consultation.update({
+        where: { id },
+        data: {
+          recommendedProductIds: JSON.stringify(currentRecs),
+          updatedAt: new Date(),
+        },
+      });
     } else {
       await prisma.consultation.update({
         where: { id },
@@ -140,9 +253,14 @@ export async function POST(
       });
     }
 
+    const hydratedMessages = await hydrateMessagesForBranch(
+      consultation.branchId,
+      newMessages
+    );
+
     return NextResponse.json(
       {
-        messages: newMessages,
+        messages: hydratedMessages,
         aiRecommendedProducts,
       },
       { status: 201 }

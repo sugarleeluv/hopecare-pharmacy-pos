@@ -129,7 +129,24 @@ export async function POST(request: NextRequest) {
         skipInventoryUpdate: true,
       });
 
-      return { inventory: updatedInv, journals };
+      const vendorPurchase = await tx.vendorPurchase.create({
+        data: {
+          purchaseRef: journalRef,
+          branchId,
+          productId,
+          supplierName,
+          batchNo: batchNo ?? updatedInv.batchNo,
+          expiredDate: expiredDate ?? updatedInv.expiredDate,
+          qty,
+          unitBuyPrice: buyPriceHpp,
+          totalCost,
+          paymentMethod,
+          refundStatus: "NONE",
+          createdBy: session.name,
+        },
+      });
+
+      return { inventory: updatedInv, journals, vendorPurchase };
     },
     { maxWait: 15000, timeout: 30000 }
     );

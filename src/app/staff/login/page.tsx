@@ -5,12 +5,15 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ShieldCheck, Mail, Lock, Loader2, ArrowLeft, KeyRound } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
+import { sanitizeCallbackUrl } from "@/lib/callback-url";
 
 function StaffLoginInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next") || "/admin";
-  const { refreshAuth, showToast } = useHopeCare();
+  const nextPath =
+    searchParams.get("callbackUrl") || searchParams.get("next") || "/admin";
+  const authError = searchParams.get("authError");
+  const { setAuthenticatedUser, showToast } = useHopeCare();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,9 +37,14 @@ function StaffLoginInner() {
         return;
       }
 
-      await refreshAuth();
+      if (data?.user) {
+        setAuthenticatedUser(data.user);
+      }
       showToast(`Login Portal Internal berhasil: ${data.user.name}`, "success");
-      router.push(nextPath.startsWith("/admin") ? nextPath : "/admin");
+      const target = sanitizeCallbackUrl(nextPath, "/admin", {
+        role: data.user.role,
+      });
+      router.push(target);
     } catch {
       setError("Gagal terhubung ke server autentikasi.");
     } finally {
@@ -73,6 +81,14 @@ function StaffLoginInner() {
               sesuai peran &amp; cabang penugasan akun perusahaan Anda.
             </span>
           </div>
+
+          {authError === "staff_only" && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+              Anda saat ini sedang masuk menggunakan akun pelanggan. Silakan masuk
+              dengan akun resmi <strong>Staff / Apoteker / Owner</strong> di bawah
+              untuk membuka Portal Internal.
+            </div>
+          )}
 
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">

@@ -15,6 +15,7 @@ export type JournalReferenceType =
   | "SALE"
   | "RETURN"
   | "RESTOCK"
+  | "VENDOR_REFUND"
   | "SHIFT_VARIANCE"
   | "EXPENSE"
   | "CREDIT_PAYMENT"
@@ -37,6 +38,9 @@ export interface AuthUserDTO {
   name: string;
   email: string;
   phone: string | null;
+  avatarUrl?: string | null;
+  authProvider?: string;
+  hasPassword?: boolean;
   role: UserRole;
   branchId: string | null;
   branch: {
@@ -53,7 +57,12 @@ export interface BranchDTO {
   name: string;
   shortName: string;
   address: string;
+  city?: string;
   phone: string;
+  whatsapp?: string;
+  operationalHours?: string;
+  mapsUrl?: string;
+  mapsEmbedUrl?: string | null;
   siaNumber: string;
   pharmacistName: string;
   sipaNumber: string;

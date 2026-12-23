@@ -38,25 +38,37 @@ export function PrescriptionModal() {
       showToast("Nama pasien wajib diisi", "error");
       return;
     }
+    if (!file) {
+      showToast("Silakan pilih foto atau PDF resep dokter terlebih dahulu.", "error");
+      return;
+    }
+
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!["jpg", "jpeg", "png", "webp", "pdf"].includes(ext)) {
+      showToast("Format file hanya mendukung JPG, JPEG, PNG, WEBP, atau PDF.", "error");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast("Ukuran file resep maksimal 5 MB.", "error");
+      return;
+    }
 
     setSubmitting(true);
     try {
-      let uploadedUrl: string | null = null;
-      if (file) {
-        const fd = new FormData();
-        fd.append("file", file);
-        const upRes = await fetch("/api/uploads", { method: "POST", body: fd });
-        if (!upRes.ok) {
-          const upErr = await upRes.json().catch(() => ({}));
-          showToast(
-            upErr.error || "Silakan masuk akun pasien untuk mengunggah resep dokter",
-            "error"
-          );
-          return;
-        }
-        const upJson = await upRes.json();
-        uploadedUrl = upJson.url;
+      const fd = new FormData();
+      fd.append("file", file);
+      const upRes = await fetch("/api/uploads", { method: "POST", body: fd });
+      if (!upRes.ok) {
+        const upErr = await upRes.json().catch(() => ({}));
+        showToast(
+          upErr.error || "Silakan masuk akun pasien untuk mengunggah resep dokter",
+          "error"
+        );
+        return;
       }
+      const upJson = await upRes.json();
+      const uploadedUrl: string = upJson.url;
+      const uploadedPath: string = upJson.path;
 
       const combinedNotes = [
         rxModalProduct ? `Permintaan Obat Keras (Rx): ${rxModalProduct.name}` : null,
@@ -73,13 +85,19 @@ export function PrescriptionModal() {
           customerName: patientName.trim(),
           customerPhone: phone.trim(),
           mode: "pharmacist_live",
-          prescriptionImageUrl: uploadedUrl || "/logo-hopecare.jpeg",
+          prescriptionImageUrl: uploadedUrl,
           prescriptionNotes: combinedNotes,
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (uploadedPath) {
+          void fetch(
+            `/api/uploads/file?path=${encodeURIComponent(uploadedPath)}`,
+            { method: "DELETE" }
+          );
+        }
         showToast(data.error || "Gagal mengirim resep dokter", "error");
         return;
       }

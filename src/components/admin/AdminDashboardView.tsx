@@ -15,13 +15,17 @@ import {
   ShieldCheck,
   MapPin,
   Clock,
+  Settings2,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
+import { canAccessReports } from "@/lib/session-token";
+import type { AuthUserDTO } from "@/types/hopecare";
 import { PosCashierPanel } from "./PosCashierPanel";
 import { PharmacistChatDesk } from "./PharmacistChatDesk";
 import { InventoryRestockPanel } from "./InventoryRestockPanel";
 import { AccountingReportPanel } from "./AccountingReportPanel";
 import { StaffManagementPanel } from "./StaffManagementPanel";
+import { BranchSettingsModal } from "./BranchSettingsModal";
 
 type AdminTab = "pos" | "chat" | "stock" | "accounting" | "staff";
 
@@ -60,7 +64,15 @@ const TAB_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
   },
 };
 
-export function AdminDashboardView() {
+interface AdminDashboardViewProps {
+  initialTab?: AdminTab;
+  initialUser?: AuthUserDTO | null;
+}
+
+export function AdminDashboardView({
+  initialTab = "pos",
+  initialUser = null,
+}: AdminDashboardViewProps) {
   const router = useRouter();
   const {
     user,
@@ -71,32 +83,46 @@ export function AdminDashboardView() {
     activeBranchId,
     setActiveBranchId,
     toggleActiveBranchOpen,
+    refreshBranches,
+    showToast,
   } = useHopeCare();
 
-  const [activeTab, setActiveTab] = useState<AdminTab>("pos");
+  const effectiveUser = user ?? (loadingAuth ? initialUser : null);
+
+  const allowedTabs: AdminTab[] =
+    effectiveUser?.role === "pharmacist"
+      ? ["chat", "stock"]
+      : effectiveUser?.role === "cashier_admin"
+      ? ["pos", "stock", "accounting"]
+      : effectiveUser?.role === "super_admin"
+      ? ["pos", "chat", "stock", "accounting", "staff"]
+      : [];
+
+  const resolvedDefaultTab =
+    allowedTabs.includes(initialTab) ? initialTab : allowedTabs[0] ?? "pos";
+
+  const [activeTab, setActiveTab] = useState<AdminTab>(resolvedDefaultTab);
   const [webQueueCount, setWebQueueCount] = useState<number>(0);
   const [chatPendingCount, setChatPendingCount] = useState<number>(0);
   const [accountingRefreshSignal, setAccountingRefreshSignal] = useState(0);
-
-  const allowedTabs: AdminTab[] =
-    user?.role === "pharmacist"
-      ? ["chat", "stock"]
-      : user?.role === "cashier_admin"
-      ? ["pos", "stock", "accounting"]
-      : user?.role === "super_admin"
-      ? ["pos", "stock", "accounting", "staff"]
-      : [];
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [branchSettingsOpen, setBranchSettingsOpen] = useState(false);
 
   useEffect(() => {
     if (allowedTabs.length > 0 && !allowedTabs.includes(activeTab)) {
-      setActiveTab(allowedTabs[0]);
+      setActiveTab(
+        allowedTabs.includes(initialTab) ? initialTab : allowedTabs[0]
+      );
     }
-  }, [user?.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [effectiveUser?.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch initial sidebar badge counts when branch/role loads
   const refreshSidebarCounts = useCallback(async () => {
-    if (!activeBranch || !user) return;
-    if (user.role === "cashier_admin" || user.role === "super_admin") {
+    if (!activeBranch || !effectiveUser) return;
+    if (
+      effectiveUser.role === "cashier_admin" ||
+      effectiveUser.role === "super_admin"
+    ) {
       try {
         const res = await fetch(
           `/api/transactions?branchId=${encodeURIComponent(activeBranch.id)}&channel=web_online`,
@@ -114,7 +140,7 @@ export function AdminDashboardView() {
         // ignore silent badge poll failure
       }
     }
-    if (user.role === "pharmacist") {
+    if (effectiveUser.role === "pharmacist") {
       try {
         const res = await fetch(
           `/api/consultations?branchId=${encodeURIComponent(activeBranch.id)}`,
@@ -132,18 +158,30 @@ export function AdminDashboardView() {
         // ignore silent badge poll failure
       }
     }
-  }, [activeBranch, user]);
+  }, [activeBranch, effectiveUser]);
 
   useEffect(() => {
     refreshSidebarCounts();
   }, [refreshSidebarCounts]);
 
   const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
     await logout();
-    router.push("/staff/login");
+    router.replace("/login?portal=staff");
+    router.refresh();
   };
 
-  if (loadingAuth) {
+  if (loggingOut) {
+    return (
+      <div className="flex-1 flex items-center justify-center bg-[#F4F8FB] p-10 text-xs text-slate-500 gap-2">
+        <Loader2 className="w-5 h-5 animate-spin text-[#0B2545]" />
+        <span>Mengakhiri sesi portal internal...</span>
+      </div>
+    );
+  }
+
+  if (loadingAuth && !effectiveUser) {
     return (
       <div className="flex-1 flex items-center justify-center bg-[#F4F8FB] p-10 text-xs text-slate-500 gap-2">
         <Loader2 className="w-5 h-5 animate-spin text-[#0B2545]" />
@@ -152,7 +190,7 @@ export function AdminDashboardView() {
     );
   }
 
-  if (!user || user.role === "customer") {
+  if (!effectiveUser || effectiveUser.role === "customer") {
     return (
       <div className="flex-1 flex items-center justify-center bg-[#F4F8FB] p-8">
         <div className="bg-white rounded-2xl p-8 border border-slate-200 max-w-md text-center space-y-4">
@@ -175,8 +213,11 @@ export function AdminDashboardView() {
     );
   }
 
-  const isSuperAdmin = user.role === "super_admin";
-  const canToggleHours = user.role === "super_admin" || user.role === "cashier_admin";
+  const isSuperAdmin = effectiveUser.role === "super_admin";
+  const hasReportAccess = canAccessReports(effectiveUser.role);
+  const canToggleHours =
+    effectiveUser.role === "super_admin" ||
+    effectiveUser.role === "cashier_admin";
   const isOpen = activeBranch?.isCurrentlyOpen ?? true;
   const openHours = activeBranch
     ? `${activeBranch.openTime} - ${activeBranch.closeTime} WIB`
@@ -210,20 +251,39 @@ export function AdminDashboardView() {
           </div>
 
           {/* Authenticated Staff Profile */}
-          <div className="p-3 bg-[#07182C] rounded-xl border border-[#133B6B] flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-[#0077B6] text-white flex items-center justify-center font-bold text-xs shrink-0">
-              {getInitials(user.name)}
+          <div className="p-3 bg-[#07182C] rounded-xl border border-[#133B6B] space-y-2.5">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-[#0077B6] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                {getInitials(effectiveUser.name)}
+              </div>
+              <div className="flex-1 min-w-0">
+                <span className="text-xs font-bold text-white block truncate">
+                  {effectiveUser.name}
+                </span>
+                <span className="text-[10px] text-[#00B4D8] font-semibold block truncate">
+                  {ROLE_DISPLAY[effectiveUser.role]}
+                </span>
+                <span className="text-[10px] text-slate-300 block truncate mt-0.5">
+                  {effectiveUser.branch
+                    ? effectiveUser.branch.shortName
+                    : "Lintas Cabang (Pusat)"}
+                </span>
+              </div>
             </div>
-            <div className="flex-1 min-w-0">
-              <span className="text-xs font-bold text-white block truncate">
-                {user.name}
-              </span>
-              <span className="text-[10px] text-[#00B4D8] font-semibold block truncate">
-                {ROLE_DISPLAY[user.role]}
-              </span>
-              <span className="text-[10px] text-slate-300 block truncate mt-0.5">
-                {user.branch ? user.branch.shortName : "Lintas Cabang (Pusat)"}
-              </span>
+            <div className="pt-2 border-t border-[#133B6B]">
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={loggingOut}
+                className="w-full py-1.5 px-2.5 rounded-lg bg-[#0B2545] hover:bg-rose-600/90 text-slate-200 hover:text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition border border-[#1B4980] hover:border-rose-500/50 disabled:opacity-50"
+              >
+                {loggingOut ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <LogOut className="w-3.5 h-3.5" />
+                )}
+                <span>Logout</span>
+              </button>
             </div>
           </div>
 
@@ -286,7 +346,7 @@ export function AdminDashboardView() {
                 <div className="flex items-center gap-2.5">
                   <Boxes className="w-4 h-4 shrink-0" />
                   <span>
-                    {user.role === "pharmacist"
+                    {effectiveUser.role === "pharmacist"
                       ? "Stok Obat Cabang"
                       : "Inventori & Restock"}
                   </span>
@@ -294,7 +354,7 @@ export function AdminDashboardView() {
               </button>
             )}
 
-            {allowedTabs.includes("accounting") && (
+            {hasReportAccess && allowedTabs.includes("accounting") && (
               <button
                 type="button"
                 onClick={() => setActiveTab("accounting")}
@@ -307,7 +367,7 @@ export function AdminDashboardView() {
                 <div className="flex items-center gap-2.5">
                   <Calculator className="w-4 h-4 shrink-0" />
                   <span>
-                    {isSuperAdmin ? "Akuntansi Konsolidasi" : "Akuntansi Cabang"}
+                    Laporan Keuangan
                   </span>
                 </div>
               </button>
@@ -416,6 +476,17 @@ export function AdminDashboardView() {
                   <span>{isOpen ? "Set Tutup" : "Set Buka"}</span>
                 </button>
               )}
+
+              {isSuperAdmin && activeBranch && (
+                <button
+                  type="button"
+                  onClick={() => setBranchSettingsOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#F4F8FB] border border-slate-200 text-[#0B2545] font-semibold text-xs transition"
+                >
+                  <Settings2 className="w-3.5 h-3.5 text-[#0077B6]" />
+                  <span>Atur Lokasi</span>
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -444,6 +515,16 @@ export function AdminDashboardView() {
           </div>
         </main>
       </div>
+
+      {isSuperAdmin && (
+        <BranchSettingsModal
+          open={branchSettingsOpen}
+          branch={activeBranch}
+          onClose={() => setBranchSettingsOpen(false)}
+          onSaved={refreshBranches}
+          showToast={showToast}
+        />
+      )}
     </div>
   );
 }

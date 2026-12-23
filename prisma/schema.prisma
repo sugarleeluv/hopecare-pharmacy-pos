@@ -13,9 +13,14 @@ model Branch {
   code            String   @unique
   name            String
   shortName       String   @map("short_name")
-  address         String
-  phone           String
-  siaNumber       String   @map("sia_number")
+  address          String
+  city             String   @default("Kota Semarang, Jawa Tengah")
+  phone            String
+  whatsapp         String   @default("")
+  operationalHours String   @default("08:00 - 21:00 WIB") @map("operational_hours")
+  mapsUrl          String   @default("") @map("maps_url")
+  mapsEmbedUrl     String?  @map("maps_embed_url")
+  siaNumber        String   @map("sia_number")
   pharmacistName  String   @map("pharmacist_name")
   sipaNumber      String   @map("sipa_number")
   openTime        String   @default("08:00") @map("open_time")
@@ -34,6 +39,8 @@ model Branch {
   cashierShifts      CashierShift[]
   receivables        Receivable[]
   accountingPeriods  AccountingPeriod[]
+  vendorPurchases    VendorPurchase[]
+  vendorRefunds      VendorRefund[]
 
   @@map("branches")
 }
@@ -42,8 +49,12 @@ model User {
   id           String   @id @default(cuid())
   name         String
   email        String   @unique
-  passwordHash String   @map("password_hash")
+  passwordHash String?  @map("password_hash")
   phone        String?
+  avatarUrl    String?  @map("avatar_url")
+  authProvider String   @default("credentials") @map("auth_provider") // credentials | google | hybrid
+  googleId     String?  @unique @map("google_id")
+  isActive     Boolean  @default(true) @map("is_active")
   role         String   // customer | pharmacist | cashier_admin | super_admin
   branchId     String?  @map("branch_id")
   createdAt    DateTime @default(now()) @map("created_at")
@@ -75,6 +86,9 @@ model Product {
   transactionItems TransactionItem[]
   stockMovements   StockMovement[]
   salesReturnItems SalesReturnItem[]
+  vendorPurchases  VendorPurchase[]
+  vendorRefunds    VendorRefund[]
+  consultationRecommendations ConsultationRecommendationItem[]
 
   @@map("products")
 }
@@ -110,7 +124,12 @@ model Consultation {
   status                String   @default("active") // active | closed
   prescriptionImageUrl  String?  @map("prescription_image_url")
   prescriptionNotes     String?  @map("prescription_notes")
-  prescriptionStatus    String   @default("none") @map("prescription_status") // none | pending | approved | rejected
+  prescriptionStatus    String   @default("none") @map("prescription_status") // none | PENDING_APPROVAL | NEED_DISCUSSION | APPROVED | REJECTED
+  pharmacistNote        String?  @map("pharmacist_note")
+  deliveryMethod        String   @default("PICKUP") @map("delivery_method") // PICKUP | GOSEND
+  shippingAddress       String?  @map("shipping_address")
+  shippingFee           Int      @default(0) @map("shipping_fee")
+  paymentMethod         String   @default("QRIS") @map("payment_method") // QRIS | CASH
   recommendedProductIds String   @default("[]") @map("recommended_product_ids") // JSON array of product IDs
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
@@ -130,6 +149,7 @@ model ConsultationMessage {
   id                   String   @id @default(cuid())
   consultationId       String   @map("consultation_id")
   sender               String   // user | ai | pharmacist | system
+  messageType          String   @default("TEXT") @map("message_type") // TEXT | PRODUCT_RECOMMENDATION
   content              String
   recommendedProductId String?  @map("recommended_product_id")
   isRxApproved         Boolean  @default(false) @map("is_rx_approved")
@@ -137,10 +157,28 @@ model ConsultationMessage {
   attachmentUrl        String?  @map("attachment_url")
   createdAt            DateTime @default(now()) @map("created_at")
 
-  consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  consultation        Consultation                     @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  recommendationItems ConsultationRecommendationItem[]
 
   @@index([consultationId, createdAt])
   @@map("consultation_messages")
+}
+
+model ConsultationRecommendationItem {
+  id            String  @id @default(cuid())
+  messageId     String  @map("message_id")
+  productId     String  @map("product_id")
+  snapshotName  String  @map("snapshot_name")
+  snapshotPrice Int     @map("snapshot_price")
+  qty           Int     @default(1)
+  note          String?
+
+  message ConsultationMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  product Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([productId])
+  @@map("consultation_recommendation_items")
 }
 
 model Member {
@@ -206,10 +244,11 @@ model Transaction {
   cashierName     String?  @map("cashier_name")
   customerPhone   String?  @map("customer_phone")
   deliveryAddress String?  @map("delivery_address")
+  shippingAddress String?  @map("shipping_address")
   clinicalNotes   String?  @map("clinical_notes")
   channel         String   // web_online | pos_offline
-  deliveryMethod  String   @map("delivery_method") // instant_courier | pickup_store | scheduled | walk_in
-  paymentMethod   String   @map("payment_method") // CASH | QRIS | TRANSFER | CREDIT | qris | va_bank | e_wallet | cash_counter | cash_pos | qris_pos | debit_pos
+  deliveryMethod  String   @default("PICKUP") @map("delivery_method") // PICKUP | GOSEND | walk_in | legacy
+  paymentMethod   String   @default("CASH") @map("payment_method") // QRIS | CASH (plus historical values)
   subtotal        Int
   discount        Int      @default(0)
   discountAmount  Int      @default(0) @map("discount_amount")
@@ -429,6 +468,62 @@ model AccountingPeriod {
 
   @@unique([year, month, branchId])
   @@map("accounting_periods")
+}
+
+model VendorPurchase {
+  id             String   @id @default(cuid())
+  purchaseRef    String   @unique @map("purchase_ref")
+  branchId       String   @map("branch_id")
+  productId      String   @map("product_id")
+  supplierName   String   @map("supplier_name")
+  batchNo        String   @map("batch_no")
+  expiredDate    String   @map("expired_date")
+  qty            Int
+  unitBuyPrice   Int      @map("unit_buy_price")
+  totalCost      Int      @map("total_cost")
+  paymentMethod  String   @map("payment_method") // kas | bank | utang
+  refundStatus   String   @default("NONE") @map("refund_status") // NONE | PENDING_REFUND_APPROVAL | PARTIALLY_REFUNDED | REFUNDED | REJECTED
+  refundedQty    Int      @default(0) @map("refunded_qty")
+  refundedAmount Int      @default(0) @map("refunded_amount")
+  createdBy      String?  @map("created_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  branch  Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  refunds VendorRefund[]
+
+  @@index([branchId, createdAt])
+  @@map("vendor_purchases")
+}
+
+model VendorRefund {
+  id               String    @id @default(cuid())
+  refundRef        String    @unique @map("refund_ref")
+  vendorPurchaseId String    @map("vendor_purchase_id")
+  branchId         String    @map("branch_id")
+  productId        String    @map("product_id")
+  qty              Int
+  unitBuyPrice     Int       @map("unit_buy_price")
+  refundAmount     Int       @map("refund_amount")
+  refundReason     String    @map("refund_reason")
+  refundDate       DateTime  @default(now()) @map("refund_date")
+  referenceNotes   String?   @map("reference_notes")
+  status           String    @default("PENDING_REFUND_APPROVAL") @map("status") // PENDING_REFUND_APPROVAL | APPROVED | REJECTED
+  requestedBy      String?   @map("requested_by")
+  reviewedBy       String?   @map("reviewed_by")
+  reviewedAt       DateTime? @map("reviewed_at")
+  rejectionNote    String?   @map("rejection_note")
+  journalEntryId   String?   @map("journal_entry_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  vendorPurchase VendorPurchase @relation(fields: [vendorPurchaseId], references: [id], onDelete: Cascade)
+  branch         Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product        Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([branchId, status, createdAt])
+  @@map("vendor_refunds")
 }
 
 model AccountingJournal {

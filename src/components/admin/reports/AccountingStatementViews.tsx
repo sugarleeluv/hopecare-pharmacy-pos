@@ -13,6 +13,7 @@ import {
 import { formatIDR, formatDateTimeWIB } from "@/lib/format";
 import type {
   BalanceSheetResponse,
+  CashFlowResponse,
   GeneralJournalResponse,
   GeneralLedgerResponse,
   IncomeStatementResponse,
@@ -707,6 +708,200 @@ export function BalanceSheetView({ data }: { data: BalanceSheetResponse | null }
             </span>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 6. LAPORAN ARUS KAS (CASH FLOW STATEMENT — GAYA KORPORAT NAVY)
+ * ============================================================================ */
+function formatAccountingCurrencyParts(value: number): {
+  prefix: string;
+  num: string;
+} {
+  const rounded = Math.round(value);
+  if (rounded === 0) return { prefix: "Rp", num: "-" };
+  const absFormatted = new Intl.NumberFormat("id-ID", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(rounded));
+  return {
+    prefix: rounded < 0 ? "-Rp" : "Rp",
+    num: absFormatted,
+  };
+}
+
+function formatDdMmYyyy(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!m) return iso;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+export function CashFlowView({
+  data,
+  branchAddress,
+}: {
+  data: CashFlowResponse | null;
+  branchAddress: string;
+}) {
+  if (!data) return null;
+  const s = data.statement;
+
+  const sections: Array<{
+    title: string;
+    items: Array<{ label: string; amount: number }>;
+    subtotalLabel: string;
+    subtotalAmount: number;
+  }> = [
+    {
+      title: "AKTIVITAS OPERASI",
+      items: s.operatingItems,
+      subtotalLabel: "Arus kas bersih dari aktivitas operasional",
+      subtotalAmount: s.netOperatingCash,
+    },
+    {
+      title: "AKTIVITAS INVESTASI",
+      items: s.investingItems,
+      subtotalLabel: "Arus kas bersih dari aktivitas investasi",
+      subtotalAmount: s.netInvestingCash,
+    },
+    {
+      title: "AKTIVITAS PENDANAAN",
+      items: s.financingItems,
+      subtotalLabel: "Arus kas bersih dari aktivitas pendanaan",
+      subtotalAmount: s.netFinancingCash,
+    },
+  ];
+
+  const summaryRows = [
+    {
+      label: "KAS BERSIH (DIHASILKAN/DIPAKAI) DI PERIODE INI",
+      amount: s.netCashChange,
+    },
+    {
+      label: "KAS & SETARA KAS DI AWAL PERIODE",
+      amount: s.openingCash,
+    },
+    {
+      label: "KAS & SETARA KAS DI AKHIR PERIODE",
+      amount: s.endingCash,
+    },
+  ];
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden p-4 sm:p-6 space-y-3">
+      {/* 1. Kop Resmi */}
+      <div className="bg-[#1B365D] text-white py-4 px-5 flex items-center gap-4">
+        <div className="h-16 rounded-xl overflow-hidden bg-white p-1 shrink-0 shadow-xs flex items-center justify-center">
+          <img
+            src="/logo-hopecare.jpeg"
+            alt="Logo HopeCare Apotek"
+            className="h-full w-auto object-contain"
+          />
+        </div>
+        <div className="flex-1 text-center space-y-1 pr-0 sm:pr-16">
+          <h2 className="text-base sm:text-lg font-extrabold tracking-wide">
+            HOPECARE APOTEK
+          </h2>
+          <p className="text-xs text-white/90">
+            (Layanan Apotek &amp; Kesehatan Multi-Cabang)
+          </p>
+          <p className="text-[11px] text-white/85">{branchAddress}</p>
+        </div>
+      </div>
+
+      <div className="border-t border-slate-300" />
+
+      {/* 2. Judul Laporan */}
+      <div className="bg-[#1B365D] text-white text-center py-2.5 px-4">
+        <h3 className="text-sm sm:text-base font-extrabold tracking-wider uppercase">
+          LAPORAN ARUS KAS
+        </h3>
+      </div>
+
+      {/* 3. Bar Periode */}
+      <div className="flex flex-wrap items-center gap-2 text-xs pb-2 border-b border-slate-300">
+        <span className="bg-[#1B365D] text-white font-bold px-4 py-1.5 min-w-[140px]">
+          PERIODE
+        </span>
+        <span className="bg-[#EEF3F9] text-[#0F172A] px-4 py-1.5 tabular-nums font-medium">
+          {formatDdMmYyyy(data.filters.startDate)}
+        </span>
+        <span className="font-bold text-[#0F172A] px-1">SD</span>
+        <span className="bg-[#EEF3F9] text-[#0F172A] px-4 py-1.5 tabular-nums font-medium">
+          {formatDdMmYyyy(data.filters.endDate)}
+        </span>
+      </div>
+
+      {/* 4. Sectioned Table */}
+      <div className="space-y-4 text-xs">
+        {sections.map((sec, secIdx) => (
+          <table key={sec.title} className="w-full border-collapse">
+            <thead>
+              <tr className="bg-[#1B365D] text-white">
+                <th className="text-left px-3 py-2 font-bold uppercase tracking-wide">
+                  {sec.title}
+                </th>
+                <th className="text-left px-3 py-2 font-bold uppercase w-48">
+                  {secIdx === 0 ? "JUMLAH" : ""}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {sec.items.map((item) => {
+                const { prefix, num } = formatAccountingCurrencyParts(item.amount);
+                return (
+                  <tr key={item.label}>
+                    <td className="px-4 py-1.5 text-[#0F172A]">{item.label}</td>
+                    <td className="px-3 py-1.5 w-48">
+                      <div className="flex items-center justify-between tabular-nums text-[#0F172A]">
+                        <span className="w-8 text-left">{prefix}</span>
+                        <span className="text-right font-medium">{num}</span>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              <tr className="bg-[#E8EEF5] font-bold text-[#0F172A]">
+                <td className="px-4 py-2">{sec.subtotalLabel}</td>
+                <td className="px-3 py-2 w-48">
+                  {(() => {
+                    const { prefix, num } = formatAccountingCurrencyParts(
+                      sec.subtotalAmount
+                    );
+                    return (
+                      <div className="flex items-center justify-between tabular-nums">
+                        <span className="w-8 text-left">{prefix}</span>
+                        <span className="text-right">{num}</span>
+                      </div>
+                    );
+                  })()}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        ))}
+
+        {/* 5. Grand Total Summary Block */}
+        <table className="w-full border-collapse">
+          <tbody>
+            {summaryRows.map((sr) => {
+              const { prefix, num } = formatAccountingCurrencyParts(sr.amount);
+              return (
+                <tr key={sr.label} className="bg-[#1B365D] text-white font-bold">
+                  <td className="px-3 py-2">{sr.label}</td>
+                  <td className="px-3 py-2 w-48">
+                    <div className="flex items-center justify-between tabular-nums">
+                      <span className="w-8 text-left">{prefix}</span>
+                      <span className="text-right">{num}</span>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );

@@ -5,13 +5,10 @@ import Link from "next/link";
 import {
   Store,
   Truck,
-  CalendarClock,
   User,
   Phone,
   MapPin,
   QrCode,
-  Building2,
-  Wallet,
   Banknote,
   CheckCircle2,
   Pill,
@@ -21,6 +18,7 @@ import {
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR } from "@/lib/format";
+import { PickupLocationBox } from "@/components/storefront/PickupLocationBox";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,8 +28,8 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 
-type DeliveryMethod = "pickup_store" | "instant_courier" | "scheduled";
-type PaymentMethod = "qris" | "va_bank" | "e_wallet" | "cash_counter";
+type DeliveryMethod = "PICKUP" | "GOSEND";
+type PaymentMethod = "QRIS" | "CASH";
 
 interface CompletedInvoice {
   invoiceNumber: string;
@@ -42,7 +40,13 @@ interface CompletedInvoice {
   status: string;
 }
 
-export function DirectCheckoutView() {
+interface DirectCheckoutViewProps {
+  gosendFlatFee?: number;
+}
+
+export function DirectCheckoutView({
+  gosendFlatFee = 10000,
+}: DirectCheckoutViewProps) {
   const {
     user,
     activeBranch,
@@ -58,16 +62,12 @@ export function DirectCheckoutView() {
   const isOpen = activeBranch?.isCurrentlyOpen ?? true;
   const openTime = activeBranch?.openTime ?? "08:00";
 
-  const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>(
-    isOpen ? "instant_courier" : "scheduled"
-  );
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("qris");
+  const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>("PICKUP");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("QRIS");
 
   const [customerName, setCustomerName] = useState("Bpk. Hendra Darmadi");
   const [customerPhone, setCustomerPhone] = useState("0812-3456-7890");
-  const [deliveryAddress, setDeliveryAddress] = useState(
-    "Jl. Erlangga Raya No. 18B, RT 03 / RW 05, Pleburan, Semarang Selatan"
-  );
+  const [deliveryAddress, setDeliveryAddress] = useState("");
   const [clinicalNotes, setClinicalNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -79,28 +79,42 @@ export function DirectCheckoutView() {
     if (user?.phone) setCustomerPhone(user.phone);
   }, [user]);
 
-  // Enforce non-24h operational rule whenever branch open/closed changes
+  // Pre-fill delivery & payment preferences if checking out an approved Rx consultation
+  const linkedConsultationId = cart.find((ci) => ci.consultationId)?.consultationId;
   useEffect(() => {
-    if (!isOpen && deliveryMethod === "instant_courier") {
-      setDeliveryMethod("scheduled");
-    }
-  }, [isOpen, deliveryMethod]);
+    if (!linkedConsultationId) return;
+    let active = true;
+    fetch("/api/consultations", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.consultations) return;
+        const match = (data.consultations as Array<{
+          id: string;
+          deliveryMethod?: string;
+          shippingAddress?: string | null;
+          paymentMethod?: string;
+        }>).find((c) => c.id === linkedConsultationId);
+        if (!match) return;
+        if (match.deliveryMethod === "GOSEND" || match.deliveryMethod === "PICKUP") {
+          setDeliveryMethod(match.deliveryMethod);
+        }
+        if (match.shippingAddress) {
+          setDeliveryAddress(match.shippingAddress);
+        }
+        if (match.paymentMethod === "CASH" || match.paymentMethod === "QRIS") {
+          setPaymentMethod(match.paymentMethod);
+        }
+      })
+      .catch(() => {
+        // Ignore non-critical prefill failure
+      });
+    return () => {
+      active = false;
+    };
+  }, [linkedConsultationId]);
 
-  // Enforce Bayar di Kasir strictly for Click & Collect
-  useEffect(() => {
-    if (deliveryMethod !== "pickup_store" && paymentMethod === "cash_counter") {
-      setPaymentMethod("qris");
-    }
-  }, [deliveryMethod, paymentMethod]);
-
-  const shippingFee =
-    deliveryMethod === "pickup_store"
-      ? 0
-      : deliveryMethod === "instant_courier"
-      ? 15000
-      : 10000;
-  const packagingFee = cart.length > 0 ? 2000 : 0;
-  const grandTotal = cartSubtotal + shippingFee + packagingFee;
+  const shippingFee = deliveryMethod === "GOSEND" ? gosendFlatFee : 0;
+  const grandTotal = cartSubtotal + shippingFee;
 
   const rawPharmacist = activeBranch?.pharmacistName ?? "apt. Nadia Safira, S.Farm.";
   const pharmacistDisplay = rawPharmacist.endsWith(".")
@@ -118,8 +132,8 @@ export function DirectCheckoutView() {
       showToast("Nama lengkap dan Nomor WhatsApp wajib diisi", "error");
       return;
     }
-    if (deliveryMethod !== "pickup_store" && !deliveryAddress.trim()) {
-      showToast("Alamat pengiriman wajib diisi untuk kurir", "error");
+    if (deliveryMethod === "GOSEND" && !deliveryAddress.trim()) {
+      showToast("Alamat lengkap pengiriman wajib diisi untuk metode GoSend", "error");
       return;
     }
 
@@ -134,9 +148,11 @@ export function DirectCheckoutView() {
           consultationId: cart.find((ci) => ci.consultationId)?.consultationId ?? null,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
+          shippingAddress:
+            deliveryMethod === "GOSEND" ? deliveryAddress.trim() : null,
           deliveryAddress:
-            deliveryMethod === "pickup_store"
-              ? `Click & Collect - ${activeBranch.address}`
+            deliveryMethod === "PICKUP"
+              ? `Pick Up - ${activeBranch.address}`
               : deliveryAddress.trim(),
           clinicalNotes: clinicalNotes.trim() || null,
           channel: "web_online",
@@ -155,15 +171,12 @@ export function DirectCheckoutView() {
       }
 
       const deliveryLabels: Record<DeliveryMethod, string> = {
-        pickup_store: "Ambil di Apotek (Click & Collect)",
-        instant_courier: "Kurir Instan Lokal",
-        scheduled: `Pengiriman Terjadwal (Besok ${openTime} WIB)`,
+        PICKUP: "Pick Up — Ambil di Apotek",
+        GOSEND: "GoSend — Kirim ke Alamat",
       };
       const paymentLabels: Record<PaymentMethod, string> = {
-        qris: "QRIS",
-        va_bank: "Virtual Account Bank",
-        e_wallet: "E-Wallet",
-        cash_counter: "Bayar di Kasir Cabang",
+        QRIS: "QRIS",
+        CASH: "Cash / Tunai",
       };
 
       setInvoice({
@@ -250,10 +263,10 @@ export function DirectCheckoutView() {
                 )}
 
                 <div className="space-y-3">
-                  {/* Click & Collect */}
+                  {/* Pick Up */}
                   <label
                     className={`flex items-start justify-between gap-4 p-4 rounded-xl border cursor-pointer transition ${
-                      deliveryMethod === "pickup_store"
+                      deliveryMethod === "PICKUP"
                         ? "border-[#0B2545] bg-[#F4F8FB]"
                         : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
@@ -262,18 +275,18 @@ export function DirectCheckoutView() {
                       <input
                         type="radio"
                         name="delivery_method"
-                        value="pickup_store"
-                        checked={deliveryMethod === "pickup_store"}
-                        onChange={() => setDeliveryMethod("pickup_store")}
+                        value="PICKUP"
+                        checked={deliveryMethod === "PICKUP"}
+                        onChange={() => setDeliveryMethod("PICKUP")}
                         className="mt-1 accent-[#0B2545] h-4 w-4 shrink-0"
                       />
                       <div className="space-y-1 min-w-0">
                         <span className="font-semibold text-[#0B2545] text-sm block">
-                          Ambil di Apotek (Click &amp; Collect)
+                          Pick Up &mdash; Ambil di Apotek
                         </span>
                         <p className="text-xs text-slate-500">
                           {isOpen
-                            ? "Siap diambil di kasir cabang dalam 15 menit"
+                            ? "Siap diambil langsung di kasir cabang tanpa biaya ongkir"
                             : `Siap diambil besok mulai pukul ${openTime} WIB`}
                         </p>
                         <p className="text-[11px] text-slate-500 flex items-center gap-1">
@@ -283,59 +296,18 @@ export function DirectCheckoutView() {
                       </div>
                     </div>
                     <span className="font-bold text-[#0B2545] text-sm tabular-nums whitespace-nowrap shrink-0">
-                      Rp 0
+                      Gratis (Rp 0)
                     </span>
                   </label>
 
-                  {/* Kurir Instan Lokal */}
-                  <label
-                    className={`flex items-start justify-between gap-4 p-4 rounded-xl border transition ${
-                      !isOpen
-                        ? "border-slate-200 bg-slate-50 opacity-55 cursor-not-allowed"
-                        : deliveryMethod === "instant_courier"
-                        ? "border-[#0B2545] bg-[#F4F8FB] cursor-pointer"
-                        : "border-slate-200 hover:border-slate-300 bg-white cursor-pointer"
-                    }`}
-                  >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <input
-                        type="radio"
-                        name="delivery_method"
-                        value="instant_courier"
-                        disabled={!isOpen}
-                        checked={deliveryMethod === "instant_courier"}
-                        onChange={() => setDeliveryMethod("instant_courier")}
-                        className="mt-1 accent-[#0B2545] h-4 w-4 shrink-0"
-                      />
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-[#0B2545] text-sm">
-                            Kurir Instan Lokal
-                          </span>
-                          {!isOpen && (
-                            <span className="text-[11px] font-medium text-slate-500">
-                              (Buka {openTime} WIB)
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-500">
-                          Pengantaran langsung di hari yang sama (08:00 - 20:30 WIB)
-                        </p>
-                        <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                          <Truck className="w-3.5 h-3.5 text-[#00B4D8] shrink-0" />
-                          <span>Estimasi tiba 35 - 45 menit &bull; Radius maks. 12 km</span>
-                        </p>
-                      </div>
-                    </div>
-                    <span className="font-bold text-[#0B2545] text-sm tabular-nums whitespace-nowrap shrink-0">
-                      Rp 15.000
-                    </span>
-                  </label>
+                  {deliveryMethod === "PICKUP" && (
+                    <PickupLocationBox branch={activeBranch} />
+                  )}
 
-                  {/* Pengiriman Terjadwal */}
+                  {/* GoSend */}
                   <label
                     className={`flex items-start justify-between gap-4 p-4 rounded-xl border cursor-pointer transition ${
-                      deliveryMethod === "scheduled"
+                      deliveryMethod === "GOSEND"
                         ? "border-[#0B2545] bg-[#F4F8FB]"
                         : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
@@ -344,26 +316,28 @@ export function DirectCheckoutView() {
                       <input
                         type="radio"
                         name="delivery_method"
-                        value="scheduled"
-                        checked={deliveryMethod === "scheduled"}
-                        onChange={() => setDeliveryMethod("scheduled")}
+                        value="GOSEND"
+                        checked={deliveryMethod === "GOSEND"}
+                        onChange={() => setDeliveryMethod("GOSEND")}
                         className="mt-1 accent-[#0B2545] h-4 w-4 shrink-0"
                       />
                       <div className="space-y-1 min-w-0">
                         <span className="font-semibold text-[#0B2545] text-sm block">
-                          Pengiriman Terjadwal
+                          GoSend &mdash; Kirim ke Alamat
                         </span>
                         <p className="text-xs text-slate-500">
-                          Diproses pada jam buka berikutnya dan dikirim di slot pagi
+                          {isOpen
+                            ? "Pengantaran langsung oleh kurir GoSend ke alamat tujuan"
+                            : `Dikirim besok setelah apotek buka pukul ${openTime} WIB`}
                         </p>
                         <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                          <CalendarClock className="w-3.5 h-3.5 text-[#00B4D8] shrink-0" />
-                          <span>Batch 1 ({openTime} - 10:00 WIB)</span>
+                          <Truck className="w-3.5 h-3.5 text-[#00B4D8] shrink-0" />
+                          <span>Ongkir Flat &bull; Pengiriman area kota cabang</span>
                         </p>
                       </div>
                     </div>
                     <span className="font-bold text-[#0B2545] text-sm tabular-nums whitespace-nowrap shrink-0">
-                      Rp 10.000
+                      {formatIDR(gosendFlatFee)}
                     </span>
                   </label>
                 </div>
@@ -418,7 +392,7 @@ export function DirectCheckoutView() {
                     </div>
                   </div>
 
-                  {deliveryMethod !== "pickup_store" && (
+                  {deliveryMethod === "GOSEND" && (
                     <div className="md:col-span-2">
                       <label className="font-semibold text-[#0B2545] block mb-1.5">
                         Alamat Lengkap Pengiriman *
@@ -430,6 +404,7 @@ export function DirectCheckoutView() {
                           required
                           value={deliveryAddress}
                           onChange={(e) => setDeliveryAddress(e.target.value)}
+                          placeholder="Contoh: Jl. Erlangga Raya No. 18B, Pleburan, Semarang Selatan (Patokan depan minimarket)"
                           className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#F4F8FB] border border-slate-200 text-[#0B2545] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00B4D8]/30 focus:border-[#00B4D8]"
                         />
                       </div>
@@ -470,7 +445,7 @@ export function DirectCheckoutView() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <label
                     className={`p-4 rounded-xl border cursor-pointer flex items-start gap-3 transition ${
-                      paymentMethod === "qris"
+                      paymentMethod === "QRIS"
                         ? "border-[#0B2545] bg-[#F4F8FB]"
                         : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
@@ -478,9 +453,9 @@ export function DirectCheckoutView() {
                     <input
                       type="radio"
                       name="payment_method"
-                      value="qris"
-                      checked={paymentMethod === "qris"}
-                      onChange={() => setPaymentMethod("qris")}
+                      value="QRIS"
+                      checked={paymentMethod === "QRIS"}
+                      onChange={() => setPaymentMethod("QRIS")}
                       className="mt-0.5 accent-[#0B2545]"
                     />
                     <div className="flex-1">
@@ -489,14 +464,14 @@ export function DirectCheckoutView() {
                         <QrCode className="w-4 h-4 text-[#00B4D8]" />
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Semua M-Banking &amp; E-Wallet
+                        Scan QRIS via semua M-Banking &amp; E-Wallet
                       </p>
                     </div>
                   </label>
 
                   <label
                     className={`p-4 rounded-xl border cursor-pointer flex items-start gap-3 transition ${
-                      paymentMethod === "va_bank"
+                      paymentMethod === "CASH"
                         ? "border-[#0B2545] bg-[#F4F8FB]"
                         : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
@@ -504,77 +479,20 @@ export function DirectCheckoutView() {
                     <input
                       type="radio"
                       name="payment_method"
-                      value="va_bank"
-                      checked={paymentMethod === "va_bank"}
-                      onChange={() => setPaymentMethod("va_bank")}
+                      value="CASH"
+                      checked={paymentMethod === "CASH"}
+                      onChange={() => setPaymentMethod("CASH")}
                       className="mt-0.5 accent-[#0B2545]"
                     />
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-[#0B2545]">
-                          Virtual Account Bank
-                        </span>
-                        <Building2 className="w-4 h-4 text-[#00B4D8]" />
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        BCA, Mandiri, BNI, BRI
-                      </p>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`p-4 rounded-xl border cursor-pointer flex items-start gap-3 transition ${
-                      paymentMethod === "e_wallet"
-                        ? "border-[#0B2545] bg-[#F4F8FB]"
-                        : "border-slate-200 hover:border-slate-300 bg-white"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment_method"
-                      value="e_wallet"
-                      checked={paymentMethod === "e_wallet"}
-                      onChange={() => setPaymentMethod("e_wallet")}
-                      className="mt-0.5 accent-[#0B2545]"
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-[#0B2545]">E-Wallet</span>
-                        <Wallet className="w-4 h-4 text-[#00B4D8]" />
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        GoPay, OVO, DANA, ShopeePay
-                      </p>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`p-4 rounded-xl border flex items-start gap-3 transition ${
-                      deliveryMethod !== "pickup_store"
-                        ? "border-slate-200 bg-slate-50 opacity-50 cursor-not-allowed"
-                        : paymentMethod === "cash_counter"
-                        ? "border-[#0B2545] bg-[#F4F8FB] cursor-pointer"
-                        : "border-slate-200 hover:border-slate-300 bg-white cursor-pointer"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment_method"
-                      value="cash_counter"
-                      disabled={deliveryMethod !== "pickup_store"}
-                      checked={paymentMethod === "cash_counter"}
-                      onChange={() => setPaymentMethod("cash_counter")}
-                      className="mt-0.5 accent-[#0B2545]"
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-[#0B2545]">
-                          Bayar di Kasir
+                          Cash / Tunai
                         </span>
                         <Banknote className="w-4 h-4 text-[#00B4D8]" />
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Khusus metode Ambil di Apotek
+                        Pembayaran tunai saat pengambilan atau pengantaran
                       </p>
                     </div>
                   </label>
@@ -678,15 +596,11 @@ export function DirectCheckoutView() {
                       </span>
                     </div>
                     <div className="flex justify-between text-slate-600">
-                      <span>Ongkos Kirim</span>
+                      <span>
+                        Ongkos Kirim ({deliveryMethod === "PICKUP" ? "Pick Up" : "GoSend"})
+                      </span>
                       <span className="font-semibold text-[#0B2545] tabular-nums whitespace-nowrap">
                         {formatIDR(shippingFee)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Kemasan Farmasi</span>
-                      <span className="font-semibold text-[#0B2545] tabular-nums whitespace-nowrap">
-                        {formatIDR(packagingFee)}
                       </span>
                     </div>
                   </div>
@@ -726,6 +640,9 @@ export function DirectCheckoutView() {
 
                     <p className="text-xs text-slate-500 text-center">
                       Pesanan diverifikasi oleh {pharmacistDisplay}
+                    </p>
+                    <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-2 text-center">
+                      Kebijakan Transaksi: Barang yang sudah di beli tidak dapat di kembalikan.
                     </p>
                   </div>
                 </div>
@@ -789,6 +706,10 @@ export function DirectCheckoutView() {
                 </span>
               </div>
             </div>
+
+            <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-2 text-center">
+              Barang yang sudah di beli tidak dapat di kembalikan.
+            </p>
 
             <div className="flex flex-col sm:flex-row gap-2.5">
               <Button asChild variant="cta" className="flex-1 rounded-xl">

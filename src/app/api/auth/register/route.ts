@@ -4,9 +4,16 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword, setSessionCookie } from "@/lib/auth";
 
 const registerSchema = z.object({
-  name: z.string().min(2, "Nama minimal 2 karakter"),
-  email: z.string().email("Format email tidak valid"),
-  phone: z.string().min(8, "Nomor WhatsApp minimal 8 digit"),
+  name: z.string().trim().min(2, "Nama minimal 2 karakter"),
+  email: z.string().trim().email("Format email tidak valid"),
+  phone: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .refine((val) => !val || val.length >= 8, {
+      message: "Nomor WhatsApp minimal 8 digit",
+    }),
   password: z.string().min(6, "Password minimal 6 karakter"),
 });
 
@@ -34,10 +41,12 @@ export async function POST(request: NextRequest) {
     // Hardcoded customer role — staff accounts can ONLY be provisioned by super_admin
     const user = await prisma.user.create({
       data: {
-        name: parsed.data.name.trim(),
+        name: parsed.data.name,
         email: emailNormalized,
-        phone: parsed.data.phone.trim(),
+        phone: parsed.data.phone ? parsed.data.phone : null,
         passwordHash: hashPassword(parsed.data.password),
+        authProvider: "credentials",
+        isActive: true,
         role: "customer",
         branchId: null,
       },
@@ -58,6 +67,8 @@ export async function POST(request: NextRequest) {
           name: user.name,
           email: user.email,
           phone: user.phone,
+          avatarUrl: user.avatarUrl,
+          authProvider: user.authProvider,
           role: "customer",
           branchId: null,
           branch: null,

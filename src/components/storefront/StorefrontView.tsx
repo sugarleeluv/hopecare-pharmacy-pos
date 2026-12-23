@@ -1,498 +1,427 @@
 "use client";
 
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
+import Image from "next/image";
+import { motion, MotionConfig } from "framer-motion";
 import {
-  Pill,
-  Check,
-  CheckCircle2,
-  FileText,
   ArrowRight,
-  Store,
-  ShieldAlert,
-  FileSignature,
-  Plus,
-  Thermometer,
-  Wind,
-  Droplets,
-  Zap,
-  Baby,
-  Stethoscope,
-  ShieldCheck,
-  FileUp,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  MapPin,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
-import { formatIDR } from "@/lib/format";
-import { getProductDisplayMeta, getStockDisplayMeta } from "@/lib/catalog";
-import type { CatalogProductDTO } from "@/types/hopecare";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
+import {
+  OFFICIAL_BRANCHES,
+  OFFICIAL_BRANCH_BY_CODE,
+} from "@/lib/branches-config";
 
-interface ShopCategoryLink {
-  id: string;
-  label: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
+interface StorefrontViewProps {
+  hasLightClay?: boolean;
+  hasDarkClay?: boolean;
 }
 
-const SHOP_CATEGORIES: ShopCategoryLink[] = [
-  { id: "tebus-resep", label: "Tebus Resep", href: "/unggah-resep", icon: FileText },
-  { id: "demam", label: "Demam & Nyeri", href: "/katalog?gejala=demam", icon: Thermometer },
-  { id: "batuk", label: "Batuk & Flu", href: "/katalog?gejala=batuk", icon: Wind },
-  { id: "maag", label: "Maag & Lambung", href: "/katalog?gejala=maag", icon: Droplets },
-  { id: "vitamin", label: "Vitamin & Imunitas", href: "/katalog?gejala=vitamin", icon: Zap },
-  { id: "ibu-anak", label: "Ibu & Anak", href: "/katalog?kategori=Ibu+%26+Anak", icon: Baby },
-  { id: "obat-resep", label: "Obat Resep (Rx)", href: "/katalog?golongan=keras", icon: ShieldAlert },
-  { id: "alkes", label: "Alat Kesehatan", href: "/katalog?kategori=Alat+Kesehatan", icon: Stethoscope },
+interface BentoCardConfig {
+  id: string;
+  title: string;
+  description: string;
+  imageSrc: string;
+  imageAlt: string;
+  imageWidth: number;
+  imageHeight: number;
+  href?: string;
+  action?: "rx-modal" | "chat-pharmacist";
+  floatDelay: number;
+}
+
+const BENTO_CARDS: BentoCardConfig[] = [
+  {
+    id: "tebus-resep",
+    title: "Tebus Resep Online",
+    description: "Upload foto resep dokter, obat langsung diantar.",
+    imageSrc: "/images/bento-resep.webp",
+    imageAlt: "Ilustrasi 3D resep dokter, botol obat, dan kamera",
+    imageWidth: 360,
+    imageHeight: 308,
+    action: "rx-modal",
+    floatDelay: 0,
+  },
+  {
+    id: "konsultasi-apoteker",
+    title: "Konsultasi Apoteker",
+    description: "Tanya obat & dosis gratis lewat chat.",
+    imageSrc: "/images/bento-konsultasi.webp",
+    imageAlt: "Ilustrasi 3D gelembung chat konsultasi dan stetoskop",
+    imageWidth: 360,
+    imageHeight: 289,
+    action: "chat-pharmacist",
+    floatDelay: 0.6,
+  },
+  {
+    id: "katalog-obat",
+    title: "Katalog Obat & Vitamin",
+    description: "Lengkap & Bergaransi BPOM.",
+    imageSrc: "/images/bento-katalog.webp",
+    imageAlt: "Ilustrasi 3D botol vitamin, strip obat, dan kapsul",
+    imageWidth: 360,
+    imageHeight: 284,
+    href: "/katalog",
+    floatDelay: 1.2,
+  },
+  {
+    id: "lacak-pengiriman",
+    title: "Lacak Pengiriman",
+    description: "Pengiriman kilat langsung ke rumah.",
+    imageSrc: "/images/bento-lacak.webp",
+    imageAlt: "Ilustrasi 3D mobil pengantar obat dan stopwatch",
+    imageWidth: 380,
+    imageHeight: 303,
+    href: "/pesanan",
+    floatDelay: 1.8,
+  },
 ];
 
-export function StorefrontView() {
-  const { activeBranch, products, loadingProducts, addToCart } = useHopeCare();
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
-  const [addedIds, setAddedIds] = useState<Record<string, boolean>>({});
-  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+export function StorefrontView({}: StorefrontViewProps) {
+  const { branches, openRxModal, openChat } = useHopeCare();
 
-  useEffect(() => {
-    return () => {
-      Object.values(timersRef.current).forEach(clearTimeout);
-    };
-  }, []);
-
-  const isOpen = activeBranch?.isCurrentlyOpen ?? true;
-  const pharmacistName = activeBranch?.pharmacistName ?? "apt. Nadia Safira, S.Farm.";
-
-  const featuredProducts = useMemo(() => {
-    const withImages = products.filter((p) => Boolean(p.imageUrl));
-    return (withImages.length >= 2 ? withImages : products).slice(0, 2);
-  }, [products]);
-
-  // Cuplikan "Stok Populer" maksimal 8 produk (2 baris x 4 kolom di desktop)
-  const popularProducts = useMemo(() => {
-    const inStock = products.filter((p) => p.stockQty > 0);
-    const outOfStock = products.filter((p) => p.stockQty <= 0);
-    return [...inStock, ...outOfStock].slice(0, 8);
-  }, [products]);
-
-  const handleAddProduct = (item: CatalogProductDTO) => {
-    const ok = addToCart({
-      productId: item.id,
-      sku: item.sku,
-      name: item.name,
-      brand: item.brand,
-      unit: item.unit,
-      drugClassification: item.drugClassification,
-      imageUrl: item.imageUrl,
-      sellPrice: item.sellPrice,
-      stockQty: item.stockQty,
-    });
-
-    if (ok) {
-      setAddedIds((prev) => ({ ...prev, [item.id]: true }));
-      if (timersRef.current[item.id]) clearTimeout(timersRef.current[item.id]);
-      timersRef.current[item.id] = setTimeout(() => {
-        setAddedIds((prev) => ({ ...prev, [item.id]: false }));
-      }, 1200);
-    }
-  };
+  const displayBranches =
+    branches.length > 0
+      ? branches
+      : OFFICIAL_BRANCHES.map((b) => ({
+          id: b.code,
+          code: b.code,
+          name: b.name,
+          shortName: b.shortName,
+          address: b.address,
+          city: b.city,
+          phone: b.phone,
+          whatsapp: b.whatsapp,
+          operationalHours: b.operationalHours,
+          mapsUrl: b.mapsUrl,
+          openTime: b.openTime,
+          closeTime: b.closeTime,
+          isCurrentlyOpen: true,
+        }));
 
   return (
-    <main className="flex-1 flex flex-col bg-[#F4F8FB]">
-      {/* ======================================================== */}
-      {/* 1. CLINICAL PRECISION HERO (SOFT DEPTH + FLUID MOTION)   */}
-      {/* ======================================================== */}
-      <section className="pt-4 sm:pt-6 pb-8 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto rounded-3xl overflow-hidden relative bg-gradient-to-br from-[#081C36] via-[#0B2545] to-[#10345F] border border-[#1A4373]/80 shadow-[0_20px_50px_-18px_rgba(11,37,69,0.45)]">
-          {/* Restrained Clinical Ambient Light */}
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(0,180,216,0.16),_transparent_55%)] pointer-events-none" />
-          <div className="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-[#00B4D8]/[0.06] blur-3xl pointer-events-none" />
+    <MotionConfig reducedMotion="user">
+      <main className="flex-1 flex flex-col bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+        {/* ================================================================ */}
+        {/* 1. FULL-BLEED VIDEO HERO WITH POSTER FALLBACK                    */}
+        {/* ================================================================ */}
+        <section className="relative w-full min-h-[540px] sm:min-h-[600px] lg:min-h-[640px] bg-[var(--hero-blue-base)] text-white overflow-hidden flex items-end">
+          {/* High-Priority Uncompressed Poster Image Fallback */}
+          <Image
+            src="/images/3d/hero-poster.jpg"
+            alt=""
+            fill
+            priority
+            quality={100}
+            unoptimized
+            sizes="100vw"
+            aria-hidden="true"
+            className="object-cover object-center select-none pointer-events-none"
+          />
 
-          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[52%_48%] gap-8 lg:gap-6 items-center px-6 py-10 sm:px-10 sm:py-12 lg:px-14 lg:py-14">
-            {/* Kolom Kiri (52%) */}
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-              className="space-y-5"
-            >
-              <div className="inline-flex items-center gap-2 text-xs font-medium text-sky-200/95">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    isOpen ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
-                  }`}
-                />
-                <span>
-                  HopeCare {activeBranch?.shortName ?? "Semarang Tengah"} &bull;{" "}
-                  {isOpen ? "Apoteker SIPA Aktif" : "Mode Scheduled Order"}
-                </span>
-              </div>
+          {/* Full-Bleed Looping Muted Autoplay Background Video */}
+          <video
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            poster="/images/3d/hero-poster.jpg"
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full object-cover object-center select-none pointer-events-none"
+          >
+            <source src="/media/video-hopecare.mp4" type="video/mp4" />
+          </video>
 
-              <h1 className="text-3xl sm:text-4xl lg:text-[46px] font-bold tracking-tight text-white leading-[1.15]">
-                Obat Asli BPOM &amp; Tebus Resep dari Cabang Terdekat.
-              </h1>
+          {/* Very Light Bottom-Only Vignette for Text Contrast (keeps 3D diorama bright & unobstructed) */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-56 sm:h-64 bg-gradient-to-t from-[#071633]/55 via-[#071633]/18 to-transparent pointer-events-none"
+          />
 
-              <p className="text-slate-200/90 text-sm sm:text-base leading-relaxed max-w-xl">
-                Cek stok real-time di Semarang dan Yogyakarta, kirim lewat kurir
-                lokal atau ambil langsung tanpa antre.
-              </p>
+          {/* Lower 2-Column Asymmetric Hero Copy & CTAs */}
+          <div className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-28 sm:pt-36 pb-16 lg:pb-24">
+            <div className="grid grid-cols-1 lg:grid-cols-12 items-end gap-8">
+              {/* Left Column (7 cols) — Headline Entrance Motion */}
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                className="lg:col-span-7"
+              >
+                <h1 className="text-4xl sm:text-5xl lg:text-[58px] font-extrabold text-white tracking-[-0.03em] leading-[1.08] drop-shadow-[0_2px_10px_rgba(7,22,51,0.35)]">
+                  <span className="block">Apotek terpercaya</span>
+                  <span className="block">untuk keluarga Anda.</span>
+                </h1>
+              </motion.div>
 
-              {/* Tactile Pill CTAs */}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button
-                  asChild
-                  variant="cta"
-                  size="lg"
-                  className="group px-6 rounded-full shadow-md shadow-[#00B4D8]/20 hover:shadow-lg hover:shadow-[#00B4D8]/30"
-                >
-                  <Link href="/katalog">
-                    <span>Belanja Sekarang</span>
-                    <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" aria-hidden="true" />
+              {/* Right Column (5 cols) — Subtext & CTAs Entrance Motion */}
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.45,
+                  delay: 0.08,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className="lg:col-span-5 space-y-6 lg:pb-1"
+              >
+                <p className="text-sm sm:text-base text-white/95 leading-relaxed max-w-md drop-shadow-[0_1px_6px_rgba(7,22,51,0.35)]">
+                  Cek stok obat asli BPOM antar-cabang, tebus resep dokter, atau
+                  ambil langsung tanpa antre.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link
+                    href="/login"
+                    className="group min-h-[44px] px-6 rounded-full bg-white hover:bg-slate-100 active:scale-[0.98] text-[#0F172A] font-bold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
+                  >
+                    <span>Masuk</span>
+                    <ArrowRight
+                      className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
                   </Link>
-                </Button>
 
-                <Button
-                  asChild
-                  variant="outline"
-                  size="lg"
-                  className="px-6 rounded-full border-white/35 bg-white/[0.08] hover:bg-white/[0.16] hover:border-white/55 text-white hover:text-white backdrop-blur-sm"
-                >
-                  <Link href="/unggah-resep">
-                    <FileUp className="w-4 h-4 text-[#00B4D8]" aria-hidden="true" />
-                    <span>Unggah Resep Dokter</span>
+                  <Link
+                    href="/katalog"
+                    className="group min-h-[44px] px-6 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/35 active:scale-[0.98] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
+                  >
+                    <span>Belanja Obat</span>
+                    <ArrowRight
+                      className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
                   </Link>
-                </Button>
-              </div>
-
-              {/* Grounded Legal Trust Row */}
-              <div className="pt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-200/85">
-                <span className="inline-flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[#00B4D8]" />
-                  <span>Terdaftar BPOM &amp; Distributor Resmi</span>
-                </span>
-                <span className="text-white/25 hidden sm:inline">|</span>
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#00B4D8]" />
-                  <span>{pharmacistName}</span>
-                </span>
-              </div>
-            </motion.div>
-
-            {/* Kolom Kanan (48% - Layered Soft-Depth Showcase) */}
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.48, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-              className="relative flex items-center justify-center lg:justify-end py-2"
-            >
-              <div className="relative w-full max-w-[440px]">
-                <div className="rounded-3xl bg-white/[0.08] backdrop-blur-md border border-white/15 shadow-2xl shadow-[#041225]/40 p-5 relative">
-                  <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/15">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-[#00B4D8]">
-                        <FileSignature className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-semibold text-white leading-tight">
-                          Ketersediaan Stok Cabang
-                        </p>
-                        <p className="text-[11px] text-slate-200/80">
-                          {activeBranch?.shortName ?? "Semarang Tengah"}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-[11px] font-medium text-sky-200 tabular-nums">
-                      {activeBranch?.openTime ?? "08:00"} - {activeBranch?.closeTime ?? "21:00"} WIB
-                    </span>
-                  </div>
-
-                  {/* Interactive Featured Product Cards */}
-                  <div className="grid grid-cols-2 gap-3 pt-4">
-                    {(featuredProducts.length > 0
-                      ? featuredProducts
-                      : [
-                          {
-                            id: "placeholder-1",
-                            name: "Paracetamol 500mg",
-                            brand: "Kimia Farma",
-                            sellPrice: 8500,
-                            imageUrl: null,
-                          },
-                          {
-                            id: "placeholder-2",
-                            name: "Blackmores Multivitamin C 500",
-                            brand: "Kalbe Blackmores",
-                            sellPrice: 135000,
-                            imageUrl: null,
-                          },
-                        ]
-                    ).map((prod) => (
-                      <Link
-                        key={prod.id}
-                        href={`/katalog?q=${encodeURIComponent(prod.name)}`}
-                        className="group rounded-2xl bg-white p-3 border border-white/80 shadow-md shadow-[#041225]/20 hover:-translate-y-1 hover:shadow-xl transition-all duration-300 ease-out block"
-                      >
-                        <div className="aspect-square rounded-xl bg-white border border-slate-100 flex items-center justify-center overflow-hidden mb-2">
-                          {prod.imageUrl && !failedImages[prod.id] ? (
-                            <img
-                              src={prod.imageUrl}
-                              alt={prod.name}
-                              onError={() =>
-                                setFailedImages((prev) => ({
-                                  ...prev,
-                                  [prod.id]: true,
-                                }))
-                              }
-                              className="w-full h-full object-contain p-2 bg-white group-hover:scale-[1.05] transition-transform duration-300 ease-out"
-                            />
-                          ) : (
-                            <Pill className="w-8 h-8 text-[#0B2545]" />
-                          )}
-                        </div>
-                        <p className="text-[11px] font-semibold text-[#0B2545] line-clamp-1 group-hover:text-[#0077B6] transition-colors">
-                          {prod.name}
-                        </p>
-                        <p className="text-xs font-bold text-[#0B2545] tabular-nums mt-0.5">
-                          {formatIDR(prod.sellPrice)}
-                        </p>
-                      </Link>
-                    ))}
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-white/15 flex items-center justify-between text-[11px] text-slate-200/90">
-                    <span>Click &amp; Collect atau Kurir Lokal</span>
-                    <span className="font-semibold text-white">Stok Real-Time</span>
-                  </div>
                 </div>
-              </div>
-            </motion.div>
-          </div>
-        </div>
-      </section>
-
-      {/* ======================================================== */}
-      {/* 2. KATEGORI PILIHAN -> SOFT ELEVATION CARDS              */}
-      {/* ======================================================== */}
-      <section className="py-7 px-4 sm:px-6 lg:px-8 bg-white border-y border-slate-200/70">
-        <div className="max-w-7xl mx-auto space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg sm:text-xl font-bold text-[#0B2545] tracking-tight">
-                Kategori Pilihan
-              </h2>
-              <p className="text-xs text-slate-500">
-                Pilih kebutuhan kesehatan sesuai keluhan atau resep dokter
-              </p>
+              </motion.div>
             </div>
-
-            <Link
-              href="/katalog"
-              className="group text-xs font-semibold text-[#0B2545] hover:text-[#00B4D8] inline-flex items-center gap-1 transition-colors"
-            >
-              <span>Jelajahi Katalog</span>
-              <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
-            </Link>
           </div>
+        </section>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-            {SHOP_CATEGORIES.map((cat) => {
-              const Icon = cat.icon;
+      {/* ================================================================ */}
+      {/* 2. ROUNDED SHEET: 4-CARD BENTO + 3 BRANCH CARDS                  */}
+      {/* ================================================================ */}
+      <div className="-mt-8 relative z-10 rounded-t-[28px] bg-[var(--surface-card)] border-t border-black/[0.06] dark:border-white/[0.08]">
+        {/* 4-Card Bento Grid */}
+        <section
+          aria-label="Layanan utama HopeCare Apotek"
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-12 pb-12 lg:py-16"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 lg:gap-6">
+            {BENTO_CARDS.map((card) => {
+              const innerContent = (
+                <motion.div
+                  whileHover={{ y: -4 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  className="h-full rounded-2xl bg-[var(--surface-card)] border border-black/[0.08] dark:border-white/[0.1] hover:border-[var(--action-primary)]/45 shadow-[0_6px_24px_-12px_rgba(15,23,42,0.12)] hover:shadow-[0_14px_34px_-12px_rgba(11,87,208,0.18)] p-6 sm:p-7 flex items-center justify-between gap-5 overflow-hidden transition-colors duration-150"
+                >
+                  <div className="space-y-2 max-w-[54%] text-left">
+                    <h2 className="text-lg sm:text-xl font-extrabold text-[var(--text-primary)] tracking-tight leading-snug group-hover:text-[var(--action-primary)] transition-colors duration-150">
+                      {card.title}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                      {card.description}
+                    </p>
+                  </div>
+
+                  <motion.div
+                    animate={{ y: [0, -5, 0] }}
+                    transition={{
+                      duration: 4.8,
+                      delay: card.floatDelay,
+                      repeat: Infinity,
+                      ease: "easeInOut",
+                    }}
+                    className="w-28 h-24 sm:w-40 sm:h-32 shrink-0 flex items-center justify-center rounded-xl dark:bg-white/95 dark:p-2"
+                  >
+                    <Image
+                      src={card.imageSrc}
+                      alt={card.imageAlt}
+                      width={card.imageWidth}
+                      height={card.imageHeight}
+                      quality={95}
+                      unoptimized
+                      sizes="(max-width: 768px) 112px, 160px"
+                      className="max-w-full max-h-full w-auto h-auto object-contain select-none pointer-events-none"
+                    />
+                  </motion.div>
+                </motion.div>
+              );
+
+              if (card.action === "rx-modal") {
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => openRxModal(null)}
+                    className="group block w-full text-left rounded-2xl"
+                  >
+                    {innerContent}
+                  </button>
+                );
+              }
+
+              if (card.action === "chat-pharmacist") {
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => openChat("pharmacist_live")}
+                    className="group block w-full text-left rounded-2xl"
+                  >
+                    {innerContent}
+                  </button>
+                );
+              }
+
               return (
                 <Link
-                  key={cat.id}
-                  href={cat.href}
-                  className="rounded-2xl bg-[#F4F8FB] hover:bg-white border border-slate-200/80 hover:border-[#00B4D8]/60 shadow-[0_1px_2px_rgba(11,37,69,0.03)] hover:shadow-[0_10px_24px_-8px_rgba(11,37,69,0.12)] hover:-translate-y-0.5 transition-all duration-200 ease-out p-3.5 flex flex-col items-center justify-center text-center gap-2.5 group"
+                  key={card.id}
+                  href={card.href ?? "/katalog"}
+                  className="group block w-full rounded-2xl"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-white text-[#0B2545] border border-slate-200/80 group-hover:bg-[#0B2545] group-hover:text-white group-hover:border-[#0B2545] group-hover:scale-105 flex items-center justify-center transition-all duration-200">
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <span className="text-xs font-semibold text-slate-700 group-hover:text-[#0B2545] leading-tight transition-colors">
-                    {cat.label}
-                  </span>
+                  {innerContent}
                 </Link>
               );
             })}
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ======================================================== */}
-      {/* 3. CUPLIKAN STOK POPULER (SOFT DEPTH & MICRO-INTERACTION)*/}
-      {/* ======================================================== */}
-      <section id="catalog-section" className="py-10 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B2545]/75">
-                <Store className="w-4 h-4 text-[#00B4D8]" />
-                <span>
-                  Stok Cabang: {activeBranch?.shortName ?? "Semarang Tengah"}
-                </span>
-              </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-[#0B2545] tracking-tight mt-0.5">
-                Stok Populer
-              </h2>
-            </div>
+        {/* 3 Branch Cards: Cabang Terdekat Kami */}
+        <section
+          aria-labelledby="cabang-terdekat-heading"
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 lg:pb-20 space-y-6"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <h2
+              id="cabang-terdekat-heading"
+              className="text-2xl sm:text-3xl font-extrabold text-[var(--text-primary)] tracking-tight leading-snug"
+            >
+              Cabang Terdekat Kami
+            </h2>
 
             <Link
-              href="/katalog"
-              className="group inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white hover:bg-[#0B2545] text-[#0B2545] hover:text-white border border-slate-200 hover:border-[#0B2545] shadow-sm hover:shadow-md font-semibold text-xs sm:text-sm transition-all duration-200 self-start sm:self-auto"
+              href="/lokasi"
+              className="group min-h-[44px] inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--action-primary)] hover:underline underline-offset-4 self-start sm:self-auto"
             >
-              <span>Lihat Semua Katalog</span>
-              <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+              <span>Lihat Peta &amp; Detail Cabang</span>
+              <ArrowRight
+                className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
             </Link>
           </div>
 
-          {loadingProducts ? (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {Array.from({ length: 8 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="bg-white rounded-2xl p-3.5 border border-slate-200/70 shadow-sm animate-pulse space-y-3"
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 lg:gap-6">
+            {displayBranches.map((branch) => {
+              const fallback =
+                OFFICIAL_BRANCH_BY_CODE[branch.code as "SMG" | "BYM" | "YK"] ??
+                null;
+              const address = branch.address || fallback?.address || "";
+              const mapsUrl = branch.mapsUrl || fallback?.mapsUrl || "";
+              const hours =
+                branch.operationalHours ||
+                `${branch.openTime || "08:00"} - ${branch.closeTime || "21:00"} WIB`;
+              const branchOpen = branch.isCurrentlyOpen ?? true;
+
+              return (
+                <motion.article
+                  key={branch.id}
+                  whileHover={{ y: -3 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  className="rounded-2xl bg-[var(--surface-card)] border border-black/[0.08] dark:border-white/[0.1] shadow-[0_6px_22px_-12px_rgba(15,23,42,0.1)] p-6 flex flex-col justify-between gap-5"
                 >
-                  <div className="aspect-square bg-slate-100 rounded-xl" />
-                  <div className="h-4 bg-slate-200 rounded w-3/4" />
-                  <div className="h-3 bg-slate-100 rounded w-1/2" />
-                  <div className="h-9 bg-slate-100 rounded-xl" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {popularProducts.map((item, idx) => {
-                const classMeta = getProductDisplayMeta(item);
-                const stockMeta = getStockDisplayMeta(item.stockQty, item.unit);
-                const isOutOfStock = item.stockQty <= 0;
-                const justAdded = Boolean(addedIds[item.id]);
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="w-14 h-14 rounded-xl bg-[var(--surface-subtle)] dark:bg-white/95 p-1.5 flex items-center justify-center shrink-0">
+                        <Image
+                          src="/images/branch-clay-icon.webp"
+                          alt={`Ikon apotek cabang ${branch.shortName}`}
+                          width={160}
+                          height={145}
+                          quality={95}
+                          unoptimized
+                          sizes="56px"
+                          className="max-w-full max-h-full w-auto h-auto object-contain select-none pointer-events-none"
+                        />
+                      </div>
 
-                return (
-                  <motion.div
-                    key={item.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{
-                      duration: 0.28,
-                      delay: Math.min(idx * 0.035, 0.24),
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                    className="rounded-2xl bg-white border border-slate-200/80 shadow-[0_2px_10px_-4px_rgba(11,37,69,0.06)] hover:shadow-[0_14px_30px_-10px_rgba(11,37,69,0.14)] hover:border-[#00B4D8]/60 hover:-translate-y-1 transition-all duration-300 ease-out p-3.5 flex flex-col justify-between group"
-                  >
-                    <div className="space-y-3">
-                      {/* 1. Foto 1:1 + Badge Golongan di Pojok Kiri Atas */}
-                      <div className="relative aspect-square rounded-xl overflow-hidden bg-white border border-slate-100 flex items-center justify-center">
-                        {item.imageUrl && !failedImages[item.id] ? (
-                          <img
-                            src={item.imageUrl}
-                            alt={item.name}
-                            onError={() =>
-                              setFailedImages((prev) => ({ ...prev, [item.id]: true }))
-                            }
-                            className="w-full h-full object-contain p-3 bg-white group-hover:scale-[1.04] transition-transform duration-300 ease-out"
-                          />
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                          branchOpen
+                            ? "bg-[#ECFDF5] text-[#047857] dark:bg-emerald-950/60 dark:text-emerald-300"
+                            : "bg-[#FEF3C7] text-[#92400E] dark:bg-amber-950/60 dark:text-amber-300"
+                        }`}
+                      >
+                        {branchOpen ? (
+                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                         ) : (
-                          <Pill className="w-8 h-8 text-[#0B2545]/50" />
+                          <Clock className="w-3 h-3" aria-hidden="true" />
                         )}
-
-                        <Badge
-                          className={`absolute top-2.5 left-2.5 text-[10px] ${classMeta.badgeClass}`}
-                        >
-                          {classMeta.glyph ? (
-                            <span className="w-3.5 h-3.5 rounded-full bg-[#B91C1C] text-white inline-flex items-center justify-center text-[9px] font-bold">
-                              {classMeta.glyph}
-                            </span>
-                          ) : (
-                            <span className={`w-1.5 h-1.5 rounded-full ${classMeta.dotClass}`} />
-                          )}
-                          {classMeta.label}
-                        </Badge>
-                      </div>
-
-                      {/* 2 & 3. Nama (maks 2 baris), Kemasan & Info Stok */}
-                      <div className="space-y-1">
-                        <h3 className="text-xs sm:text-sm font-semibold text-[#0B2545] leading-snug line-clamp-2 min-h-[2.35rem] group-hover:text-[#0077B6] transition-colors">
-                          {item.name}
-                        </h3>
-                        <p className="text-[11px] text-[#475569] truncate">
-                          {item.unit}
-                        </p>
-                        <p className={`text-xs tabular-nums ${stockMeta.className}`}>
-                          {stockMeta.label}
-                        </p>
-                      </div>
+                        <span>{branchOpen ? "Buka" : "Tutup"}</span>
+                      </span>
                     </div>
 
-                    {/* 4 & 5. Harga + Tombol Aksi Tactile */}
-                    <div className="mt-3 pt-3 border-t border-slate-100 space-y-2.5">
-                      <div className="text-sm sm:text-base font-bold text-[#0B2545] tabular-nums">
-                        {formatIDR(item.sellPrice)}
-                      </div>
-
-                      {classMeta.isRx ? (
-                        isOutOfStock ? (
-                          <Button
-                            type="button"
-                            disabled
-                            className="w-full rounded-xl"
-                          >
-                            <FileSignature className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Unggah Resep</span>
-                          </Button>
-                        ) : (
-                          <Button
-                            asChild
-                            variant="default"
-                            className="w-full rounded-xl"
-                          >
-                            <Link href={`/unggah-resep?sku=${encodeURIComponent(item.sku)}`}>
-                              <FileSignature className="w-3.5 h-3.5 text-[#00B4D8]" aria-hidden="true" />
-                              <span>Unggah Resep</span>
-                            </Link>
-                          </Button>
-                        )
-                      ) : (
-                        <motion.div whileTap={isOutOfStock ? undefined : { scale: 0.96 }}>
-                          <Button
-                            type="button"
-                            disabled={isOutOfStock}
-                            variant={justAdded ? "default" : "cta"}
-                            onClick={() => handleAddProduct(item)}
-                            className={`w-full rounded-xl ${
-                              justAdded ? "bg-[#047857] hover:bg-[#047857] text-white" : ""
-                            }`}
-                          >
-                            {justAdded ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Ditambahkan</span>
-                              </>
-                            ) : (
-                              <>
-                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Keranjang</span>
-                              </>
-                            )}
-                          </Button>
-                        </motion.div>
-                      )}
+                    <div className="space-y-1.5">
+                      <h3 className="text-lg font-extrabold text-[var(--text-primary)] tracking-tight leading-snug">
+                        {branch.shortName}
+                      </h3>
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                        {address}
+                      </p>
                     </div>
-                  </motion.div>
-                );
-              })}
-            </div>
-          )}
 
-          {/* Bottom Centered CTA */}
-          <div className="pt-2 flex justify-center">
-            <Link
-              href="/katalog"
-              className="group px-6 py-3 rounded-full bg-[#0B2545] hover:bg-[#133B6B] text-white font-semibold text-xs sm:text-sm shadow-sm hover:shadow-md inline-flex items-center gap-2 transition-all duration-200 active:scale-[0.98]"
-            >
-              <span>Lihat Semua Katalog ({products.length} Produk)</span>
-              <ArrowRight className="w-4 h-4 text-[#00B4D8] transition-transform duration-200 group-hover:translate-x-0.5" />
-            </Link>
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)] tabular-nums">
+                      <Clock
+                        className="w-3.5 h-3.5 text-[var(--action-primary)] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{hours}</span>
+                    </div>
+                  </div>
+
+                  {mapsUrl ? (
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] w-full px-4 rounded-xl border border-[var(--border-control)]/60 hover:border-[var(--action-primary)] bg-[var(--surface-canvas)] hover:bg-[var(--surface-subtle)] text-[var(--text-primary)] font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors duration-150"
+                    >
+                      <MapPin
+                        className="w-4 h-4 text-[var(--action-primary)] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Google Maps</span>
+                      <ExternalLink
+                        className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0"
+                        aria-hidden="true"
+                      />
+                    </a>
+                  ) : (
+                    <Link
+                      href="/lokasi"
+                      className="min-h-[44px] w-full px-4 rounded-xl border border-[var(--border-control)]/60 hover:border-[var(--action-primary)] bg-[var(--surface-canvas)] hover:bg-[var(--surface-subtle)] text-[var(--text-primary)] font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors duration-150"
+                    >
+                      <MapPin
+                        className="w-4 h-4 text-[var(--action-primary)] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Lihat Lokasi</span>
+                    </Link>
+                  )}
+                </motion.article>
+              );
+            })}
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </main>
+    </MotionConfig>
   );
 }

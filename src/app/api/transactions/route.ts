@@ -7,6 +7,7 @@ import {
   recordStockMovement,
 } from "@/lib/accounting";
 import { generateInvoiceNumber } from "@/lib/format";
+import { getGoSendFlatFee } from "@/lib/shipping";
 import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
 
 const createTransactionSchema = z.object({
@@ -16,22 +17,15 @@ const createTransactionSchema = z.object({
   customerName: z.string().min(1).default("Pelanggan Walk-In"),
   customerPhone: z.string().optional().nullable(),
   deliveryAddress: z.string().optional().nullable(),
+  shippingAddress: z.string().optional().nullable(),
   clinicalNotes: z.string().optional().nullable(),
   channel: z.enum(["web_online", "pos_offline"]),
-  deliveryMethod: z.enum(["instant_courier", "pickup_store", "scheduled", "walk_in"]),
-  paymentMethod: z.enum([
-    "qris",
-    "va_bank",
-    "e_wallet",
-    "cash_counter",
-    "cash_pos",
-    "qris_pos",
-    "debit_pos",
-    "CASH",
-    "QRIS",
-    "TRANSFER",
-    "CREDIT",
-  ]),
+  deliveryMethod: z.enum(["PICKUP", "GOSEND", "walk_in"]),
+  paymentMethod: z.enum(["QRIS", "CASH"], {
+    errorMap: () => ({
+      message: "Metode pembayaran hanya mendukung QRIS atau CASH.",
+    }),
+  }),
   discount: z.number().int().min(0).default(0),
   applyTax: z.boolean().default(false),
   hold: z.boolean().default(false),
@@ -231,6 +225,16 @@ export async function POST(request: NextRequest) {
     }
 
     const currentSession = await getSessionFromCookies();
+    if (data.channel === "web_online" && !currentSession) {
+      return NextResponse.json(
+        {
+          error:
+            "Silakan masuk ke akun Anda terlebih dahulu untuk melanjutkan checkout.",
+        },
+        { status: 401 }
+      );
+    }
+
     const resolvedCustomerId =
       currentSession?.role === "customer"
         ? currentSession.userId
@@ -241,25 +245,38 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Cabang tidak ditemukan" }, { status: 404 });
     }
 
-    // Operational hours & payment rule validation for web checkout
+    const resolvedShippingAddress = (
+      data.shippingAddress ??
+      data.deliveryAddress ??
+      ""
+    ).trim();
+
+    // Delivery method, shipping address, and payment rule validation
     if (data.channel === "web_online") {
-      if (!branch.isCurrentlyOpen && data.deliveryMethod === "instant_courier") {
+      if (data.deliveryMethod !== "PICKUP" && data.deliveryMethod !== "GOSEND") {
         return NextResponse.json(
           {
-            error: `Cabang ${branch.shortName} sedang tutup (${branch.openTime}-${branch.closeTime} WIB). Kurir Instan tidak tersedia; silakan gunakan Pengiriman Terjadwal (Scheduled Order) atau Click & Collect.`,
+            error: "Metode pengiriman hanya mendukung PICKUP atau GOSEND.",
           },
           { status: 400 }
         );
       }
 
-      if (data.paymentMethod === "cash_counter" && data.deliveryMethod !== "pickup_store") {
+      if (data.deliveryMethod === "GOSEND" && !resolvedShippingAddress) {
         return NextResponse.json(
           {
-            error: "Metode Bayar di Kasir hanya berlaku untuk pengambilan di apotek (Click & Collect).",
+            error: "Alamat lengkap pengiriman wajib diisi untuk metode GoSend.",
           },
           { status: 400 }
         );
       }
+    } else if (data.deliveryMethod === "GOSEND" && !resolvedShippingAddress) {
+      return NextResponse.json(
+        {
+          error: "Alamat lengkap pengiriman wajib diisi untuk metode GoSend.",
+        },
+        { status: 400 }
+      );
     }
 
     if (data.hold && data.channel !== "pos_offline") {
@@ -269,25 +286,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (data.channel === "pos_offline" && !data.hold && data.paymentMethod === "CREDIT") {
-      if (!data.creditDetails?.clientName?.trim() || !data.creditDetails?.dueDate) {
-        return NextResponse.json(
-          { error: "Penjualan kredit memerlukan nama instansi/klinik dan tanggal jatuh tempo." },
-          { status: 400 }
-        );
-      }
-      const parsedDue = new Date(data.creditDetails.dueDate);
-      if (Number.isNaN(parsedDue.getTime())) {
-        return NextResponse.json(
-          { error: "Format tanggal jatuh tempo piutang tidak valid." },
-          { status: 400 }
-        );
-      }
-    }
-
     const isCashPos =
-      data.channel === "pos_offline" &&
-      (data.paymentMethod === "CASH" || data.paymentMethod === "cash_pos");
+      data.channel === "pos_offline" && data.paymentMethod === "CASH";
 
     let resolvedShiftId: string | null = null;
     if (data.channel === "pos_offline") {
@@ -375,9 +375,12 @@ export async function POST(request: NextRequest) {
               "RX_ERROR:Sesi konsultasi resep tidak sesuai dengan cabang tujuan pesanan."
             );
           }
-          if (consultation.prescriptionStatus !== "approved") {
+          if (
+            consultation.prescriptionStatus !== "APPROVED" &&
+            consultation.prescriptionStatus !== "approved"
+          ) {
             throw new Error(
-              "RX_ERROR:Resep belum disetujui (approved) oleh Apoteker SIPA."
+              "RX_ERROR:Resep belum disetujui (APPROVED) oleh Apoteker SIPA."
             );
           }
           if (
@@ -448,14 +451,13 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // Compute fees
+      // Compute fees authoritatively on server
       let shippingFee = 0;
-      let packagingFee = 0;
-      if (data.channel === "web_online") {
-        packagingFee = 2000;
-        if (data.deliveryMethod === "instant_courier") shippingFee = 15000;
-        else if (data.deliveryMethod === "scheduled") shippingFee = 10000;
-        else shippingFee = 0;
+      const packagingFee = 0;
+      if (data.deliveryMethod === "GOSEND") {
+        shippingFee = getGoSendFlatFee();
+      } else {
+        shippingFee = 0;
       }
 
       // Member lookup & point redemption validation
@@ -496,9 +498,6 @@ export async function POST(request: NextRequest) {
         }
         cashReceived = received;
         changeAmount = received - totalSales;
-      } else if (!data.hold && data.channel === "pos_offline" && data.paymentMethod === "CREDIT") {
-        cashReceived = 0;
-        changeAmount = 0;
       } else if (!data.hold && data.channel === "pos_offline") {
         cashReceived = totalSales;
         changeAmount = 0;
@@ -535,7 +534,7 @@ export async function POST(request: NextRequest) {
         ? "PENDING"
         : data.channel === "pos_offline"
         ? "COMPLETED"
-        : !branch.isCurrentlyOpen || data.deliveryMethod === "scheduled"
+        : !branch.isCurrentlyOpen
         ? "scheduled_next_day"
         : "pending_queue";
 
@@ -553,7 +552,14 @@ export async function POST(request: NextRequest) {
               ? currentSession.name
               : null,
           customerPhone: data.customerPhone ?? null,
-          deliveryAddress: data.deliveryAddress ?? null,
+          shippingAddress:
+            data.deliveryMethod === "GOSEND" ? resolvedShippingAddress : null,
+          deliveryAddress:
+            data.deliveryMethod === "GOSEND"
+              ? resolvedShippingAddress
+              : data.channel === "web_online"
+              ? `Pick Up - ${branch.address}`
+              : data.deliveryAddress ?? null,
           clinicalNotes: data.clinicalNotes ?? null,
           channel: data.channel,
           deliveryMethod: data.deliveryMethod,
@@ -593,48 +599,25 @@ export async function POST(request: NextRequest) {
       let earnedPoints = 0;
 
       if (!data.hold) {
-        // Defer perpetual sale journal for cash_counter until cashier marks status = completed
-        if (data.paymentMethod !== "cash_counter") {
-          const descriptionPrefix =
-            data.channel === "web_online"
-              ? `Penjualan Web Checkout (${data.paymentMethod.toUpperCase()}) - ${data.customerName}`
-              : `Penjualan Kasir POS (${data.paymentMethod.toUpperCase()}) - ${branch.shortName}`;
+        const descriptionPrefix =
+          data.channel === "web_online"
+            ? `Penjualan Web Checkout (${data.paymentMethod.toUpperCase()}) - ${data.customerName}`
+            : `Penjualan Kasir POS (${data.paymentMethod.toUpperCase()}) - ${branch.shortName}`;
 
-          const journals = await postSalePerpetualJournals(tx, {
-            journalRef: invoiceNumber,
-            branchId: branch.id,
-            transactionId: transaction.id,
-            paymentMethod: data.paymentMethod,
-            productRevenue,
-            shippingAndPackagingRevenue,
-            totalSales,
-            totalHpp,
-            discountAmount: discount,
-            taxAmount,
-            descriptionPrefix,
-          });
-          journalsCount = journals.length;
-        }
-
-        // Create Receivable for CREDIT sales
-        if (
-          data.channel === "pos_offline" &&
-          data.paymentMethod === "CREDIT" &&
-          data.creditDetails
-        ) {
-          await tx.receivable.create({
-            data: {
-              transactionId: transaction.id,
-              branchId: branch.id,
-              clientName: data.creditDetails.clientName.trim(),
-              clientContact: data.creditDetails.clientContact?.trim() || null,
-              dueDate: new Date(data.creditDetails.dueDate),
-              totalAmount: totalSales,
-              paidAmount: 0,
-              status: "UNPAID",
-            },
-          });
-        }
+        const journals = await postSalePerpetualJournals(tx, {
+          journalRef: invoiceNumber,
+          branchId: branch.id,
+          transactionId: transaction.id,
+          paymentMethod: data.paymentMethod,
+          productRevenue,
+          shippingAndPackagingRevenue,
+          totalSales,
+          totalHpp,
+          discountAmount: discount,
+          taxAmount,
+          descriptionPrefix,
+        });
+        journalsCount = journals.length;
 
         // Process Member PointLedger (Redeem + Earn 1 pt / Rp 10,000 net excluding tax)
         if (data.memberId) {
@@ -679,8 +662,6 @@ export async function POST(request: NextRequest) {
       {
         message: data.hold
           ? "Transaksi ditahan (Hold) tanpa memotong stok dan jurnal."
-          : data.paymentMethod === "cash_counter"
-          ? "Pesanan Click & Collect tercatat. Stok cabang dikunci; jurnal penjualan akan diposting saat pelunasan di kasir."
           : "Transaksi berhasil diproses, stok cabang dipotong, dan jurnal perpetual tercatat otomatis.",
         ...result,
       },

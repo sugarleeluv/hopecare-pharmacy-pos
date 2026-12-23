@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { generateJournalRef, parseJsonArray } from "@/lib/format";
 import { getSessionFromCookies } from "@/lib/auth";
+import { getGoSendFlatFee } from "@/lib/shipping";
 
 const createConsultationSchema = z.object({
   branchId: z.string().min(1),
@@ -12,6 +14,9 @@ const createConsultationSchema = z.object({
   mode: z.enum(["chatbot", "pharmacist_live"]).default("chatbot"),
   prescriptionImageUrl: z.string().optional().nullable(),
   prescriptionNotes: z.string().optional().nullable(),
+  deliveryMethod: z.enum(["PICKUP", "GOSEND"]).default("PICKUP"),
+  shippingAddress: z.string().optional().nullable(),
+  paymentMethod: z.enum(["QRIS", "CASH"]).default("QRIS"),
 });
 
 export async function GET(request: NextRequest) {
@@ -69,6 +74,24 @@ export async function GET(request: NextRequest) {
         },
         messages: {
           orderBy: { createdAt: "asc" },
+          include: {
+            recommendationItems: {
+              include: { product: true },
+            },
+          },
+        },
+        transactions: {
+          where: { status: { not: "cancelled" } },
+          select: {
+            id: true,
+            invoiceNumber: true,
+            status: true,
+            totalSales: true,
+            deliveryMethod: true,
+            paymentMethod: true,
+          },
+          orderBy: { createdAt: "desc" },
+          take: 1,
         },
       },
       orderBy: { updatedAt: "desc" },
@@ -80,6 +103,9 @@ export async function GET(request: NextRequest) {
     for (const c of consultations) {
       for (const m of c.messages) {
         if (m.recommendedProductId) productIds.add(m.recommendedProductId);
+        for (const item of m.recommendationItems) {
+          productIds.add(item.productId);
+        }
       }
       for (const pid of parseJsonArray<string>(c.recommendedProductIds)) {
         productIds.add(pid);
@@ -115,8 +141,33 @@ export async function GET(request: NextRequest) {
         const inv = m.recommendedProductId
           ? invKeyMap.get(`${c.branchId}:${m.recommendedProductId}`)
           : undefined;
+        const recommendationItems = m.recommendationItems.map((item) => {
+          const itemInv = invKeyMap.get(`${c.branchId}:${item.productId}`);
+          const p = itemInv?.product ?? item.product;
+          return {
+            id: item.id,
+            productId: item.productId,
+            sku: p.sku,
+            name: p.name ?? item.snapshotName,
+            brand: p.brand,
+            unit: p.unit,
+            category: p.category,
+            drugClassification: p.drugClassification,
+            imageUrl: p.imageUrl ?? null,
+            snapshotName: item.snapshotName,
+            snapshotPrice: item.snapshotPrice,
+            sellPrice: itemInv?.sellPrice ?? item.snapshotPrice,
+            stockQty: itemInv?.stockQty ?? 0,
+            qty: item.qty,
+            note: item.note ?? null,
+          };
+        });
         return {
           ...m,
+          messageType:
+            m.messageType ??
+            (recommendationItems.length > 0 ? "PRODUCT_RECOMMENDATION" : "TEXT"),
+          recommendationItems,
           recommendedProduct: inv
             ? {
                 productId: inv.product.id,
@@ -124,7 +175,9 @@ export async function GET(request: NextRequest) {
                 name: inv.product.name,
                 brand: inv.product.brand,
                 unit: inv.product.unit,
+                category: inv.product.category,
                 drugClassification: inv.product.drugClassification,
+                imageUrl: inv.product.imageUrl ?? null,
                 sellPrice: inv.sellPrice,
                 stockQty: inv.stockQty,
               }
@@ -157,8 +210,14 @@ export async function POST(request: NextRequest) {
     const parsed = createConsultationSchema.safeParse(body);
 
     if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message;
       return NextResponse.json(
-        { error: "Data konsultasi tidak valid", details: parsed.error.flatten() },
+        {
+          error: firstIssue
+            ? `Data konsultasi tidak valid: ${firstIssue}`
+            : "Data konsultasi tidak valid.",
+          details: parsed.error.flatten(),
+        },
         { status: 400 }
       );
     }
@@ -174,12 +233,48 @@ export async function POST(request: NextRequest) {
     });
 
     // Always bind customerId from authenticated session for customers (prevents IDOR)
-    const resolvedCustomerId =
+    let resolvedCustomerId: string | null =
       session.role === "customer" ? session.userId : data.customerId ?? session.userId;
     const resolvedCustomerName =
       session.role === "customer" ? session.name : data.customerName;
 
+    if (resolvedCustomerId) {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: resolvedCustomerId },
+        select: { id: true, isActive: true },
+      });
+      if (!dbUser) {
+        if (session.role === "customer") {
+          return NextResponse.json(
+            {
+              error:
+                "Sesi akun Anda tidak ditemukan di database. Silakan keluar dan masuk kembali.",
+            },
+            { status: 401 }
+          );
+        }
+        resolvedCustomerId = null;
+      } else if (!dbUser.isActive) {
+        return NextResponse.json(
+          { error: "Akun Anda sedang dinonaktifkan." },
+          { status: 403 }
+        );
+      }
+    }
+
     const hasPrescription = Boolean(data.prescriptionImageUrl || data.prescriptionNotes);
+    const trimmedAddress = data.shippingAddress?.trim() || null;
+
+    if (hasPrescription && data.deliveryMethod === "GOSEND" && !trimmedAddress) {
+      return NextResponse.json(
+        { error: "Alamat lengkap pengiriman wajib diisi untuk metode GoSend." },
+        { status: 400 }
+      );
+    }
+
+    const shippingFee =
+      data.deliveryMethod === "GOSEND" ? getGoSendFlatFee() : 0;
+
     const rxCode = hasPrescription ? generateJournalRef("RX", branch.code) : null;
     const effectiveMode = hasPrescription ? "pharmacist_live" : data.mode;
 
@@ -229,7 +324,11 @@ export async function POST(request: NextRequest) {
         status: "active",
         prescriptionImageUrl: data.prescriptionImageUrl ?? null,
         prescriptionNotes: data.prescriptionNotes ?? null,
-        prescriptionStatus: hasPrescription ? "pending" : "none",
+        prescriptionStatus: hasPrescription ? "PENDING_APPROVAL" : "none",
+        deliveryMethod: data.deliveryMethod,
+        shippingAddress: data.deliveryMethod === "GOSEND" ? trimmedAddress : null,
+        shippingFee,
+        paymentMethod: data.paymentMethod,
         messages: { create: initialMessages },
       },
       include: {
@@ -241,8 +340,34 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ consultation }, { status: 201 });
   } catch (error) {
     console.error("POST /api/consultations error:", error);
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2003") {
+        return NextResponse.json(
+          {
+            error:
+              "Referensi akun atau cabang tidak valid. Silakan muat ulang halaman atau masuk kembali.",
+          },
+          { status: 400 }
+        );
+      }
+      if (error.code === "P2002") {
+        return NextResponse.json(
+          { error: "Kode resep bertabrakan, silakan klik kirim ulang." },
+          { status: 409 }
+        );
+      }
+    }
+    if (error instanceof Prisma.PrismaClientValidationError) {
+      return NextResponse.json(
+        {
+          error:
+            "Skema database server belum tersinkron (stale Prisma client). Silakan restart dev server (pnpm dev).",
+        },
+        { status: 500 }
+      );
+    }
     return NextResponse.json(
-      { error: "Gagal membuat sesi konsultasi" },
+      { error: "Gagal membuat sesi konsultasi. Silakan coba lagi." },
       { status: 500 }
     );
   }

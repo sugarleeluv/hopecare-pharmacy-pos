@@ -18,9 +18,11 @@ import {
   Check,
   Loader2,
   Calendar,
+  FileDown,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatDateTimeWIB } from "@/lib/format";
+import { exportCorporateReportPdf } from "@/lib/pdf-report";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +37,7 @@ import {
   exportRowsToCsv,
   type AccountDTO,
   type BalanceSheetResponse,
+  type CashFlowResponse,
   type GeneralJournalResponse,
   type GeneralLedgerResponse,
   type IncomeStatementResponse,
@@ -46,6 +49,7 @@ import {
 } from "./reports/reportTypes";
 import {
   BalanceSheetView,
+  CashFlowView,
   GeneralJournalView,
   GeneralLedgerView,
   IncomeStatementView,
@@ -62,6 +66,7 @@ interface AccountingReportPanelProps {
 }
 
 type ReportTab =
+  | "cash-flow"
   | "general-journal"
   | "general-ledger"
   | "trial-balance"
@@ -121,6 +126,7 @@ export function AccountingReportPanel({
     null
   );
   const [balanceSheet, setBalanceSheet] = useState<BalanceSheetResponse | null>(null);
+  const [cashFlow, setCashFlow] = useState<CashFlowResponse | null>(null);
   const [salesSummary, setSalesSummary] = useState<SalesSummaryResponse | null>(null);
   const [stockReport, setStockReport] = useState<StockReportResponse | null>(null);
   const [stockCard, setStockCard] = useState<StockCardResponse | null>(null);
@@ -153,7 +159,12 @@ export function AccountingReportPanel({
         effectiveBranchId
       )}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`;
 
-      if (activeTab === "general-journal") {
+      if (activeTab === "cash-flow") {
+        const res = await fetch(`/api/admin/reports/cash-flow?${baseQs}`, {
+          cache: "no-store",
+        });
+        if (res.ok) setCashFlow(await res.json());
+      } else if (activeTab === "general-journal") {
         const res = await fetch(
           `/api/admin/reports/general-journal?${baseQs}&referenceType=${encodeURIComponent(
             journalRefFilter
@@ -271,7 +282,47 @@ export function AccountingReportPanel({
 
   const handleExportCsv = () => {
     const suffix = `${startDate}_sd_${endDate}`;
-    if (activeTab === "general-journal" && generalJournal) {
+    if (activeTab === "cash-flow" && cashFlow) {
+      exportRowsToCsv(
+        `arus-kas-${suffix}.csv`,
+        ["Aktivitas", "Uraian", "Jumlah (Rp)"],
+        [
+          ...cashFlow.statement.operatingItems.map((i) => [
+            "Aktivitas Operasi",
+            i.label,
+            i.amount,
+          ]),
+          [
+            "Subtotal",
+            "Arus kas bersih dari aktivitas operasional",
+            cashFlow.statement.netOperatingCash,
+          ],
+          ...cashFlow.statement.investingItems.map((i) => [
+            "Aktivitas Investasi",
+            i.label,
+            i.amount,
+          ]),
+          [
+            "Subtotal",
+            "Arus kas bersih dari aktivitas investasi",
+            cashFlow.statement.netInvestingCash,
+          ],
+          ...cashFlow.statement.financingItems.map((i) => [
+            "Aktivitas Pendanaan",
+            i.label,
+            i.amount,
+          ]),
+          [
+            "Subtotal",
+            "Arus kas bersih dari aktivitas pendanaan",
+            cashFlow.statement.netFinancingCash,
+          ],
+          ["Ringkasan", "Kas Bersih Periode Ini", cashFlow.statement.netCashChange],
+          ["Ringkasan", "Kas & Setara Kas Awal Periode", cashFlow.statement.openingCash],
+          ["Ringkasan", "Kas & Setara Kas Akhir Periode", cashFlow.statement.endingCash],
+        ]
+      );
+    } else if (activeTab === "general-journal" && generalJournal) {
       const rows = generalJournal.entries.flatMap((entry) =>
         entry.lines.map((l) => [
           formatDateTimeWIB(entry.date),
@@ -457,6 +508,295 @@ export function AccountingReportPanel({
     }
   };
 
+  const handleExportPdf = async () => {
+    const selectedBranchObj =
+      effectiveBranchId === "all"
+        ? null
+        : branches.find((b) => b.id === effectiveBranchId) || activeBranch || null;
+
+    const companyAddress = selectedBranchObj
+      ? `${selectedBranchObj.address}`
+      : "Semarang & Yogyakarta, Indonesia (Konsolidasi Multi-Cabang)";
+
+    const suffix = `${startDate}-sd-${endDate}`;
+
+    if (activeTab === "cash-flow" && cashFlow) {
+      const s = cashFlow.statement;
+      await exportCorporateReportPdf({
+        reportTitle: "LAPORAN ARUS KAS",
+        companyAddress,
+        startDate,
+        endDate,
+        sections: [
+          {
+            title: "AKTIVITAS OPERASI",
+            rows: s.operatingItems,
+            subtotal: {
+              label: "Arus kas bersih dari aktivitas operasional",
+              amount: s.netOperatingCash,
+            },
+          },
+          {
+            title: "AKTIVITAS INVESTASI",
+            rows: s.investingItems,
+            subtotal: {
+              label: "Arus kas bersih dari aktivitas investasi",
+              amount: s.netInvestingCash,
+            },
+          },
+          {
+            title: "AKTIVITAS PENDANAAN",
+            rows: s.financingItems,
+            subtotal: {
+              label: "Arus kas bersih dari aktivitas pendanaan",
+              amount: s.netFinancingCash,
+            },
+          },
+        ],
+        summaryRows: [
+          {
+            label: "KAS BERSIH (DIHASILKAN/DIPAKAI) DI PERIODE INI",
+            amount: s.netCashChange,
+          },
+          {
+            label: "KAS & SETARA KAS DI AWAL PERIODE",
+            amount: s.openingCash,
+          },
+          {
+            label: "KAS & SETARA KAS DI AKHIR PERIODE",
+            amount: s.endingCash,
+          },
+        ],
+        filename: `hopecare-laporan-arus-kas-${suffix}.pdf`,
+      });
+      showToast("PDF Laporan Arus Kas berhasil diunduh.", "success");
+      return;
+    }
+
+    if (activeTab === "income-statement" && incomeStatement) {
+      const s = incomeStatement.statement;
+      await exportCorporateReportPdf({
+        reportTitle: "LAPORAN LABA RUGI",
+        companyAddress,
+        startDate,
+        endDate,
+        sections: [
+          {
+            title: "PENDAPATAN & PENJUALAN",
+            rows: [
+              { label: "Pendapatan Penjualan (4-101)", amount: s.salesRevenue },
+              { label: "Diskon Penjualan (4-102)", amount: -s.salesDiscount },
+              { label: "Retur Penjualan (4-103)", amount: -s.salesReturn },
+            ],
+            subtotal: { label: "Penjualan Bersih", amount: s.netSales },
+          },
+          {
+            title: "BEBAN POKOK PENJUALAN",
+            rows: [{ label: "Harga Pokok Penjualan / HPP (5-101)", amount: -s.cogs }],
+            subtotal: { label: "Laba Kotor", amount: s.grossProfit },
+          },
+          {
+            title: "BEBAN OPERASIONAL",
+            rows: [
+              { label: "Beban Operasional Toko (5-201)", amount: -s.operatingExpenses },
+              { label: "Selisih Kas Shift (5-209)", amount: -s.cashVariance },
+            ],
+            subtotal: { label: "Total Beban Operasional", amount: -s.totalExpenses },
+          },
+        ],
+        summaryRows: [{ label: "LABA BERSIH PERIODE INI", amount: s.netProfit }],
+        filename: `hopecare-laba-rugi-${suffix}.pdf`,
+      });
+      showToast("PDF Laporan Laba Rugi berhasil diunduh.", "success");
+      return;
+    }
+
+    if (activeTab === "balance-sheet" && balanceSheet) {
+      await exportCorporateReportPdf({
+        reportTitle: "NERACA KEUANGAN",
+        companyAddress,
+        startDate: balanceSheet.filters.asOfDate,
+        endDate: balanceSheet.filters.asOfDate,
+        sections: [
+          {
+            title: "ASET",
+            rows: balanceSheet.assets.map((a) => ({
+              label: `${a.code} — ${a.name}`,
+              amount: a.balance,
+            })),
+            subtotal: { label: "Total Aset", amount: balanceSheet.totals.totalAssets },
+          },
+          {
+            title: "KEWAJIBAN",
+            rows: balanceSheet.liabilities.map((l) => ({
+              label: `${l.code} — ${l.name}`,
+              amount: l.balance,
+            })),
+            subtotal: {
+              label: "Total Kewajiban",
+              amount: balanceSheet.totals.totalLiabilities,
+            },
+          },
+          {
+            title: "EKUITAS",
+            rows: [
+              ...balanceSheet.equityAccounts.map((e) => ({
+                label: `${e.code} — ${e.name}`,
+                amount: e.balance,
+              })),
+              {
+                label: "Laba Periode Berjalan",
+                amount: balanceSheet.currentPeriodEarnings,
+              },
+            ],
+            subtotal: { label: "Total Ekuitas", amount: balanceSheet.totals.totalEquity },
+          },
+        ],
+        summaryRows: [
+          { label: "TOTAL ASET", amount: balanceSheet.totals.totalAssets },
+          {
+            label: "TOTAL KEWAJIBAN & EKUITAS",
+            amount: balanceSheet.totals.totalLiabilitiesAndEquity,
+          },
+        ],
+        filename: `hopecare-neraca-${balanceSheet.filters.asOfDate}.pdf`,
+      });
+      showToast("PDF Neraca Keuangan berhasil diunduh.", "success");
+      return;
+    }
+
+    if (activeTab === "trial-balance" && trialBalance) {
+      await exportCorporateReportPdf({
+        reportTitle: "NERACA SALDO",
+        companyAddress,
+        startDate,
+        endDate,
+        sections: [
+          {
+            title: "SALDO AKHIR AKUN COA",
+            rows: trialBalance.rows.map((r) => ({
+              label: `${r.code} — ${r.name} (${r.endingDebit > 0 ? "Debit" : "Kredit"})`,
+              amount: r.endingDebit > 0 ? r.endingDebit : -r.endingCredit,
+            })),
+          },
+        ],
+        summaryRows: [
+          { label: "TOTAL DEBIT", amount: trialBalance.totals.endingDebit },
+          { label: "TOTAL KREDIT", amount: trialBalance.totals.endingCredit },
+        ],
+        filename: `hopecare-neraca-saldo-${suffix}.pdf`,
+      });
+      showToast("PDF Neraca Saldo berhasil diunduh.", "success");
+      return;
+    }
+
+    if (activeTab === "general-journal" && generalJournal) {
+      await exportCorporateReportPdf({
+        reportTitle: "JURNAL UMUM",
+        companyAddress,
+        startDate,
+        endDate,
+        sections: generalJournal.entries.slice(0, 60).map((entry) => ({
+          title: `${entry.entryNumber} • ${entry.referenceType} (${entry.branch.shortName})`,
+          rows: entry.lines.map((ln) => ({
+            label: `${ln.account.code} ${ln.account.name} (${ln.debit > 0 ? "Dr" : "Cr"})`,
+            amount: ln.debit > 0 ? ln.debit : -ln.credit,
+          })),
+        })),
+        summaryRows: [
+          { label: "TOTAL DEBIT", amount: generalJournal.summary.totalDebit },
+          { label: "TOTAL KREDIT", amount: generalJournal.summary.totalCredit },
+        ],
+        filename: `hopecare-jurnal-umum-${suffix}.pdf`,
+      });
+      showToast("PDF Jurnal Umum berhasil diunduh.", "success");
+      return;
+    }
+
+    if (activeTab === "general-ledger" && generalLedger) {
+      await exportCorporateReportPdf({
+        reportTitle: `BUKU BESAR (${generalLedger.account?.code || ledgerAccountCode})`,
+        companyAddress,
+        startDate,
+        endDate,
+        sections: [
+          {
+            title: `${generalLedger.account?.code || ""} ${generalLedger.account?.name || "AKUN"}`,
+            rows: generalLedger.rows.slice(0, 80).map((r) => ({
+              label: `${r.entryNumber} • ${r.description}`,
+              amount: r.debit > 0 ? r.debit : -r.credit,
+            })),
+          },
+        ],
+        summaryRows: [
+          { label: "SALDO AWAL PERIODE", amount: generalLedger.openingBalance },
+          { label: "SALDO AKHIR PERIODE", amount: generalLedger.closingBalance },
+        ],
+        filename: `hopecare-buku-besar-${ledgerAccountCode}-${suffix}.pdf`,
+      });
+      showToast("PDF Buku Besar berhasil diunduh.", "success");
+      return;
+    }
+
+    if (activeTab === "sales-summary" && salesSummary) {
+      await exportCorporateReportPdf({
+        reportTitle: "LAPORAN PENJUALAN",
+        companyAddress,
+        startDate,
+        endDate,
+        sections: [
+          {
+            title: "RINGKASAN PER CABANG",
+            rows: salesSummary.byBranch.map((b) => ({
+              label: `${b.branchName} (${b.txCount} transaksi)`,
+              amount: b.netSales,
+            })),
+            subtotal: { label: "Total Penjualan Bersih", amount: salesSummary.totals.netSales },
+          },
+          {
+            title: "RINGKASAN PER METODE BAYAR",
+            rows: salesSummary.byPaymentMethod.map((p) => ({
+              label: `${p.paymentMethod} (${p.txCount} transaksi)`,
+              amount: p.netSales,
+            })),
+          },
+        ],
+        summaryRows: [
+          { label: "OMZET BERSIH PERIODE INI", amount: salesSummary.totals.netSales },
+        ],
+        filename: `hopecare-penjualan-${suffix}.pdf`,
+      });
+      showToast("PDF Laporan Penjualan berhasil diunduh.", "success");
+      return;
+    }
+
+    if (activeTab === "stock" && stockReport) {
+      await exportCorporateReportPdf({
+        reportTitle: "LAPORAN VALUASI PERSEDIAAN",
+        companyAddress,
+        startDate,
+        endDate,
+        sections: [
+          {
+            title: "NILAI PERSEDIAAN OBAT & ALKES",
+            rows: stockReport.rows.map((r) => ({
+              label: `${r.productName} (${r.stockQty} unit • ${r.branchName})`,
+              amount: r.valuation,
+            })),
+          },
+        ],
+        summaryRows: [
+          { label: "TOTAL NILAI PERSEDIAAN", amount: stockReport.summary.totalValuation },
+        ],
+        filename: `hopecare-valuasi-stok-${endDate}.pdf`,
+      });
+      showToast("PDF Valuasi Persediaan berhasil diunduh.", "success");
+      return;
+    }
+
+    showToast("Pilih tab laporan terlebih dahulu untuk mengunduh PDF.", "info");
+  };
+
   const openExpenseModal = () => {
     setExpBranchId(
       effectiveBranchId !== "all" ? effectiveBranchId : activeBranch?.id || branches[0]?.id || ""
@@ -507,11 +847,12 @@ export function AccountingReportPanel({
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
+    { id: "income-statement", label: "Laba Rugi", icon: TrendingUp },
+    { id: "cash-flow", label: "Arus Kas", icon: Landmark },
+    { id: "balance-sheet", label: "Neraca", icon: Landmark },
+    { id: "trial-balance", label: "Neraca Saldo", icon: Scale },
     { id: "general-journal", label: "Jurnal Umum", icon: BookOpen },
     { id: "general-ledger", label: "Buku Besar", icon: FileSpreadsheet },
-    { id: "trial-balance", label: "Neraca Saldo", icon: Scale },
-    { id: "income-statement", label: "Laba Rugi", icon: TrendingUp },
-    { id: "balance-sheet", label: "Neraca", icon: Landmark },
     { id: "sales-summary", label: "Laporan Penjualan", icon: BarChart3 },
     { id: "stock", label: "Stok & Kartu Stok", icon: Boxes },
     { id: "periods", label: "Periode & Koreksi", icon: Lock },
@@ -547,6 +888,10 @@ export function AccountingReportPanel({
             <Button type="button" variant="outline" onClick={handleExportCsv}>
               <Download className="w-3.5 h-3.5 text-[#0077B6]" aria-hidden="true" />
               <span>Export CSV</span>
+            </Button>
+            <Button type="button" variant="royal" onClick={handleExportPdf}>
+              <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Unduh PDF</span>
             </Button>
             <Button type="button" onClick={() => window.print()}>
               <Printer className="w-3.5 h-3.5" aria-hidden="true" />
@@ -681,6 +1026,18 @@ export function AccountingReportPanel({
           </div>
         ) : (
           <>
+            {activeTab === "cash-flow" && (
+              <CashFlowView
+                data={cashFlow}
+                branchAddress={
+                  effectiveBranchId === "all"
+                    ? "Semarang & Yogyakarta, Indonesia (Konsolidasi Multi-Cabang)"
+                    : branches.find((b) => b.id === effectiveBranchId)?.address ||
+                      activeBranch?.address ||
+                      "Semarang, Indonesia"
+                }
+              />
+            )}
             {activeTab === "general-journal" && (
               <GeneralJournalView
                 data={generalJournal}

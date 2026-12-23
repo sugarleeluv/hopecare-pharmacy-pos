@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Bot,
@@ -26,6 +28,8 @@ import {
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR, formatTimeWIB } from "@/lib/format";
+import { ChatProductRecommendationCards } from "./ChatProductRecommendationCards";
+import type { ChatRecommendationItemDTO } from "@/lib/consultation-hydration";
 
 interface RecommendedProductSnap {
   productId: string;
@@ -41,9 +45,11 @@ interface RecommendedProductSnap {
 interface ChatMessageDTO {
   id: string;
   sender: "user" | "ai" | "pharmacist" | "system";
+  messageType?: string;
   content: string;
   recommendedProductId?: string | null;
   recommendedProduct?: RecommendedProductSnap | null;
+  recommendationItems?: ChatRecommendationItemDTO[];
   isRxApproved: boolean;
   signaNote?: string | null;
   attachmentUrl?: string | null;
@@ -58,6 +64,12 @@ interface ConsultationDTO {
   mode: "chatbot" | "pharmacist_live";
   status: string;
   prescriptionStatus: string;
+  transactions?: Array<{
+    id: string;
+    invoiceNumber: string;
+    status: string;
+    totalSales: number;
+  }>;
   messages: ChatMessageDTO[];
 }
 
@@ -70,6 +82,11 @@ const QUICK_REPLIES = [
 ];
 
 export function HybridChatWidget() {
+  const pathname = usePathname();
+  const loginHref =
+    pathname && pathname !== "/" && !pathname.startsWith("/login")
+      ? `/login?callbackUrl=${encodeURIComponent(pathname)}`
+      : "/login";
   const {
     activeBranch,
     products,
@@ -79,6 +96,7 @@ export function HybridChatWidget() {
     closeChat,
     activeConsultationId,
     setActiveConsultationId,
+    cart,
     addToCart,
     showToast,
   } = useHopeCare();
@@ -333,8 +351,14 @@ export function HybridChatWidget() {
 
   const handleAddRecommendedToCart = (
     prod: RecommendedProductSnap,
-    isRxApproved = false
+    isRxApproved = false,
+    signaNote?: string | null
   ) => {
+    if (isRxApproved && cart.some((ci) => ci.productId === prod.productId)) {
+      showToast(`${prod.name} sudah ada di keranjang Anda`, "info");
+      return;
+    }
+
     const matchedImage =
       products.find((p) => p.id === prod.productId)?.imageUrl ?? null;
 
@@ -351,9 +375,10 @@ export function HybridChatWidget() {
         stockQty: prod.stockQty,
         isRxApproved,
         consultationId: isRxApproved ? consultation?.id : undefined,
+        dosageInstruction: signaNote ?? null,
       },
       1,
-      { openDrawer: false }
+      { openDrawer: isRxApproved }
     );
   };
 
@@ -362,34 +387,41 @@ export function HybridChatWidget() {
 
   return (
     <>
-      {/* FLOATING LAUNCHER BUTTON (Primary Cyan #00B4D8 + Deep Navy #0B2545 Ink — 6.24:1) */}
+      {/* FLOATING LAUNCHER PILL (Adaptive Light/Dark, Icon + Text Status WCAG 1.4.1 & 3.2.6) */}
       {!isChatOpen && (
         <motion.button
           type="button"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
           onClick={() => openChat("chatbot")}
-          aria-label="Buka Tanya Apoteker dan Asisten AI"
-          className="fixed right-5 bottom-5 z-50 print-hidden min-h-[52px] px-5 py-3 rounded-full bg-[#00B4D8] hover:bg-[#22C6E5] text-[#0B2545] font-bold shadow-[0_14px_30px_-6px_rgba(11,37,69,0.35)] flex items-center gap-3 transition-colors duration-150 border border-[#0B2545]/15"
+          aria-label={
+            isOpen
+              ? "Buka Tanya Apoteker dan AI — status On-Duty"
+              : "Buka Tanya Apoteker dan AI — Chatbot AI aktif"
+          }
+          className="fixed right-5 bottom-5 z-50 print-hidden min-h-[48px] pl-2 pr-4 py-2 rounded-full bg-[var(--surface-card)] hover:bg-[var(--surface-subtle)] active:scale-[0.98] text-[var(--text-primary)] border border-[var(--border-control)]/50 dark:border-white/15 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.28)] flex items-center gap-2.5 transition-colors duration-150"
         >
-          <div className="relative w-8 h-8 rounded-full bg-[#0B2545] text-[#FFFFFF] flex items-center justify-center shrink-0">
-            <MessageCircle className="w-4 h-4 text-[#00B4D8]" aria-hidden="true" />
-            <span
-              aria-hidden="true"
-              className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#0B2545] ${
-                isOpen ? "bg-[#06D6A0] animate-pulse" : "bg-[#FFB703]"
-              }`}
-            />
-          </div>
-          <div className="text-left">
-            <div className="text-xs font-extrabold leading-tight text-[#0B2545]">
-              Tanya Apoteker &amp; AI
-            </div>
-            <div className="text-[11px] text-[#0B2545]/85 font-semibold leading-tight">
-              {isOpen ? "Online • Apoteker On-Duty" : "Chatbot AI 24 Jam Aktif"}
-            </div>
-          </div>
+          <span className="w-8 h-8 rounded-full bg-[var(--action-primary)] text-white flex items-center justify-center shrink-0">
+            <MessageCircle className="w-4 h-4" aria-hidden="true" />
+          </span>
+          <span className="text-xs font-bold leading-snug whitespace-nowrap text-[var(--text-primary)]">
+            Tanya Apoteker &amp; AI
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold leading-none whitespace-nowrap ${
+              isOpen
+                ? "bg-[#ECFDF5] text-[#047857] dark:bg-emerald-950/60 dark:text-emerald-300"
+                : "bg-[#FEF3C7] text-[#92400E] dark:bg-amber-950/60 dark:text-amber-300"
+            }`}
+          >
+            {isOpen ? (
+              <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>{isOpen ? "On-Duty" : "Scheduled"}</span>
+          </span>
         </motion.button>
       )}
 
@@ -551,12 +583,13 @@ export function HybridChatWidget() {
                       Silakan masuk terlebih dahulu agar riwayat chat AI, resep dokter,
                       dan verifikasi Apoteker tersimpan aman pada akun Anda.
                     </p>
-                    <a
-                      href="/login"
+                    <Link
+                      href={loginHref}
+                      onClick={() => closeChat()}
                       className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#00B4D8] hover:bg-[#22C6E5] text-[#0B2545] font-bold text-xs transition"
                     >
                       Masuk / Daftar Pasien
-                    </a>
+                    </Link>
                   </div>
                 ) : fetchError && !consultation ? (
                   <div className="p-4 rounded-2xl bg-[#FEE2E2]/60 border border-[#FECACA] text-center space-y-2.5">
@@ -683,59 +716,76 @@ export function HybridChatWidget() {
                                     </p>
                                   )}
                                 </div>
-                                <div className="pt-2 border-t border-[#E2E8F0] flex items-center justify-between gap-2">
+                                <div className="pt-2 border-t border-[#E2E8F0] flex items-center justify-between gap-2 flex-wrap">
                                   <div>
                                     <span className="text-[11px] text-[#475569] block tabular-nums">
-                                      Harga &amp; Stok ({prod.stockQty}):
+                                      {consultation?.transactions?.[0]
+                                        ? `Pesanan ${consultation.transactions[0].invoiceNumber}`
+                                        : `Harga & Stok (${prod.stockQty}):`}
                                     </span>
                                     <span className="font-bold text-[#0B2545] text-sm tabular-nums">
-                                      {formatIDR(prod.sellPrice)}
+                                      {formatIDR(
+                                        consultation?.transactions?.[0]
+                                          ? consultation.transactions[0].totalSales
+                                          : prod.sellPrice
+                                      )}
                                     </span>
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAddRecommendedToCart(prod, true)}
-                                    className="min-h-[40px] px-3.5 py-2 rounded-full bg-[#00B4D8] hover:bg-[#22C6E5] text-[#0B2545] font-bold text-xs flex items-center gap-1.5 transition-colors duration-150"
+                                  <Link
+                                    href={
+                                      consultation?.transactions?.[0]?.invoiceNumber
+                                        ? `/pesanan?invoice=${encodeURIComponent(consultation.transactions[0].invoiceNumber)}`
+                                        : "/profile?tab=transactions"
+                                    }
+                                    onClick={() => closeChat()}
+                                    className="px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5"
                                   >
-                                    <ShoppingCart className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>Tebus</span>
-                                  </button>
+                                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Dalam Antrean Obat</span>
+                                  </Link>
                                 </div>
                               </div>
                             )}
 
-                            {/* MINI OTC RECOMMENDATION CARD FROM CHATBOT AI */}
-                            {prod && !msg.isRxApproved && (
-                              <div className="mt-2.5 p-3 rounded-xl bg-[#F4F9FC] border border-[#E2E8F0] flex items-start justify-between gap-2.5">
-                                <div className="flex items-start gap-2 min-w-0">
-                                  <div className="w-9 h-9 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] text-[#0077B6] flex items-center justify-center shrink-0 mt-0.5">
-                                    <Pill className="w-4 h-4" aria-hidden="true" />
-                                  </div>
-                                  <div className="min-w-0">
-                                    <h5 className="font-bold text-[#0B2545] text-xs leading-snug">
-                                      {prod.name}
-                                    </h5>
-                                    <div className="text-[11px] text-[#475569]">
-                                      {prod.brand} &bull; {prod.unit}
-                                    </div>
-                                    <div className="text-xs font-bold text-[#0B2545] tabular-nums mt-0.5">
-                                      {formatIDR(prod.sellPrice)}{" "}
-                                      <span className="font-semibold text-[#047857] text-[11px]">
-                                        | Stok: {prod.stockQty}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleAddRecommendedToCart(prod, false)}
-                                  className="min-h-[38px] px-3 py-1.5 rounded-full bg-[#0B2545] hover:bg-[#0A4D7C] text-[#FFFFFF] font-semibold text-[11px] shrink-0 flex items-center gap-1 transition-colors duration-150"
-                                >
-                                  <ShoppingCart className="w-3.5 h-3.5 text-[#00B4D8]" aria-hidden="true" />
-                                  <span>+ Keranjang</span>
-                                </button>
-                              </div>
-                            )}
+                            {/* INTERACTIVE PRODUCT RECOMMENDATION CARDS (AI CHATBOT & PHARMACIST) */}
+                            {(() => {
+                              const recItems: ChatRecommendationItemDTO[] =
+                                msg.recommendationItems && msg.recommendationItems.length > 0
+                                  ? msg.recommendationItems
+                                  : prod && !msg.isRxApproved
+                                  ? [
+                                      {
+                                        id: `${msg.id}-${prod.productId}`,
+                                        productId: prod.productId,
+                                        sku: prod.sku,
+                                        name: prod.name,
+                                        brand: prod.brand,
+                                        unit: prod.unit,
+                                        category: "Obat & Kesehatan",
+                                        drugClassification: prod.drugClassification,
+                                        imageUrl:
+                                          products.find((p) => p.id === prod.productId)
+                                            ?.imageUrl ?? null,
+                                        snapshotName: prod.name,
+                                        snapshotPrice: prod.sellPrice,
+                                        sellPrice: prod.sellPrice,
+                                        stockQty: prod.stockQty,
+                                        qty: 1,
+                                        note: msg.signaNote ?? null,
+                                      },
+                                    ]
+                                  : [];
+
+                              if (recItems.length === 0) return null;
+                              return (
+                                <ChatProductRecommendationCards
+                                  branchId={consultation?.branchId || activeBranch?.id || ""}
+                                  items={recItems}
+                                  isRxApproved={msg.isRxApproved}
+                                  onBeforeNavigate={closeChat}
+                                />
+                              );
+                            })()}
                           </div>
 
                           <div

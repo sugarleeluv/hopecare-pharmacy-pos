@@ -1,16 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { generateJournalRef, parseJsonArray } from "@/lib/format";
+import {
+  generateInvoiceNumber,
+  generateJournalRef,
+  parseJsonArray,
+} from "@/lib/format";
 import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
+import { getGoSendFlatFee } from "@/lib/shipping";
+import {
+  postSalePerpetualJournals,
+  recordStockMovement,
+} from "@/lib/accounting";
 
 const patchConsultationSchema = z.object({
-  action: z.enum(["escalate", "switch_ai", "approve_rx", "reject_rx", "upload_rx", "close"]),
+  action: z.enum([
+    "escalate",
+    "switch_ai",
+    "approve_rx",
+    "request_discussion",
+    "reject_rx",
+    "upload_rx",
+    "close",
+  ]),
   productId: z.string().optional(),
   signaNote: z.string().optional(),
   prescriptionImageUrl: z.string().optional(),
   prescriptionNotes: z.string().optional(),
   pharmacistNote: z.string().optional(),
+  deliveryMethod: z.enum(["PICKUP", "GOSEND"]).optional(),
+  shippingAddress: z.string().optional().nullable(),
+  paymentMethod: z.enum(["QRIS", "CASH"]).optional(),
 });
 
 export async function PATCH(
@@ -64,15 +84,34 @@ export async function PATCH(
       );
     }
 
-    const { action, productId, signaNote, prescriptionImageUrl, prescriptionNotes, pharmacistNote } =
-      parsed.data;
+    const {
+      action,
+      productId,
+      signaNote,
+      prescriptionImageUrl,
+      prescriptionNotes,
+      pharmacistNote,
+      deliveryMethod,
+      shippingAddress,
+      paymentMethod,
+    } = parsed.data;
 
-    if (action === "approve_rx" || action === "reject_rx") {
-      // Strict Segregation of Duties: ONLY licensed Pharmacist (SIPA) on assigned branch may verify prescriptions
-      const { session: pharmSession, errorResponse } = await requireRoles(["pharmacist"]);
+    let actingStaffId: string | null = null;
+    if (
+      action === "approve_rx" ||
+      action === "request_discussion" ||
+      action === "reject_rx"
+    ) {
+      const { session: staffSession, errorResponse } = await requireRoles([
+        "pharmacist",
+        "super_admin",
+      ]);
       if (errorResponse) return errorResponse;
-      const branchErr = assertBranchAccess(pharmSession, consultation.branchId);
-      if (branchErr) return branchErr;
+      if (staffSession.role === "pharmacist") {
+        const branchErr = assertBranchAccess(staffSession, consultation.branchId);
+        if (branchErr) return branchErr;
+      }
+      actingStaffId = staffSession.userId;
     }
 
     if (action === "escalate") {
@@ -124,7 +163,25 @@ export async function PATCH(
     }
 
     if (action === "upload_rx") {
+      const nextDeliveryMethod = deliveryMethod ?? (consultation.deliveryMethod as "PICKUP" | "GOSEND");
+      const nextShippingAddress =
+        nextDeliveryMethod === "GOSEND"
+          ? (shippingAddress !== undefined ? shippingAddress?.trim() : consultation.shippingAddress) ?? null
+          : null;
+
+      if (nextDeliveryMethod === "GOSEND" && !nextShippingAddress) {
+        return NextResponse.json(
+          { error: "Alamat lengkap pengiriman wajib diisi untuk metode GoSend." },
+          { status: 400 }
+        );
+      }
+
+      const nextShippingFee =
+        nextDeliveryMethod === "GOSEND" ? getGoSendFlatFee() : 0;
+      const nextPaymentMethod = paymentMethod ?? consultation.paymentMethod;
+      const isReupload = Boolean(consultation.rxCode || consultation.prescriptionImageUrl);
       const rxCode = consultation.rxCode ?? generateJournalRef("RX", consultation.branch.code);
+
       const updated = await prisma.consultation.update({
         where: { id },
         data: {
@@ -132,19 +189,25 @@ export async function PATCH(
           mode: "pharmacist_live",
           prescriptionImageUrl: prescriptionImageUrl ?? consultation.prescriptionImageUrl,
           prescriptionNotes: prescriptionNotes ?? consultation.prescriptionNotes,
-          prescriptionStatus: "pending",
+          prescriptionStatus: "PENDING_APPROVAL",
+          deliveryMethod: nextDeliveryMethod,
+          shippingAddress: nextShippingAddress,
+          shippingFee: nextShippingFee,
+          paymentMethod: nextPaymentMethod,
           messages: {
             create: [
               {
                 sender: "user",
                 content: prescriptionNotes
-                  ? `Mengunggah resep dokter (${rxCode}): ${prescriptionNotes}`
-                  : `Mengunggah foto resep dokter (${rxCode}).`,
+                  ? `${isReupload ? "Mengunggah ulang" : "Mengunggah"} resep dokter (${rxCode}): ${prescriptionNotes}`
+                  : `${isReupload ? "Mengunggah ulang" : "Mengunggah"} foto resep dokter (${rxCode}).`,
                 attachmentUrl: prescriptionImageUrl ?? null,
               },
               {
                 sender: "system",
-                content: `Lampiran resep ${rxCode} diterima dan diteruskan ke meja Apoteker ${consultation.branch.pharmacistName} untuk skrining klinis.`,
+                content: isReupload
+                  ? `Unggah ulang resep ${rxCode} diterima. Status kembali ke Menunggu Approval Apoteker (${consultation.branch.pharmacistName}).`
+                  : `Lampiran resep ${rxCode} diterima dan diteruskan ke meja Apoteker ${consultation.branch.pharmacistName} untuk skrining klinis.`,
               },
             ],
           },
@@ -156,51 +219,246 @@ export async function PATCH(
     }
 
     if (action === "approve_rx") {
+      if (!productId) {
+        return NextResponse.json(
+          { error: "Pilih produk obat resep terlebih dahulu sebelum menyetujui." },
+          { status: 400 }
+        );
+      }
+
       const existingRecs = parseJsonArray<string>(consultation.recommendedProductIds);
-      if (productId && !existingRecs.includes(productId)) {
+      if (!existingRecs.includes(productId)) {
         existingRecs.push(productId);
       }
 
-      const product = productId
-        ? await prisma.product.findUnique({ where: { id: productId } })
-        : null;
+      const resolvedSigna =
+        signaNote?.trim() || "3 x sehari 1 kaplet sesudah makan (dihabiskan)";
+
+      const txResult = await prisma.$transaction(
+        async (tx) => {
+          const inv = await tx.branchInventory.findUnique({
+            where: {
+              branchId_productId: {
+                branchId: consultation.branchId,
+                productId,
+              },
+            },
+            include: { product: true },
+          });
+
+          if (!inv) {
+            throw new Error(
+              "STOCK_ERROR:Obat tidak tersedia pada inventori cabang ini."
+            );
+          }
+
+          let existingOrder = await tx.transaction.findFirst({
+            where: {
+              consultationId: consultation.id,
+              status: { not: "cancelled" },
+            },
+            orderBy: { createdAt: "desc" },
+          });
+
+          if (!existingOrder) {
+            const updatedStock = await tx.branchInventory.updateMany({
+              where: { id: inv.id, stockQty: { gte: 1 } },
+              data: { stockQty: { decrement: 1 } },
+            });
+            if (updatedStock.count === 0) {
+              throw new Error(
+                `STOCK_ERROR:Stok ${inv.product.name} di cabang habis.`
+              );
+            }
+
+            const invoiceNumber = generateInvoiceNumber(
+              consultation.branch.code,
+              "web_online"
+            );
+
+            await recordStockMovement(tx, {
+              branchId: consultation.branchId,
+              productId,
+              type: "SALE",
+              qtyOut: 1,
+              unitCost: inv.buyPriceHpp,
+              referenceId: invoiceNumber,
+              notes: `Penjualan Resep Disetujui (${consultation.rxCode ?? invoiceNumber})`,
+              skipInventoryUpdate: true,
+            });
+
+            const deliveryMethod =
+              consultation.deliveryMethod === "GOSEND" ? "GOSEND" : "PICKUP";
+            const shippingFee =
+              deliveryMethod === "GOSEND"
+                ? consultation.shippingFee > 0
+                  ? consultation.shippingFee
+                  : getGoSendFlatFee()
+                : 0;
+            const paymentMethod =
+              consultation.paymentMethod === "CASH" ? "CASH" : "QRIS";
+            const subtotal = inv.sellPrice;
+            const totalSales = subtotal + shippingFee;
+            const totalHpp = inv.buyPriceHpp;
+
+            const queueStatus = consultation.branch.isCurrentlyOpen
+              ? "preparing"
+              : "scheduled_next_day";
+
+            existingOrder = await tx.transaction.create({
+              data: {
+                invoiceNumber,
+                branchId: consultation.branchId,
+                customerId: consultation.customerId,
+                consultationId: consultation.id,
+                customerName: consultation.customerName,
+                customerPhone: consultation.customerPhone,
+                shippingAddress:
+                  deliveryMethod === "GOSEND"
+                    ? consultation.shippingAddress
+                    : null,
+                deliveryAddress:
+                  deliveryMethod === "GOSEND"
+                    ? consultation.shippingAddress
+                    : `Pick Up - ${consultation.branch.address}`,
+                clinicalNotes: [
+                  consultation.rxCode ? `Resep ${consultation.rxCode}` : null,
+                  `Signa: ${resolvedSigna}`,
+                  pharmacistNote?.trim() || null,
+                ]
+                  .filter(Boolean)
+                  .join(" | "),
+                channel: "web_online",
+                deliveryMethod,
+                paymentMethod,
+                subtotal,
+                discount: 0,
+                discountAmount: 0,
+                taxAmount: 0,
+                shippingFee,
+                packagingFee: 0,
+                totalSales,
+                totalAmount: totalSales,
+                totalHpp,
+                status: queueStatus,
+                items: {
+                  create: [
+                    {
+                      productId,
+                      productName: inv.product.name,
+                      unit: inv.product.unit,
+                      qty: 1,
+                      unitSellPrice: inv.sellPrice,
+                      unitBuyHpp: inv.buyPriceHpp,
+                      unitCost: inv.buyPriceHpp,
+                      lineTotalSales: subtotal,
+                      lineTotalHpp: totalHpp,
+                      dosageInstruction: resolvedSigna,
+                    },
+                  ],
+                },
+              },
+            });
+
+            await postSalePerpetualJournals(tx, {
+              journalRef: invoiceNumber,
+              branchId: consultation.branchId,
+              transactionId: existingOrder.id,
+              paymentMethod,
+              productRevenue: subtotal,
+              shippingAndPackagingRevenue: shippingFee,
+              totalSales,
+              totalHpp,
+              discountAmount: 0,
+              taxAmount: 0,
+              descriptionPrefix: `Penjualan Resep (${consultation.rxCode ?? invoiceNumber}) - ${consultation.customerName}`,
+            });
+          }
+
+          const resolvedNote =
+            pharmacistNote?.trim() ||
+            `Resep ${consultation.rxCode ?? ""} DISETUJUI Apoteker untuk ${inv.product.name}. Pesanan (${existingOrder.invoiceNumber}) otomatis masuk ke antrean penyiapan obat (${existingOrder.deliveryMethod === "GOSEND" ? "GoSend" : "Pick Up"} • ${existingOrder.paymentMethod === "CASH" ? "Cash / Tunai" : "QRIS"}).`;
+
+          const updatedConsultation = await tx.consultation.update({
+            where: { id },
+            data: {
+              prescriptionStatus: "APPROVED",
+              pharmacistNote: resolvedNote,
+              pharmacistId: actingStaffId ?? consultation.pharmacistId,
+              recommendedProductIds: JSON.stringify(existingRecs),
+              messages: {
+                create: {
+                  sender: "pharmacist",
+                  content: resolvedNote,
+                  recommendedProductId: productId,
+                  isRxApproved: true,
+                  signaNote: resolvedSigna,
+                },
+              },
+            },
+            include: {
+              branch: true,
+              messages: { orderBy: { createdAt: "asc" } },
+              transactions: {
+                where: { status: { not: "cancelled" } },
+                orderBy: { createdAt: "desc" },
+                take: 1,
+              },
+            },
+          });
+
+          return {
+            consultation: updatedConsultation,
+            transaction: existingOrder,
+          };
+        },
+        { maxWait: 15000, timeout: 30000 }
+      );
+
+      return NextResponse.json(txResult);
+    }
+
+    if (action === "request_discussion") {
+      const resolvedNote =
+        pharmacistNote?.trim() ||
+        `Halo ${consultation.customerName}, terkait resep ${
+          consultation.rxCode ?? ""
+        } kami memerlukan klarifikasi singkat sebelum persetujuan (mis. riwayat alergi obat, berat badan pasien, atau foto resep yang lebih jelas). Silakan balas di chat ini.`;
 
       const updated = await prisma.consultation.update({
         where: { id },
         data: {
-          prescriptionStatus: "approved",
-          recommendedProductIds: JSON.stringify(existingRecs),
+          mode: "pharmacist_live",
+          prescriptionStatus: "NEED_DISCUSSION",
+          pharmacistNote: resolvedNote,
+          pharmacistId: actingStaffId ?? consultation.pharmacistId,
           messages: {
             create: {
               sender: "pharmacist",
-              content:
-                pharmacistNote ||
-                `Verifikasi Resep Resmi (${consultation.rxCode ?? "SIPA-VERIF"}): ${
-                  product ? product.name : "Obat resep Anda"
-                } telah LOLOS skrining klinis. Silakan klik tombol tebus di bawah untuk menambahkan langsung ke keranjang.`,
-              recommendedProductId: productId ?? null,
-              isRxApproved: true,
-              signaNote: signaNote || "3 x sehari 1 kaplet sesudah makan (dihabiskan)",
+              content: resolvedNote,
             },
           },
         },
         include: { branch: true, messages: { orderBy: { createdAt: "asc" } } },
       });
-
       return NextResponse.json({ consultation: updated });
     }
 
     if (action === "reject_rx") {
+      const resolvedNote =
+        pharmacistNote?.trim() ||
+        "Mohon maaf, resep ditolak karena foto tidak terbaca atau memerlukan konfirmasi ulang dari dokter penulis resep. Silakan unggah ulang foto resep yang lebih jelas.";
+
       const updated = await prisma.consultation.update({
         where: { id },
         data: {
-          prescriptionStatus: "rejected",
+          prescriptionStatus: "REJECTED",
+          pharmacistNote: resolvedNote,
+          pharmacistId: actingStaffId ?? consultation.pharmacistId,
           messages: {
             create: {
               sender: "pharmacist",
-              content:
-                pharmacistNote ||
-                "Mohon maaf, foto resep kurang terbaca atau memerlukan konfirmasi ulang dari dokter penulis resep. Silakan unggah ulang foto resep yang lebih jelas.",
+              content: resolvedNote,
             },
           },
         },
@@ -218,6 +476,13 @@ export async function PATCH(
     return NextResponse.json({ consultation: updated });
   } catch (error) {
     console.error("PATCH /api/consultations/[id] error:", error);
+    const msg = error instanceof Error ? error.message : "";
+    if (msg.startsWith("STOCK_ERROR:")) {
+      return NextResponse.json(
+        { error: msg.replace("STOCK_ERROR:", "") },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
       { error: "Gagal memperbarui sesi konsultasi" },
       { status: 500 }

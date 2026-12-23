@@ -985,6 +985,11 @@ export function PosReceiptModal({
                 {transaction.branch?.address || branchAddress}
               </p>
             )}
+            {(transaction.branch?.whatsapp || transaction.branch?.phone) && (
+              <p className="text-[10px] text-slate-500 tabular-nums">
+                Telp / WA: {transaction.branch?.whatsapp || transaction.branch?.phone}
+              </p>
+            )}
             <p className="text-[10px] text-slate-500">
               SIA: {transaction.branch?.siaNumber || siaNumber || "-"} |{" "}
               {transaction.branch?.pharmacistName || pharmacistName || "-"}
@@ -998,7 +1003,14 @@ export function PosReceiptModal({
             <p>Tanggal: {formatDateTimeWIB(transaction.createdAt)}</p>
             <p>Pelanggan: {transaction.customerName}</p>
             {transaction.cashierName && <p>Kasir: {transaction.cashierName}</p>}
-            <p>Metode: {transaction.paymentMethod.toUpperCase()}</p>
+            <p>
+              Metode:{" "}
+              {transaction.paymentMethod.toUpperCase() === "CASH"
+                ? "Cash / Tunai"
+                : transaction.paymentMethod.toUpperCase() === "QRIS"
+                ? "QRIS"
+                : transaction.paymentMethod.toUpperCase()}
+            </p>
             {transaction.member && (
               <p>
                 Member: {transaction.member.name} ({transaction.member.points} poin)
@@ -1062,9 +1074,14 @@ export function PosReceiptModal({
             )}
           </div>
 
-          <div className="text-center text-[10px] text-slate-500 pt-2 border-t border-dashed border-slate-300 flex items-center justify-center gap-1">
-            <ShieldCheck className="w-3 h-3 text-[#00A8C6]" />
-            <span>Terima kasih. Semoga lekas sembuh.</span>
+          <div className="text-center text-[10px] text-slate-600 pt-2 border-t border-dashed border-slate-300 space-y-1">
+            <p className="font-bold text-[#0B2545]">
+              Barang yang sudah di beli tidak dapat di kembalikan
+            </p>
+            <div className="flex items-center justify-center gap-1 text-slate-500">
+              <ShieldCheck className="w-3 h-3 text-[#00A8C6]" />
+              <span>Terima kasih. Semoga lekas sembuh.</span>
+            </div>
           </div>
         </div>
 

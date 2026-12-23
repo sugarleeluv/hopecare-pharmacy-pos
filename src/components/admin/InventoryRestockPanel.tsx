@@ -9,9 +9,49 @@ import {
   X,
   Loader2,
   RefreshCw,
+  RotateCcw,
+  CheckCircle2,
+  XCircle,
+  Clock,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR } from "@/lib/format";
+
+interface VendorRefundDTO {
+  id: string;
+  qty: number;
+  unitCost: number;
+  refundAmount: number;
+  refundReason: string;
+  refundDate: string;
+  referenceNotes: string | null;
+  status: string;
+  requestedBy: string;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  rejectionNote: string | null;
+  createdAt: string;
+}
+
+interface VendorPurchaseDTO {
+  id: string;
+  purchaseRef: string;
+  branchId: string;
+  productId: string;
+  supplierName: string;
+  batchNo: string | null;
+  qty: number;
+  refundedQty: number;
+  unitCost: number;
+  totalCost: number;
+  paymentMethod: string;
+  refundStatus: string;
+  createdBy: string;
+  createdAt: string;
+  branch: { id: string; name: string; code: string };
+  product: { id: string; sku: string; name: string; unit: string };
+  refunds: VendorRefundDTO[];
+}
 
 interface InventoryRowDTO {
   id: string;
@@ -44,6 +84,9 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const isSuperAdmin = user?.role === "super_admin";
   const canRestock = user?.role === "super_admin" || user?.role === "cashier_admin";
 
+  const [activeTab, setActiveTab] = useState<"inventory" | "purchases">("inventory");
+  const [vendorPurchases, setVendorPurchases] = useState<VendorPurchaseDTO[]>([]);
+  const [loadingPurchases, setLoadingPurchases] = useState(false);
   const [scopeBranch, setScopeBranch] = useState<string>("active");
   const [search, setSearch] = useState("");
   const [stockStatusFilter, setStockStatusFilter] = useState<"all" | "low" | "out">(
@@ -69,6 +112,16 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const [paymentMethod, setPaymentMethod] = useState<"kas" | "bank" | "utang">("bank");
   const [submitting, setSubmitting] = useState(false);
 
+  // Vendor Refund state
+  const [refundTarget, setRefundTarget] = useState<VendorPurchaseDTO | null>(null);
+  const [refundQty, setRefundQty] = useState("1");
+  const [refundReason, setRefundReason] = useState("");
+  const [refundDate, setRefundDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [refundNotes, setRefundNotes] = useState("");
+  const [rejectTarget, setRejectTarget] = useState<VendorRefundDTO | null>(null);
+  const [rejectNote, setRejectNote] = useState("");
+  const [submittingRefund, setSubmittingRefund] = useState(false);
+
   const effectiveBranchId =
     scopeBranch === "all" ? "all" : activeBranch?.id ?? "all";
 
@@ -90,9 +143,27 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     }
   }, [effectiveBranchId, search]);
 
+  const loadVendorPurchases = useCallback(async () => {
+    if (!effectiveBranchId) return;
+    setLoadingPurchases(true);
+    try {
+      const qs = effectiveBranchId !== "ALL" ? `?branchId=${encodeURIComponent(effectiveBranchId)}` : "";
+      const res = await fetch(`/api/admin/vendor-purchases${qs}`, { cache: "no-store" });
+      const data = await res.json();
+      if (res.ok && data.purchases) {
+        setVendorPurchases(data.purchases);
+      }
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setLoadingPurchases(false);
+    }
+  }, [effectiveBranchId]);
+
   useEffect(() => {
     loadInventories();
-  }, [loadInventories]);
+    loadVendorPurchases();
+  }, [loadInventories, loadVendorPurchases]);
 
   // Keep complete unfiltered product list for the modal dropdown regardless of table search
   const loadModalCatalog = useCallback(async (branchIdToLoad: string) => {
@@ -180,7 +251,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       }
 
       setModalOpen(false);
-      await Promise.all([loadInventories(), refreshProducts()]);
+      await Promise.all([loadInventories(), loadVendorPurchases(), refreshProducts()]);
       onDataChanged?.();
       showToast(data.message, "success");
     } finally {
@@ -205,7 +276,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       });
       const data = await res.json();
       if (res.ok) {
-        await Promise.all([loadInventories(), refreshProducts()]);
+        await Promise.all([loadInventories(), loadVendorPurchases(), refreshProducts()]);
         onDataChanged?.();
         showToast(`+10 unit ${row.name} berhasil masuk stok & auto-jurnal!`, "success");
       } else {
@@ -213,6 +284,84 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openRefundModal = (purchase: VendorPurchaseDTO) => {
+    const remaining = Math.max(1, purchase.qty - purchase.refundedQty);
+    setRefundTarget(purchase);
+    setRefundQty(String(remaining));
+    setRefundReason("");
+    setRefundDate(new Date().toISOString().slice(0, 10));
+    setRefundNotes("");
+  };
+
+  const handleSubmitRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundTarget) return;
+    const qtyNum = Number(refundQty);
+    if (!Number.isInteger(qtyNum) || qtyNum <= 0) {
+      showToast("Kuantitas retur harus bilangan bulat positif", "error");
+      return;
+    }
+    if (refundReason.trim().length < 5) {
+      showToast("Alasan refund minimal 5 karakter", "error");
+      return;
+    }
+
+    setSubmittingRefund(true);
+    try {
+      const res = await fetch("/api/admin/vendor-refunds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vendorPurchaseId: refundTarget.id,
+          qty: qtyNum,
+          refundReason: refundReason.trim(),
+          refundDate,
+          referenceNotes: refundNotes.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal mengajukan refund vendor", "error");
+        return;
+      }
+      setRefundTarget(null);
+      await loadVendorPurchases();
+      showToast(data.message || "Pengajuan refund berhasil dikirim untuk approval admin", "success");
+    } finally {
+      setSubmittingRefund(false);
+    }
+  };
+
+  const handleReviewRefund = async (
+    refundId: string,
+    action: "APPROVE" | "REJECT",
+    note?: string
+  ) => {
+    setSubmittingRefund(true);
+    try {
+      const res = await fetch(`/api/admin/vendor-refunds/${refundId}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          rejectionNote: note,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal memproses review refund", "error");
+        return;
+      }
+      setRejectTarget(null);
+      setRejectNote("");
+      await Promise.all([loadInventories(), loadVendorPurchases(), refreshProducts()]);
+      onDataChanged?.();
+      showToast(data.message || "Review refund berhasil diproses", "success");
+    } finally {
+      setSubmittingRefund(false);
     }
   };
 
@@ -307,6 +456,39 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
         </div>
       </div>
 
+      {/* Sub-Tabs: Stok vs Riwayat Pembelian Vendor */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab("inventory")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+            activeTab === "inventory"
+              ? "bg-[#0B2545] text-white"
+              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          Stok & Inventori Cabang ({rows.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("purchases")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${
+            activeTab === "purchases"
+              ? "bg-[#0B2545] text-white"
+              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          <span>Pembelian Vendor & Refund ({vendorPurchases.length})</span>
+          {vendorPurchases.some((p) => p.refundStatus === "PENDING_REFUND_APPROVAL") && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-400 text-amber-950 font-extrabold">
+              Pending
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === "inventory" ? (
+      <>
       {/* Inventory Table */}
       <div className="bg-cleanwhite rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
@@ -465,6 +647,187 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
           </table>
         </div>
       </div>
+      </>
+      ) : (
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/70">
+          <div>
+            <h4 className="text-sm font-bold text-[#0B2545]">
+              Riwayat Pembelian dari Vendor (PBF) & Pengajuan Refund
+            </h4>
+            <p className="text-xs text-slate-500">
+              Retur/refund hanya berlaku untuk transaksi pembelian dari vendor dan memerlukan approval admin.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadVendorPurchases}
+            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingPurchases ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#F4F9FC] border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500 tracking-wider">
+                <th className="py-3 px-4">Ref / Tanggal</th>
+                <th className="py-3 px-4">Produk & Vendor</th>
+                <th className="py-3 px-4">Cabang</th>
+                <th className="py-3 px-4 text-right">Qty Beli</th>
+                <th className="py-3 px-4 text-right">Total HPP</th>
+                <th className="py-3 px-4">Status Refund</th>
+                <th className="py-3 px-4 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {loadingPurchases && vendorPurchases.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-500">
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#0077B6]" />
+                    Memuat data pembelian vendor...
+                  </td>
+                </tr>
+              ) : vendorPurchases.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-500">
+                    Belum ada riwayat pembelian vendor yang tercatat. Gunakan tombol &ldquo;Input Pembelian Stok (Restock PBF)&rdquo; untuk mencatat pembelian baru.
+                  </td>
+                </tr>
+              ) : (
+                vendorPurchases.map((p) => {
+                  const pendingRefund = p.refunds.find(
+                    (r) => r.status === "PENDING_REFUND_APPROVAL"
+                  );
+                  const latestRefund = p.refunds[0];
+                  const remainingQty = p.qty - p.refundedQty;
+
+                  return (
+                    <tr key={p.id} className="hover:bg-[#F4F9FC]/60 transition-colors">
+                      <td className="py-3 px-4 align-top">
+                        <p className="font-mono font-bold text-[#0B2545]">{p.purchaseRef}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {new Date(p.createdAt).toLocaleDateString("id-ID", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4 align-top">
+                        <p className="font-bold text-[#0B2545]">{p.product.name}</p>
+                        <p className="text-[11px] text-slate-500">
+                          Supplier: <span className="font-semibold text-slate-700">{p.supplierName}</span>
+                          {p.batchNo ? ` • Batch ${p.batchNo}` : ""}
+                        </p>
+                        {latestRefund && (
+                          <div className="mt-1.5 text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                            <p className="text-slate-700">
+                              <span className="font-semibold">Alasan Refund:</span> {latestRefund.refundReason} ({latestRefund.qty} {p.product.unit} • {formatIDR(latestRefund.refundAmount)})
+                            </p>
+                            {latestRefund.rejectionNote && (
+                              <p className="text-rose-700 font-medium">
+                                Catatan Penolakan: {latestRefund.rejectionNote}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 align-top">
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                          {p.branch.name}
+                        </span>
+                        <p className="text-[10px] text-slate-400 mt-1 uppercase">{p.paymentMethod}</p>
+                      </td>
+                      <td className="py-3 px-4 text-right align-top tabular-nums">
+                        <p className="font-bold text-[#0B2545]">
+                          {p.qty} {p.product.unit}
+                        </p>
+                        {p.refundedQty > 0 && (
+                          <p className="text-[11px] text-rose-600 font-semibold">
+                            Diretur: {p.refundedQty}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right align-top tabular-nums">
+                        <p className="font-bold text-[#0B2545]">{formatIDR(p.totalCost)}</p>
+                        <p className="text-[11px] text-slate-400">@ {formatIDR(p.unitCost)}</p>
+                      </td>
+                      <td className="py-3 px-4 align-top">
+                        {p.refundStatus === "PENDING_REFUND_APPROVAL" ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                            <Clock className="w-3 h-3" />
+                            Menunggu Approval Admin
+                          </span>
+                        ) : p.refundStatus === "REFUNDED" ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+                            <CheckCircle2 className="w-3 h-3" />
+                            REFUNDED
+                          </span>
+                        ) : p.refundStatus === "PARTIALLY_REFUNDED" ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">
+                            <CheckCircle2 className="w-3 h-3" />
+                            PARTIAL REFUND
+                          </span>
+                        ) : p.refundStatus === "REJECTED" ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">
+                            <XCircle className="w-3 h-3" />
+                            Ditolak Admin
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 font-medium">Normal</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right align-top">
+                        <div className="flex flex-col items-end gap-1.5">
+                          {pendingRefund && isSuperAdmin && (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={submittingRefund}
+                                onClick={() => handleReviewRefund(pendingRefund.id, "APPROVE")}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                disabled={submittingRefund}
+                                onClick={() => {
+                                  setRejectTarget(pendingRefund);
+                                  setRejectNote("");
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold disabled:opacity-50"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                Tolak
+                              </button>
+                            </div>
+                          )}
+                          {!pendingRefund && remainingQty > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => openRefundModal(p)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F4F9FC] hover:bg-sky-100 border border-[#0077B6]/30 text-[#0B2545] text-[11px] font-bold"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5 text-[#0077B6]" />
+                              Ajukan Refund
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      )}
 
       {/* RESTOCK PBF MODAL */}
       {modalOpen && (
@@ -638,6 +1001,187 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               </button>
             </form>
           </div>
+        </div>
+      )}
+      {/* AJUKAN REFUND VENDOR MODAL */}
+      {refundTarget && (
+        <div className="fixed inset-0 z-50 bg-[#0B2545]/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitRefund}
+            className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+          >
+            <div className="bg-[#0B2545] text-white px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="w-5 h-5 text-[#00B4D8]" />
+                <div>
+                  <h3 className="font-bold text-sm">Ajukan Refund Pembelian Vendor</h3>
+                  <p className="text-[11px] text-sky-200">{refundTarget.purchaseRef}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRefundTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="bg-[#F4F9FC] rounded-xl p-3 border border-slate-200 text-xs space-y-1">
+                <p className="font-bold text-[#0B2545]">{refundTarget.product.name}</p>
+                <p className="text-slate-600">
+                  Vendor: <span className="font-semibold">{refundTarget.supplierName}</span> • Cabang:{" "}
+                  <span className="font-semibold">{refundTarget.branch.name}</span>
+                </p>
+                <p className="text-slate-600 tabular-nums">
+                  Maksimal retur: <span className="font-bold">{refundTarget.qty - refundTarget.refundedQty} {refundTarget.product.unit}</span> (@ {formatIDR(refundTarget.unitCost)})
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-[#0B2545] block mb-1">
+                    Kuantitas Retur *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={refundTarget.qty - refundTarget.refundedQty}
+                    required
+                    value={refundQty}
+                    onChange={(e) => setRefundQty(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-[#0B2545] tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#0B2545] block mb-1">
+                    Tanggal Retur *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={refundDate}
+                    onChange={(e) => setRefundDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-[#0B2545]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#0B2545] block mb-1">
+                  Alasan Refund / Retur ke Vendor *
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  value={refundReason}
+                  onChange={(e) => setRefundReason(e.target.value)}
+                  placeholder="Contoh: Kemasan rusak saat penerimaan / mendekati expired date"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-[#0B2545]"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#0B2545] block mb-1">
+                  Catatan Referensi Retur (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={refundNotes}
+                  onChange={(e) => setRefundNotes(e.target.value)}
+                  placeholder="No. Nota Retur / Surat Jalan PBF"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-[#0B2545]"
+                />
+              </div>
+
+              <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between">
+                <span className="text-amber-900 font-medium">Estimasi Dana Refund:</span>
+                <span className="font-extrabold text-[#0B2545] tabular-nums">
+                  {formatIDR((Number(refundQty) || 0) * refundTarget.unitCost)}
+                </span>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submittingRefund}
+                className="w-full py-3 rounded-xl bg-[#0077B6] hover:bg-[#0B2545] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              >
+                {submittingRefund ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <RotateCcw className="w-4 h-4" />
+                )}
+                <span>Kirim Pengajuan Refund (Perlu Approval Admin)</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TOLAK REFUND VENDOR MODAL */}
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 bg-[#0B2545]/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (rejectNote.trim().length < 5) {
+                showToast("Catatan penolakan minimal 5 karakter", "error");
+                return;
+              }
+              handleReviewRefund(rejectTarget.id, "REJECT", rejectNote.trim());
+            }}
+            className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+          >
+            <div className="bg-rose-700 text-white px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <XCircle className="w-5 h-5" />
+                <h3 className="font-bold text-sm">Tolak Pengajuan Refund Vendor</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <p className="text-xs text-slate-600">
+                Menolak pengajuan ini tidak akan mengubah stok inventori maupun jurnal laporan keuangan.
+              </p>
+              <div>
+                <label className="text-xs font-bold text-[#0B2545] block mb-1">
+                  Catatan Penolakan Admin *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={rejectNote}
+                  onChange={(e) => setRejectNote(e.target.value)}
+                  placeholder="Jelaskan alasan penolakan refund vendor..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-[#0B2545]"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRejectTarget(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingRefund}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {submittingRefund ? "Memproses..." : "Konfirmasi Tolak"}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
     </div>

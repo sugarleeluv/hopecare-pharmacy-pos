@@ -1,7 +1,10 @@
 import React, { Suspense } from "react";
+import { getGoSendFlatFee } from "@/lib/shipping";
 import { UploadPrescriptionView } from "@/components/storefront/UploadPrescriptionView";
 
 export default function UnggahResepPage() {
+  const gosendFlatFee = getGoSendFlatFee();
+
   return (
     <Suspense
       fallback={
@@ -10,7 +13,7 @@ export default function UnggahResepPage() {
         </div>
       }
     >
-      <UploadPrescriptionView />
+      <UploadPrescriptionView gosendFlatFee={gosendFlatFee} />
     </Suspense>
   );
 }

@@ -8,6 +8,13 @@ const updateBranchSchema = z.object({
   openTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
   closeTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
   toggleOpen: z.boolean().optional(),
+  address: z.string().min(5).max(400).optional(),
+  city: z.string().min(2).max(120).optional(),
+  phone: z.string().min(5).max(40).optional(),
+  whatsapp: z.string().min(5).max(40).optional(),
+  operationalHours: z.string().min(3).max(60).optional(),
+  mapsUrl: z.string().url("URL Google Maps tidak valid").optional().or(z.literal("")),
+  mapsEmbedUrl: z.string().url("URL embed peta tidak valid").optional().nullable().or(z.literal("")),
 });
 
 export async function PATCH(
@@ -35,6 +42,22 @@ export async function PATCH(
       );
     }
 
+    const isEditingProfileFields =
+      parsed.data.address !== undefined ||
+      parsed.data.city !== undefined ||
+      parsed.data.phone !== undefined ||
+      parsed.data.whatsapp !== undefined ||
+      parsed.data.operationalHours !== undefined ||
+      parsed.data.mapsUrl !== undefined ||
+      parsed.data.mapsEmbedUrl !== undefined;
+
+    if (isEditingProfileFields && session.role !== "super_admin") {
+      return NextResponse.json(
+        { error: "Hanya Super Admin / Owner yang berwenang mengubah detail lokasi cabang." },
+        { status: 403 }
+      );
+    }
+
     const existing = await prisma.branch.findUnique({ where: { id } });
     if (!existing) {
       return NextResponse.json({ error: "Cabang tidak ditemukan" }, { status: 404 });
@@ -44,12 +67,30 @@ export async function PATCH(
       ? !existing.isCurrentlyOpen
       : parsed.data.isCurrentlyOpen ?? existing.isCurrentlyOpen;
 
+    const nextOpenTime = parsed.data.openTime ?? existing.openTime;
+    const nextCloseTime = parsed.data.closeTime ?? existing.closeTime;
+    const nextOperationalHours =
+      parsed.data.operationalHours ??
+      (parsed.data.openTime || parsed.data.closeTime
+        ? `${nextOpenTime} - ${nextCloseTime} WIB`
+        : existing.operationalHours);
+
     const updated = await prisma.branch.update({
       where: { id },
       data: {
         isCurrentlyOpen: nextOpen,
-        openTime: parsed.data.openTime ?? existing.openTime,
-        closeTime: parsed.data.closeTime ?? existing.closeTime,
+        openTime: nextOpenTime,
+        closeTime: nextCloseTime,
+        operationalHours: nextOperationalHours,
+        address: parsed.data.address ?? existing.address,
+        city: parsed.data.city ?? existing.city,
+        phone: parsed.data.phone ?? existing.phone,
+        whatsapp: parsed.data.whatsapp ?? existing.whatsapp,
+        mapsUrl: parsed.data.mapsUrl !== undefined ? parsed.data.mapsUrl : existing.mapsUrl,
+        mapsEmbedUrl:
+          parsed.data.mapsEmbedUrl !== undefined
+            ? parsed.data.mapsEmbedUrl || null
+            : existing.mapsEmbedUrl,
       },
     });
 

@@ -1,0 +1,78 @@
+import { NextRequest, NextResponse } from "next/server";
+import { sanitizeCallbackUrl } from "@/lib/callback-url";
+import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
+import { createRouteSupabaseClient } from "@/lib/supabase/server";
+
+function getRequestOrigin(request: NextRequest): string {
+  const isLocalEnv = process.env.NODE_ENV === "development";
+  if (!isLocalEnv) {
+    const forwardedProto = request.headers.get("x-forwarded-proto");
+    const forwardedHost = request.headers.get("x-forwarded-host");
+    if (forwardedProto && forwardedHost) {
+      return `${forwardedProto}://${forwardedHost}`;
+    }
+  }
+  return request.nextUrl.origin;
+}
+
+export async function GET(request: NextRequest) {
+  const origin = getRequestOrigin(request);
+  const { searchParams } = request.nextUrl;
+  const mode: "login" | "register" =
+    searchParams.get("mode") === "register" ? "register" : "login";
+  const callbackUrl = sanitizeCallbackUrl(searchParams.get("callbackUrl"), "/");
+
+  if (!isSupabaseAuthConfigured()) {
+    const fallbackUrl = new URL(`/${mode}`, origin);
+    fallbackUrl.searchParams.set("error", "oauth_not_configured");
+    if (callbackUrl !== "/") {
+      fallbackUrl.searchParams.set("callbackUrl", callbackUrl);
+    }
+    return NextResponse.redirect(fallbackUrl);
+  }
+
+  try {
+    const { supabase, applyCookies } = createRouteSupabaseClient(request);
+
+    const redirectToUrl = new URL("/auth/callback", origin);
+    redirectToUrl.searchParams.set("mode", mode);
+    if (callbackUrl !== "/") {
+      redirectToUrl.searchParams.set("next", callbackUrl);
+    }
+
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: redirectToUrl.toString(),
+        skipBrowserRedirect: true,
+        queryParams: {
+          prompt: "select_account",
+        },
+      },
+    });
+
+    if (error || !data?.url) {
+      console.error(
+        "GET /api/auth/google Supabase signInWithOAuth error:",
+        error?.message
+      );
+      const fallbackUrl = new URL(`/${mode}`, origin);
+      fallbackUrl.searchParams.set("error", "oauth_failed");
+      if (callbackUrl !== "/") {
+        fallbackUrl.searchParams.set("callbackUrl", callbackUrl);
+      }
+      return applyCookies(NextResponse.redirect(fallbackUrl));
+    }
+
+    // Forward PKCE code verifier cookies on the redirect to Supabase Auth
+    return applyCookies(NextResponse.redirect(data.url));
+  } catch (error) {
+    console.error("GET /api/auth/google error:", error);
+    const fallbackUrl = new URL(`/${mode}`, origin);
+    fallbackUrl.searchParams.set("error", "oauth_failed");
+    if (callbackUrl !== "/") {
+      fallbackUrl.searchParams.set("callbackUrl", callbackUrl);
+    }
+    return NextResponse.redirect(fallbackUrl);
+  }
+}

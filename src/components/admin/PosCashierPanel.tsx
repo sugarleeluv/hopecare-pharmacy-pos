@@ -26,7 +26,8 @@ import {
   ChevronDown,
   ChevronUp,
   AlertCircle,
-  Building2,
+  QrCode,
+  Banknote,
   Percent,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
@@ -59,7 +60,6 @@ import {
   JournalViewerModal,
   OpenShiftModal,
   PosReceiptModal,
-  SalesReturnModal,
 } from "./pos/PosModals";
 import { PosReceivablesTab } from "./pos/PosReceivablesTab";
 
@@ -69,13 +69,7 @@ interface PosCashierPanelProps {
 }
 
 type PosSubTab = "cashier" | "held" | "history" | "receivables";
-type PosPaymentMethod = "CASH" | "QRIS" | "TRANSFER" | "CREDIT";
-
-function defaultDueDatePlus30(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 30);
-  return d.toISOString().slice(0, 10);
-}
+type PosPaymentMethod = "CASH" | "QRIS";
 
 export function PosCashierPanel({
   onDataChanged,
@@ -109,6 +103,8 @@ export function PosCashierPanel({
   const [posCart, setPosCart] = useState<PosCartItem[]>([]);
   const [resumedTxId, setResumedTxId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PosPaymentMethod>("CASH");
+  const [posDeliveryMethod, setPosDeliveryMethod] = useState<"PICKUP" | "GOSEND">("PICKUP");
+  const [posShippingAddress, setPosShippingAddress] = useState("");
   const [discountMode, setDiscountMode] = useState<"nominal" | "percent">("nominal");
   const [discountInput, setDiscountInput] = useState<string>("");
   const [applyTax, setApplyTax] = useState(false);
@@ -116,11 +112,6 @@ export function PosCashierPanel({
   const [customerName, setCustomerName] = useState("Pelanggan Walk-In");
   const [submittingPos, setSubmittingPos] = useState(false);
   const [holdingPos, setHoldingPos] = useState(false);
-
-  // Credit sale fields
-  const [creditClientName, setCreditClientName] = useState("");
-  const [creditClientContact, setCreditClientContact] = useState("");
-  const [creditDueDate, setCreditDueDate] = useState(defaultDueDatePlus30);
 
   // Member & Loyalty state
   const [memberQuery, setMemberQuery] = useState("");
@@ -143,7 +134,6 @@ export function PosCashierPanel({
     null
   );
   const [labelsTx, setLabelsTx] = useState<TransactionDTO | null>(null);
-  const [returnTx, setReturnTx] = useState<TransactionDTO | null>(null);
 
   const loadWebQueue = useCallback(async () => {
     if (!activeBranch) return;
@@ -353,7 +343,8 @@ export function PosCashierPanel({
   const totalDiscount = Math.min(subtotal, manualDiscount + pointDiscount);
   const dpp = Math.max(0, subtotal - totalDiscount);
   const taxAmount = applyTax ? Math.round(dpp * 0.11) : 0;
-  const grandTotal = dpp + taxAmount;
+  const posShippingFee = posDeliveryMethod === "GOSEND" ? 10000 : 0;
+  const grandTotal = dpp + taxAmount + posShippingFee;
 
   const cashReceived = Number(cashReceivedInput) || 0;
   const changeAmount = paymentMethod === "CASH" ? cashReceived - grandTotal : 0;
@@ -369,9 +360,8 @@ export function PosCashierPanel({
     setSelectedMember(null);
     setMemberQuery("");
     setRedeemPointsInput("");
-    setCreditClientName("");
-    setCreditClientContact("");
-    setCreditDueDate(defaultDueDatePlus30());
+    setPosDeliveryMethod("PICKUP");
+    setPosShippingAddress("");
     setCustomDosageOpen({});
   };
 
@@ -429,10 +419,10 @@ export function PosCashierPanel({
         showToast("Nominal uang tunai diterima kurang dari total tagihan", "error");
         return;
       }
-      if (paymentMethod === "CREDIT" && !creditClientName.trim()) {
-        showToast("Nama instansi / klinik wajib diisi untuk penjualan kredit", "error");
-        return;
-      }
+    }
+    if (posDeliveryMethod === "GOSEND" && !posShippingAddress.trim()) {
+      showToast("Alamat lengkap pengiriman wajib diisi untuk opsi GoSend", "error");
+      return;
     }
 
     if (holdMode) setHoldingPos(true);
@@ -444,13 +434,14 @@ export function PosCashierPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           branchId: activeBranch.id,
-          customerName:
-            paymentMethod === "CREDIT" && creditClientName.trim()
-              ? creditClientName.trim()
-              : customerName.trim() || selectedMember?.name || "Pelanggan Walk-In",
-          customerPhone: selectedMember?.phone ?? (creditClientContact.trim() || null),
+          customerName: customerName.trim() || selectedMember?.name || "Pelanggan Walk-In",
+          customerPhone: selectedMember?.phone ?? null,
           channel: "pos_offline",
-          deliveryMethod: "walk_in",
+          deliveryMethod: posDeliveryMethod,
+          shippingAddress:
+            posDeliveryMethod === "GOSEND" ? posShippingAddress.trim() : null,
+          deliveryAddress:
+            posDeliveryMethod === "GOSEND" ? posShippingAddress.trim() : null,
           paymentMethod,
           discount: manualDiscount,
           applyTax,
@@ -461,18 +452,8 @@ export function PosCashierPanel({
           redeemPoints: holdMode ? 0 : requestedRedeemPoints,
           cashReceived:
             holdMode || paymentMethod !== "CASH"
-              ? paymentMethod === "CREDIT"
-                ? 0
-                : grandTotal
+              ? grandTotal
               : cashReceived,
-          creditDetails:
-            !holdMode && paymentMethod === "CREDIT"
-              ? {
-                  clientName: creditClientName.trim(),
-                  clientContact: creditClientContact.trim() || null,
-                  dueDate: creditDueDate,
-                }
-              : null,
           items: posCart.map((i) => ({
             productId: i.product.id,
             qty: i.qty,
@@ -812,8 +793,11 @@ export function PosCashierPanel({
                           </p>
                           <p className="text-[11px] text-slate-600 line-clamp-1">{itemsText}</p>
                           <p className="text-[11px] text-slate-500">
-                            {getDeliveryLabel(order.deliveryMethod)} •{" "}
-                            {getWebPaymentLabel(order.paymentMethod)} •{" "}
+                            {getDeliveryLabel(order.deliveryMethod)} (
+                            {order.shippingFee === 0
+                              ? "Ongkir Rp 0"
+                              : `Ongkir ${formatIDR(order.shippingFee)}`}
+                            ) &bull; {getWebPaymentLabel(order.paymentMethod)} &bull;{" "}
                             <strong className="text-[#0A4D7C] tabular-nums">
                               {formatIDR(order.totalSales)}
                             </strong>
@@ -1288,12 +1272,62 @@ export function PosCashierPanel({
                       <span>-{formatIDR(totalDiscount)}</span>
                     </div>
                   )}
+                  {/* POS DELIVERY OPTION (PICKUP / GOSEND) */}
+                  <div className="space-y-1.5 pt-1">
+                    <span className="text-[11px] font-semibold text-slate-600 block">
+                      Opsi Pengambilan / Pengiriman
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPosDeliveryMethod("PICKUP")}
+                        className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition flex items-center justify-between ${
+                          posDeliveryMethod === "PICKUP"
+                            ? "bg-[#0B3B60] text-white border-[#0B3B60]"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-[#00A8C6]"
+                        }`}
+                      >
+                        <span>Pick Up</span>
+                        <span className="tabular-nums opacity-85">Rp 0</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPosDeliveryMethod("GOSEND")}
+                        className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition flex items-center justify-between ${
+                          posDeliveryMethod === "GOSEND"
+                            ? "bg-[#0B3B60] text-white border-[#0B3B60]"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-[#00A8C6]"
+                        }`}
+                      >
+                        <span>GoSend</span>
+                        <span className="tabular-nums opacity-85">+{formatIDR(10000)}</span>
+                      </button>
+                    </div>
+                    {posDeliveryMethod === "GOSEND" && (
+                      <input
+                        type="text"
+                        value={posShippingAddress}
+                        onChange={(e) => setPosShippingAddress(e.target.value)}
+                        placeholder="Alamat lengkap pengiriman GoSend *"
+                        className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] border border-slate-200 text-xs text-[#0B3B60] outline-none focus:border-[#00A8C6]"
+                      />
+                    )}
+                  </div>
+
                   {applyTax && (
                     <div className="flex justify-between text-slate-600">
                       <span>PPN 11% (DPP {formatIDR(dpp)})</span>
                       <span>{formatIDR(taxAmount)}</span>
                     </div>
                   )}
+                  <div className="flex justify-between text-slate-600">
+                    <span>
+                      Ongkos Kirim ({posDeliveryMethod === "PICKUP" ? "Pick Up" : "GoSend"})
+                    </span>
+                    <span className="tabular-nums font-semibold text-[#0B3B60]">
+                      {formatIDR(posShippingFee)}
+                    </span>
+                  </div>
                   <div className="flex justify-between items-center text-sm font-extrabold text-[#0B3B60] pt-1 border-t border-slate-100">
                     <span>Total Tagihan</span>
                     <span className="text-base text-[#0A4D7C]">{formatIDR(grandTotal)}</span>
@@ -1306,28 +1340,30 @@ export function PosCashierPanel({
                 </div>
 
                 {/* PAYMENT METHOD */}
-                <div className="grid grid-cols-4 gap-1.5 pt-1">
+                <div className="grid grid-cols-2 gap-2 pt-1">
                   {(
                     [
-                      { id: "CASH", label: "Tunai" },
-                      { id: "QRIS", label: "QRIS" },
-                      { id: "TRANSFER", label: "Transfer" },
-                      { id: "CREDIT", label: "Kredit" },
+                      { id: "CASH", label: "Cash / Tunai", icon: Banknote },
+                      { id: "QRIS", label: "QRIS", icon: QrCode },
                     ] as const
-                  ).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setPaymentMethod(m.id)}
-                      className={`py-2 rounded-xl text-[11px] font-bold border transition ${
-                        paymentMethod === m.id
-                          ? "bg-[#0B3B60] text-white border-[#0B3B60]"
-                          : "bg-white text-slate-600 border-slate-200 hover:border-[#00A8C6]"
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
+                  ).map((m) => {
+                    const Icon = m.icon;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setPaymentMethod(m.id)}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${
+                          paymentMethod === m.id
+                            ? "bg-[#0B3B60] text-white border-[#0B3B60]"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-[#00A8C6]"
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{m.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {paymentMethod === "CASH" && (
@@ -1372,37 +1408,6 @@ export function PosCashierPanel({
                       <span className={changeAmount < 0 ? "text-rose-600" : "text-emerald-700"}>
                         {formatIDR(Math.max(0, changeAmount))}
                       </span>
-                    </div>
-                  </div>
-                )}
-
-                {paymentMethod === "CREDIT" && (
-                  <div className="p-3 bg-[#F4F8FB] rounded-xl space-y-2 border border-[#00A8C6]/35">
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#0B3B60]">
-                      <Building2 className="w-3.5 h-3.5 text-[#0A4D7C]" />
-                      <span>Piutang Instansi / Klinik (1-103)</span>
-                    </div>
-                    <input
-                      type="text"
-                      value={creditClientName}
-                      onChange={(e) => setCreditClientName(e.target.value)}
-                      placeholder="Nama Klinik / Instansi (wajib)"
-                      className="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs outline-none focus:border-[#00A8C6]"
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={creditClientContact}
-                        onChange={(e) => setCreditClientContact(e.target.value)}
-                        placeholder="No. Telp / PIC"
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs outline-none focus:border-[#00A8C6]"
-                      />
-                      <input
-                        type="date"
-                        value={creditDueDate}
-                        onChange={(e) => setCreditDueDate(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs outline-none focus:border-[#00A8C6]"
-                      />
                     </div>
                   </div>
                 )}
@@ -1560,9 +1565,6 @@ export function PosCashierPanel({
           ) : (
             <div className="divide-y divide-slate-100">
               {completedPosOrders.map((tx) => {
-                const canReturn = ["COMPLETED", "completed", "PARTIAL_RETURN"].includes(
-                  tx.status
-                );
                 const statusBadge =
                   tx.status === "RETURNED"
                     ? "bg-rose-100 text-rose-800"
@@ -1639,16 +1641,6 @@ export function PosCashierPanel({
                         <Printer className="w-3.5 h-3.5" />
                         <span>Struk</span>
                       </button>
-                      {canReturn && (
-                        <button
-                          type="button"
-                          onClick={() => setReturnTx(tx)}
-                          className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold flex items-center gap-1"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Retur</span>
-                        </button>
-                      )}
                     </div>
                   </div>
                 );
@@ -1742,20 +1734,6 @@ export function PosCashierPanel({
         />
       )}
 
-      {returnTx && (
-        <SalesReturnModal
-          transaction={returnTx}
-          onClose={() => setReturnTx(null)}
-          onSuccess={() => {
-            refreshProducts();
-            loadPosOrders();
-            loadShift();
-            onDataChanged?.();
-          }}
-          showToast={showToast}
-        />
-      )}
-
       {/* CANCEL WEB ORDER CONFIRMATION MODAL (shadcn AlertDialog) */}
       <AlertDialog
         open={Boolean(cancelConfirmOrder)}
@@ -1812,13 +1790,19 @@ export function PosCashierPanel({
 }
 
 function getWebPaymentLabel(method: string) {
-  if (method === "qris") return "QRIS";
-  if (method === "va_bank") return "VA Bank";
-  if (method === "e_wallet") return "E-Wallet";
-  return method.toUpperCase();
+  const norm = method.toUpperCase();
+  if (norm === "QRIS" || norm === "QRIS_POS") return "QRIS";
+  if (norm === "CASH" || norm === "CASH_COUNTER" || norm === "CASH_POS") {
+    return "Cash / Tunai";
+  }
+  if (norm === "VA_BANK") return "VA Bank";
+  if (norm === "E_WALLET") return "E-Wallet";
+  return norm;
 }
 
 function getDeliveryLabel(method: string) {
+  if (method === "PICKUP") return "Pick Up";
+  if (method === "GOSEND") return "GoSend";
   if (method === "instant_courier") return "Kurir Instan (< 1 Jam)";
   if (method === "pickup_store") return "Click & Collect";
   if (method === "scheduled") return "Scheduled Order (08:00)";

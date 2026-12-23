@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { setSessionCookie, verifyPassword } from "@/lib/auth";
-import { UserRole, isStaffRole } from "@/lib/session-token";
+import { UserRole, canAccessReports, isStaffRole } from "@/lib/session-token";
+import { isReportRoute, sanitizeCallbackUrl } from "@/lib/callback-url";
 
 const loginSchema = z.object({
   email: z.string().email("Format email tidak valid"),
   password: z.string().min(1, "Password wajib diisi"),
   portal: z.enum(["customer", "staff"]).optional(),
+  callbackUrl: z.string().optional().nullable(),
 });
 
 export async function POST(request: NextRequest) {
@@ -25,21 +27,61 @@ export async function POST(request: NextRequest) {
     const emailNormalized = parsed.data.email.trim().toLowerCase();
     const user = await prisma.user.findUnique({
       where: { email: emailNormalized },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        avatarUrl: true,
+        authProvider: true,
+        passwordHash: true,
+        isActive: true,
+        role: true,
+        branchId: true,
         branch: { select: { id: true, code: true, name: true, shortName: true } },
       },
     });
 
-    if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
+    if (!user) {
       return NextResponse.json(
         { error: "Email atau password salah." },
         { status: 401 }
       );
     }
 
-    const role = user.role as UserRole;
+    if (!user.passwordHash) {
+      return NextResponse.json(
+        {
+          error:
+            "Akun ini terhubung dengan Google dan belum memiliki kata sandi. Silakan klik Masuk dengan Google.",
+        },
+        { status: 401 }
+      );
+    }
 
-    // Enforce portal segregation
+    const pwdOk = await verifyPassword(parsed.data.password, user.passwordHash);
+    if (!pwdOk) {
+      return NextResponse.json(
+        { error: "Email atau password salah." },
+        { status: 401 }
+      );
+    }
+
+    if (!user.isActive) {
+      return NextResponse.json(
+        {
+          error:
+            "Akun Anda sedang dinonaktifkan atau diblokir. Hubungi layanan pelanggan HopeCare Apotek.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const role = user.role as UserRole;
+    const requestedCallback = parsed.data.callbackUrl ?? null;
+    const reportTargetRequested = isReportRoute(requestedCallback);
+
+    // Enforce portal segregation (allow report-authorized staff when logging in with report callbackUrl)
     if (parsed.data.portal === "staff" && !isStaffRole(role)) {
       return NextResponse.json(
         {
@@ -50,7 +92,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (parsed.data.portal === "customer" && isStaffRole(role)) {
+    if (
+      parsed.data.portal === "customer" &&
+      isStaffRole(role) &&
+      !(reportTargetRequested && canAccessReports(role))
+    ) {
       return NextResponse.json(
         {
           error:
@@ -58,6 +104,19 @@ export async function POST(request: NextRequest) {
         },
         { status: 403 }
       );
+    }
+
+    let redirectTo = "/";
+    if (reportTargetRequested) {
+      redirectTo = canAccessReports(role)
+        ? sanitizeCallbackUrl(requestedCallback, "/admin/reports", { role })
+        : isStaffRole(role)
+        ? "/admin"
+        : "/";
+    } else if (parsed.data.portal === "staff") {
+      redirectTo = sanitizeCallbackUrl(requestedCallback, "/admin", { role });
+    } else {
+      redirectTo = sanitizeCallbackUrl(requestedCallback, "/", { role });
     }
 
     await setSessionCookie({
@@ -69,11 +128,14 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({
+      redirectTo,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         phone: user.phone,
+        avatarUrl: user.avatarUrl,
+        authProvider: user.authProvider,
         role,
         branchId: user.branchId,
         branch: user.branch,

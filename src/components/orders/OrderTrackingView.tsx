@@ -68,6 +68,8 @@ function getStepIndex(status: string): number {
 }
 
 function getDeliveryLabel(method: string) {
+  if (method === "PICKUP") return "Pick Up — Ambil di Apotek";
+  if (method === "GOSEND") return "GoSend — Kirim ke Alamat";
   if (method === "instant_courier") return "Kurir Instan Medis Lokal (< 1 Jam)";
   if (method === "pickup_store") return "Ambil di Apotek (Click & Collect)";
   if (method === "scheduled") return "Pengiriman Terjadwal (Besok 08:00 WIB)";
@@ -75,13 +77,16 @@ function getDeliveryLabel(method: string) {
 }
 
 function getPaymentLabel(method: string) {
+  const norm = method.toUpperCase();
+  if (norm === "QRIS" || norm === "QRIS_POS") return "QRIS";
+  if (norm === "CASH" || norm === "CASH_COUNTER" || norm === "CASH_POS") {
+    return "Cash / Tunai";
+  }
   const map: Record<string, string> = {
-    qris: "QRIS Instan",
     va_bank: "Virtual Account Bank",
     e_wallet: "E-Wallet Digital",
-    cash_counter: "Bayar di Kasir Cabang",
   };
-  return map[method] || method.toUpperCase();
+  return map[method] || norm;
 }
 
 export function OrderTrackingView() {
@@ -307,15 +312,21 @@ export function OrderTrackingView() {
                   {/* Delivery & Items Grid */}
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-4 text-xs pt-2">
                     <div className="md:col-span-5 p-4 rounded-2xl bg-softblue border border-royal/10 space-y-2">
-                      <div className="flex items-center gap-1.5 font-bold text-navy">
-                        {order.deliveryMethod === "pickup_store" ? (
-                          <Store className="w-4 h-4 text-royal" />
-                        ) : order.deliveryMethod === "scheduled" ? (
-                          <CalendarClock className="w-4 h-4 text-royal" />
-                        ) : (
-                          <Truck className="w-4 h-4 text-royal" />
-                        )}
-                        <span>{getDeliveryLabel(order.deliveryMethod)}</span>
+                      <div className="flex items-center justify-between gap-2 font-bold text-navy">
+                        <div className="flex items-center gap-1.5">
+                          {order.deliveryMethod === "PICKUP" ||
+                          order.deliveryMethod === "pickup_store" ? (
+                            <Store className="w-4 h-4 text-royal" />
+                          ) : order.deliveryMethod === "scheduled" ? (
+                            <CalendarClock className="w-4 h-4 text-royal" />
+                          ) : (
+                            <Truck className="w-4 h-4 text-royal" />
+                          )}
+                          <span>{getDeliveryLabel(order.deliveryMethod)}</span>
+                        </div>
+                        <span className="text-[11px] font-semibold text-royal tabular-nums whitespace-nowrap">
+                          Ongkir: {formatIDR(order.shippingFee ?? 0)}
+                        </span>
                       </div>
                       <p className="text-slate-600">
                         Penerima: <strong className="text-navy">{order.customerName}</strong>
@@ -358,11 +369,16 @@ export function OrderTrackingView() {
                     </div>
                   </div>
 
-                  {/* Customer Help Action */}
-                  <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-slate-500 text-[11px]">
-                      Butuh bantuan dosis atau perubahan pengantaran untuk pesanan ini?
-                    </span>
+                  {/* Policy & Customer Help Action */}
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="space-y-0.5">
+                      <p className="text-[11px] font-semibold text-amber-800">
+                        Kebijakan Transaksi: Barang yang sudah di beli tidak dapat di kembalikan.
+                      </p>
+                      <span className="text-slate-500 text-[11px] block">
+                        Butuh bantuan dosis atau perubahan pengantaran untuk pesanan ini?
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => openChat("pharmacist_live")}

@@ -30,6 +30,7 @@ import { Separator } from "@/components/ui/separator";
 
 export function CartDrawer() {
   const {
+    user,
     activeBranch,
     products,
     cart,
@@ -40,6 +41,10 @@ export function CartDrawer() {
     removeFromCart,
   } = useHopeCare();
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  const checkoutHref = user
+    ? "/checkout"
+    : "/login?callbackUrl=%2Fcheckout&reason=checkout";
 
   return (
     <Sheet open={isCartOpen} onOpenChange={setIsCartOpen}>
@@ -198,8 +203,8 @@ export function CartDrawer() {
             </span>
           </div>
           <p className="text-[11px] text-[#475569] leading-relaxed">
-            Pilihan pengiriman (Click &amp; Collect / Kurir Instan / Scheduled Order)
-            dan metode bayar tersedia di halaman Direct Checkout.
+            Pilihan pengiriman (Pick Up / GoSend) dan metode bayar tersedia di
+            halaman Direct Checkout.
           </p>
           {cart.length > 0 ? (
             <Button
@@ -207,8 +212,8 @@ export function CartDrawer() {
               size="lg"
               className="w-full rounded-full bg-[#0B2545] hover:bg-[#0A4D7C] text-white font-bold shadow-md"
             >
-              <Link href="/checkout" onClick={() => setIsCartOpen(false)}>
-                <span>Checkout Sekarang</span>
+              <Link href={checkoutHref} onClick={() => setIsCartOpen(false)}>
+                <span>{user ? "Checkout Sekarang" : "Masuk & Checkout"}</span>
                 <ArrowRight className="w-4 h-4 text-[#00B4D8]" aria-hidden="true" />
               </Link>
             </Button>

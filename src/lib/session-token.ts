@@ -10,6 +10,7 @@ export interface SessionPayload {
 }
 
 export const SESSION_COOKIE_NAME = "hopecare_session";
+export const STAFF_SESSION_COOKIE_NAME = "hopecare_staff_session";
 
 function getSecret(): string {
   const envSecret = process.env.AUTH_SECRET;
@@ -95,6 +96,12 @@ export async function verifySessionToken(token: string | undefined | null): Prom
   }
 }
 
+export const REPORT_ALLOWED_ROLES: UserRole[] = ["cashier_admin", "super_admin"];
+
 export function isStaffRole(role: string | undefined | null): boolean {
   return role === "pharmacist" || role === "cashier_admin" || role === "super_admin";
+}
+
+export function canAccessReports(role: string | undefined | null): boolean {
+  return role === "cashier_admin" || role === "super_admin";
 }

@@ -33,7 +33,7 @@ export function generateInvoiceNumber(branchCode: string, channel: "web_online" 
   return `${prefix}/${y}${m}${d}/${branchCode.toUpperCase()}/${rand}`;
 }
 
-export function generateJournalRef(prefix: "PBF" | "EXP" | "RX", branchCode: string): string {
+export function generateJournalRef(prefix: "PBF" | "EXP" | "RX" | "RTV", branchCode: string): string {
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");

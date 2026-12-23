@@ -82,6 +82,21 @@ export interface TrialBalanceResponse {
   };
 }
 
+export interface CashFlowResponse {
+  filters: { startDate: string; endDate: string; branchId: string };
+  statement: {
+    operatingItems: Array<{ label: string; amount: number }>;
+    investingItems: Array<{ label: string; amount: number }>;
+    financingItems: Array<{ label: string; amount: number }>;
+    netOperatingCash: number;
+    netInvestingCash: number;
+    netFinancingCash: number;
+    netCashChange: number;
+    openingCash: number;
+    endingCash: number;
+  };
+}
+
 export interface IncomeStatementResponse {
   statement: {
     salesRevenue: number;

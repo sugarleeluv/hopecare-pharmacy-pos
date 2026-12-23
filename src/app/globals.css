@@ -2,26 +2,68 @@
 @tailwind components;
 @tailwind utilities;
 
+/* =====================================================================
+ * 3-Layer Design Token Architecture (Primitive -> Semantic -> Component)
+ * Perceptual OKLCH colors with hex fallbacks (WCAG 2.2 AA verified)
+ * ===================================================================== */
 :root {
-  /* Clinical Clarity v2.0 Brand & Surface Tokens */
+  /* Layer 1: Primitive Tokens (Light) */
+  --prim-blue-950: #071633;
+  --prim-blue-900: #0B3D91;
+  --prim-blue-600: #0B57D0;
+  --prim-blue-500: #3B82F6;
+  --prim-sky-400: #38BDF8;
+  --prim-slate-950: #0A0F1C;
+  --prim-slate-900: #0F172A;
+  --prim-slate-800: #11192B;
+  --prim-slate-700: #192338;
+  --prim-slate-600: #475569;
+  --prim-slate-400: #94A3B8;
+  --prim-slate-100: #EBF1FA;
+  --prim-slate-50: #F3F6FB;
+  --prim-white: #FFFFFF;
+
+  /* Layer 2: Semantic Tokens (Light Mode Defaults) */
+  --surface-canvas: #F3F6FB;
+  --surface-canvas: oklch(0.97 0.008 250);
+  --surface-card: #FFFFFF;
+  --surface-card: oklch(1 0 0);
+  --surface-subtle: #EBF1FA;
+  --surface-subtle: oklch(0.94 0.015 250);
+  --hero-blue-base: #0B3D91;
+  --hero-blue-base: oklch(0.37 0.16 260);
+  --text-primary: #0F172A;
+  --text-primary: oklch(0.18 0.02 260);
+  --text-secondary: #475569;
+  --text-secondary: oklch(0.45 0.02 260);
+  --action-primary: #0B57D0;
+  --action-primary: oklch(0.50 0.21 260);
+  --border-control: #94A3B8;
+  --border-control: oklch(0.70 0.02 255);
+  --border-subtle: rgba(15, 23, 42, 0.08);
+
+  /* Layer 3: Component Tokens */
+  --navbar-bg: rgba(255, 255, 255, 0.9);
+  --navbar-border: rgba(0, 0, 0, 0.06);
+  --pill-cta-bg: #0F172A;
+  --pill-cta-fg: #FFFFFF;
+  --focus-ring: var(--action-primary);
+
+  /* Legacy Clinical Clarity v2.0 Tokens (retained for existing portal pages) */
   --navy-900: #0B2545;
   --navy-800: #0A4D7C;
   --royal-600: #0077B6;
   --royal-700: #005F94;
   --cyan-500: #00B4D8;
   --cyan-400: #22C6E5;
-
   --canvas-base: #FFFFFF;
   --surface-tint: #F4F9FC;
   --surface-muted: #E8F2F8;
-  --border-subtle: #E2E8F0;
   --border-strong: #CBD5E1;
-
   --ink-primary: #0B2545;
   --ink-body: #1E293B;
   --ink-secondary: #475569;
   --ink-muted: #64748B;
-
   --success-text: #047857;
   --success-bg: #ECFDF5;
   --success-accent: #06D6A0;
@@ -40,49 +82,88 @@
   --duration-modal: 220ms;
   --easing-standard: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* shadcn/ui Semantic Tokens mapped to Clinical Clarity v2.0 */
-  --background: #FFFFFF;
-  --foreground: #0B2545;
-  --card: #FFFFFF;
-  --card-foreground: #0B2545;
-  --popover: #FFFFFF;
-  --popover-foreground: #0B2545;
+  /* shadcn/ui Semantic Tokens */
+  --background: var(--surface-card);
+  --foreground: var(--text-primary);
+  --card: var(--surface-card);
+  --card-foreground: var(--text-primary);
+  --popover: var(--surface-card);
+  --popover-foreground: var(--text-primary);
   --primary: #0B2545;
   --primary-foreground: #FFFFFF;
-  --secondary: #F4F9FC;
-  --secondary-foreground: #0B2545;
-  --muted: #F4F9FC;
-  --muted-foreground: #475569;
+  --secondary: var(--surface-subtle);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--surface-subtle);
+  --muted-foreground: var(--text-secondary);
   --accent: #00B4D8;
   --accent-foreground: #0B2545;
   --destructive: #B91C1C;
   --destructive-foreground: #FFFFFF;
   --border: #E2E8F0;
-  --input: #CBD5E1;
-  --ring: #0077B6;
+  --input: var(--border-control);
+  --ring: var(--action-primary);
   --radius: 0.75rem;
+}
+
+.dark {
+  /* Layer 2: Semantic Tokens (Dark Mode) */
+  --surface-canvas: #0A0F1C;
+  --surface-canvas: oklch(0.14 0.025 260);
+  --surface-card: #11192B;
+  --surface-card: oklch(0.19 0.03 260);
+  --surface-subtle: #192338;
+  --surface-subtle: oklch(0.24 0.035 260);
+  --hero-blue-base: #071633;
+  --hero-blue-base: oklch(0.20 0.07 260);
+  --text-primary: #F1F5F9;
+  --text-primary: oklch(0.96 0.008 250);
+  --text-secondary: #94A3B8;
+  --text-secondary: oklch(0.75 0.02 255);
+  --action-primary: #3B82F6;
+  --action-primary: oklch(0.65 0.19 255);
+  --border-control: #475569;
+  --border-control: oklch(0.50 0.03 255);
+  --border-subtle: rgba(255, 255, 255, 0.1);
+
+  /* Layer 3: Component Tokens (Dark Mode) */
+  --navbar-bg: rgba(17, 25, 43, 0.9);
+  --navbar-border: rgba(255, 255, 255, 0.1);
+  --pill-cta-bg: #FFFFFF;
+  --pill-cta-fg: #0F172A;
+  --focus-ring: var(--action-primary);
+
+  --background: var(--surface-card);
+  --foreground: var(--text-primary);
+  --card: var(--surface-card);
+  --card-foreground: var(--text-primary);
+  --popover: var(--surface-card);
+  --popover-foreground: var(--text-primary);
+  --border: rgba(255, 255, 255, 0.12);
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
-    scroll-padding-top: 88px;
+    /* WCAG 2.4.11 Focus Not Obscured below sticky floating pill navbar */
+    scroll-padding-top: 96px;
   }
 
   body {
-    background-color: var(--canvas-base);
-    color: var(--ink-body);
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    line-height: 1.5;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
-  /* WCAG 2.2 AA Focus Visibility */
+  /* WCAG 2.2 AA Focus Visibility (>= 3:1 contrast in Light & Dark) */
   a:focus-visible,
   button:focus-visible,
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible,
   [tabindex]:focus-visible {
-    outline: 2px solid #0077B6;
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 }
@@ -105,14 +186,14 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #F4F9FC;
+  background: var(--surface-canvas);
 }
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: var(--border-control);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #0077B6;
+  background: var(--action-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -153,7 +234,6 @@
   #printable-report,
   #printable-report * {
     visibility: visible;
-    color: #0B2545;
   }
 
   #printable-receipt,
@@ -162,35 +242,11 @@
     position: absolute;
     left: 0;
     top: 0;
-    background: #FFFFFF !important;
-    box-shadow: none !important;
-  }
-
-  #printable-report {
     width: 100% !important;
-    max-width: none !important;
     border: none !important;
-    padding: 0 !important;
-  }
-
-  #printable-report table {
-    border-collapse: collapse;
-    width: 100%;
-  }
-
-  #printable-report th,
-  #printable-report td {
-    border-color: #CBD5E1 !important;
-  }
-
-  #printable-receipt {
-    width: 80mm !important;
-    max-width: 80mm !important;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
-    color: #000000 !important;
+    box-shadow: none !important;
     background: #FFFFFF !important;
-    border: none !important;
-    padding: 2mm !important;
+    color: #000000 !important;
   }
 
   #printable-receipt * {

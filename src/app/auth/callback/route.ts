@@ -1,0 +1,129 @@
+import { NextRequest, NextResponse } from "next/server";
+import { sanitizeCallbackUrl } from "@/lib/callback-url";
+import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
+import { createRouteSupabaseClient } from "@/lib/supabase/server";
+import { syncSupabaseUserToPrisma } from "@/lib/supabase/sync-user";
+import { SESSION_COOKIE_NAME, signSessionToken } from "@/lib/session-token";
+
+function getRedirectBase(request: NextRequest): string {
+  const { origin } = new URL(request.url);
+  const isLocalEnv = process.env.NODE_ENV === "development";
+  if (isLocalEnv) return origin;
+
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
+  if (forwardedHost) {
+    return `${forwardedProto}://${forwardedHost}`;
+  }
+  return origin;
+}
+
+function buildErrorRedirect(
+  baseUrl: string,
+  mode: "login" | "register",
+  errorCode: string,
+  nextPath: string
+): NextResponse {
+  const target = new URL(`/${mode}`, baseUrl);
+  target.searchParams.set("error", errorCode);
+  if (nextPath && nextPath !== "/") {
+    target.searchParams.set("callbackUrl", nextPath);
+  }
+  const response = NextResponse.redirect(target);
+  response.cookies.set(SESSION_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
+  return response;
+}
+
+export async function GET(request: NextRequest) {
+  const baseUrl = getRedirectBase(request);
+  const { searchParams } = new URL(request.url);
+
+  const code = searchParams.get("code");
+  const oauthError = searchParams.get("error");
+  const mode: "login" | "register" =
+    searchParams.get("mode") === "register" ? "register" : "login";
+  const next = sanitizeCallbackUrl(searchParams.get("next"), "/");
+
+  if (oauthError) {
+    const mappedCode =
+      oauthError === "access_denied" ? "oauth_cancelled" : "oauth_failed";
+    return buildErrorRedirect(baseUrl, mode, mappedCode, next);
+  }
+
+  if (!isSupabaseAuthConfigured()) {
+    return buildErrorRedirect(baseUrl, mode, "oauth_not_configured", next);
+  }
+
+  if (!code) {
+    return buildErrorRedirect(baseUrl, mode, "oauth_state_invalid", next);
+  }
+
+  const { supabase, applyCookies } = createRouteSupabaseClient(request);
+
+  try {
+    const { error: exchangeError } =
+      await supabase.auth.exchangeCodeForSession(code);
+
+    if (exchangeError) {
+      console.error(
+        "GET /auth/callback exchangeCodeForSession error:",
+        exchangeError.message
+      );
+      return applyCookies(
+        buildErrorRedirect(baseUrl, mode, "oauth_failed", next)
+      );
+    }
+
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError || !userData.user) {
+      console.error("GET /auth/callback getUser error:", userError?.message);
+      await supabase.auth.signOut();
+      return applyCookies(
+        buildErrorRedirect(baseUrl, mode, "oauth_failed", next)
+      );
+    }
+
+    const syncResult = await syncSupabaseUserToPrisma(userData.user);
+    if (!syncResult.ok) {
+      await supabase.auth.signOut();
+      return applyCookies(
+        buildErrorRedirect(baseUrl, mode, syncResult.errorCode, next)
+      );
+    }
+
+    const sessionToken = await signSessionToken({
+      userId: syncResult.user.id,
+      name: syncResult.user.name,
+      email: syncResult.user.email,
+      role: "customer",
+      branchId: null,
+    });
+
+    const destination = new URL(next, baseUrl);
+    const response = NextResponse.redirect(destination);
+
+    // Attach Supabase Auth session cookies
+    applyCookies(response);
+
+    // Attach Hopecare HttpOnly customer session cookie for seamless compatibility
+    response.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 12,
+    });
+
+    return response;
+  } catch (error) {
+    console.error("GET /auth/callback error:", error);
+    return applyCookies(
+      buildErrorRedirect(baseUrl, mode, "oauth_failed", next)
+    );
+  }
+}

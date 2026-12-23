@@ -84,6 +84,8 @@ export interface TransactionDTO {
     shortName: string;
     name: string;
     address: string;
+    phone?: string;
+    whatsapp?: string;
     siaNumber?: string;
     pharmacistName?: string;
   };

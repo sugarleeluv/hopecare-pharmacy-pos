@@ -12,7 +12,8 @@ interface ToastState {
 interface HopeCareContextValue {
   user: AuthUserDTO | null;
   loadingAuth: boolean;
-  refreshAuth: () => Promise<AuthUserDTO | null>;
+  refreshAuth: (portalOverride?: "customer" | "staff") => Promise<AuthUserDTO | null>;
+  setAuthenticatedUser: (nextUser: AuthUserDTO | null) => void;
   logout: () => Promise<void>;
 
   branches: BranchDTO[];
@@ -108,9 +109,17 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const refreshAuth = useCallback(async (): Promise<AuthUserDTO | null> => {
+  const refreshAuth = useCallback(async (portalOverride?: "customer" | "staff"): Promise<AuthUserDTO | null> => {
     try {
-      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      const isStaffPath =
+        portalOverride === "staff" ||
+        (portalOverride !== "customer" &&
+          typeof window !== "undefined" &&
+          (window.location.pathname.startsWith("/admin") ||
+            window.location.pathname.startsWith("/staff") ||
+            window.location.pathname.startsWith("/laporan")));
+      const portalQuery = isStaffPath ? "?portal=staff" : "?portal=customer";
+      const res = await fetch(`/api/auth/me${portalQuery}`, { cache: "no-store" });
       if (!res.ok) {
         setUser(null);
         return null;
@@ -136,9 +145,27 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const setAuthenticatedUser = useCallback((nextUser: AuthUserDTO | null) => {
+    setUser(nextUser);
+    setLoadingAuth(false);
+    if (
+      nextUser &&
+      (nextUser.role === "pharmacist" || nextUser.role === "cashier_admin") &&
+      nextUser.branchId
+    ) {
+      setActiveBranchIdState(nextUser.branchId);
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      const isStaffPath =
+        typeof window !== "undefined" &&
+        (window.location.pathname.startsWith("/admin") ||
+          window.location.pathname.startsWith("/staff") ||
+          window.location.pathname.startsWith("/laporan"));
+      const portalQuery = isStaffPath ? "?portal=staff" : "?portal=customer";
+      await fetch(`/api/auth/logout${portalQuery}`, { method: "POST" });
       setUser(null);
       showToast("Anda telah keluar dari sesi.", "info");
     } catch {
@@ -399,6 +426,7 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
         user,
         loadingAuth,
         refreshAuth,
+        setAuthenticatedUser,
         logout,
         branches,
         activeBranch,

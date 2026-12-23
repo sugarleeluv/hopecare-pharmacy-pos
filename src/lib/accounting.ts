@@ -927,6 +927,81 @@ export async function postOperationalExpenseJournals(
   return legacyEntries;
 }
 
+export async function postVendorRefundJournal(
+  tx: Prisma.TransactionClient,
+  params: {
+    refundRef: string;
+    branchId: string;
+    paymentMethod: "kas" | "bank" | "utang";
+    refundAmount: number;
+    productName: string;
+    qty: number;
+    supplierName: string;
+    reason: string;
+    reviewedBy?: string;
+  }
+) {
+  const debitCode = getPaymentAccountCode(params.paymentMethod);
+  const now = new Date();
+  const debitDesc =
+    params.paymentMethod === "utang"
+      ? `Pengurangan Utang Usaha PBF ${params.supplierName} (${params.refundRef})`
+      : `Pengembalian Dana Vendor ${params.supplierName} (${params.refundRef})`;
+
+  const entry = await createBalancedJournal(tx, {
+    entryNumber: params.refundRef,
+    date: now,
+    branchId: params.branchId,
+    referenceType: "VENDOR_REFUND",
+    referenceId: params.refundRef,
+    description: `Retur Pembelian Vendor ${params.qty} unit ${params.productName} ke ${params.supplierName}: ${params.reason}`,
+    createdBy: params.reviewedBy,
+    lines: [
+      {
+        accountCode: debitCode,
+        debit: params.refundAmount,
+        credit: 0,
+        memo: debitDesc,
+      },
+      {
+        accountCode: "1-104",
+        debit: 0,
+        credit: params.refundAmount,
+        memo: `Persediaan keluar retur vendor (${params.qty} unit)`,
+      },
+    ],
+  });
+
+  await tx.accountingJournal.createMany({
+    data: [
+      {
+        journalRef: params.refundRef,
+        branchId: params.branchId,
+        entryDate: now,
+        accountCode: debitCode,
+        accountName: COA[debitCode].name,
+        debit: params.refundAmount,
+        credit: 0,
+        description: debitDesc,
+        entryType: "vendor_refund",
+      },
+      {
+        journalRef: params.refundRef,
+        branchId: params.branchId,
+        entryDate: now,
+        accountCode: "1-104",
+        accountName: COA["1-104"].name,
+        debit: 0,
+        credit: params.refundAmount,
+        description: `Retur Pembelian Vendor ${params.qty} unit ${params.productName}`,
+        entryType: "vendor_refund",
+      },
+    ],
+  });
+
+  return entry;
+}
+
 function mapReferenceTypeToLegacyEntryType(referenceType: string, accountCode: string): string {
   if (referenceType === "OPENING") return "opening";
   if (referenceType === "RESTOCK") return "restock";

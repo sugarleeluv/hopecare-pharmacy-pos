@@ -18,10 +18,10 @@ async function run() {
     const user = await prisma.user.findUnique({ where: { email: cred.email } });
     if (!user) throw new Error(`Missing seeded user: ${cred.email}`);
     if (user.role !== cred.role) throw new Error(`Role mismatch for ${cred.email}`);
-    if (!verifyPassword(cred.pass, user.passwordHash)) {
+    if (!(await verifyPassword(cred.pass, user.passwordHash))) {
       throw new Error(`Password verify failed for ${cred.email}`);
     }
-    if (verifyPassword("WrongPass!", user.passwordHash)) {
+    if (await verifyPassword("WrongPass!", user.passwordHash)) {
       throw new Error(`Wrong password unexpectedly passed for ${cred.email}`);
     }
     if (isStaffRole(user.role) !== cred.staff) {

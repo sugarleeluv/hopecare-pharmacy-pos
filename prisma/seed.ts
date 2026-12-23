@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { randomBytes, scryptSync } from "crypto";
+import { OFFICIAL_BRANCHES, buildGoogleMapsEmbedUrl } from "../src/lib/branches-config";
 import {
   STANDARD_COA,
   createBalancedJournal,
@@ -37,90 +38,52 @@ async function main() {
     });
   }
 
-  // 2. Seed / Upsert 3 Branches
-  const smg = await prisma.branch.upsert({
-    where: { code: "SMG" },
-    update: {
-      name: "Apt. HopeCare Diponegoro (Semarang Tengah)",
-      shortName: "Semarang Tengah",
-      address: "Jl. Pemuda No. 102, Semarang Tengah, Kota Semarang",
-      phone: "(024) 841-2900",
-      siaNumber: "449.1/Apt-SMG/2026",
-      pharmacistName: "apt. Nadia Safira, S.Farm.",
-      sipaNumber: "19930412/SIPA_33.74/2022/2041",
-      openTime: "08:00",
-      closeTime: "21:00",
-    },
-    create: {
-      code: "SMG",
-      name: "Apt. HopeCare Diponegoro (Semarang Tengah)",
-      shortName: "Semarang Tengah",
-      address: "Jl. Pemuda No. 102, Semarang Tengah, Kota Semarang",
-      phone: "(024) 841-2900",
-      siaNumber: "449.1/Apt-SMG/2026",
-      pharmacistName: "apt. Nadia Safira, S.Farm.",
-      sipaNumber: "19930412/SIPA_33.74/2022/2041",
-      openTime: "08:00",
-      closeTime: "21:00",
-      isCurrentlyOpen: true,
-    },
-  });
-
-  const bym = await prisma.branch.upsert({
-    where: { code: "BYM" },
-    update: {
-      name: "Apt. HopeCare Banyumanik",
-      shortName: "Banyumanik",
-      address: "Jl. Sukun Raya No. 45, Banyumanik, Kota Semarang",
-      phone: "(024) 747-1188",
-      siaNumber: "449.2/Apt-BYM/2026",
-      pharmacistName: "apt. Dimas Prasetyo, S.Farm.",
-      sipaNumber: "19910821/SIPA_33.74/2023/1184",
-      openTime: "08:00",
-      closeTime: "21:00",
-    },
-    create: {
-      code: "BYM",
-      name: "Apt. HopeCare Banyumanik",
-      shortName: "Banyumanik",
-      address: "Jl. Sukun Raya No. 45, Banyumanik, Kota Semarang",
-      phone: "(024) 747-1188",
-      siaNumber: "449.2/Apt-BYM/2026",
-      pharmacistName: "apt. Dimas Prasetyo, S.Farm.",
-      sipaNumber: "19910821/SIPA_33.74/2023/1184",
-      openTime: "08:00",
-      closeTime: "21:00",
-      isCurrentlyOpen: true,
-    },
-  });
-
-  const yk = await prisma.branch.upsert({
-    where: { code: "YK" },
-    update: {
-      name: "Apt. HopeCare Malioboro (Yogyakarta)",
-      shortName: "Yogyakarta",
-      address: "Jl. Malioboro No. 88, Danurejan, Kota Yogyakarta",
-      phone: "(0274) 589-321",
-      siaNumber: "449.3/Apt-YK/2026",
-      pharmacistName: "apt. Ratna Kusuma, S.Farm.",
-      sipaNumber: "19920615/SIPA_34.71/2022/0932",
-      openTime: "08:00",
-      closeTime: "21:00",
-    },
-    create: {
-      code: "YK",
-      name: "Apt. HopeCare Malioboro (Yogyakarta)",
-      shortName: "Yogyakarta",
-      address: "Jl. Malioboro No. 88, Danurejan, Kota Yogyakarta",
-      phone: "(0274) 589-321",
-      siaNumber: "449.3/Apt-YK/2026",
-      pharmacistName: "apt. Ratna Kusuma, S.Farm.",
-      sipaNumber: "19920615/SIPA_34.71/2022/0932",
-      openTime: "08:00",
-      closeTime: "21:00",
-      isCurrentlyOpen: true,
-    },
-  });
+  // 2. Seed / Upsert 3 Branches from official single source of truth
+  const upsertedBranches: Record<string, { id: string; code: string; shortName: string }> = {};
+  for (const b of OFFICIAL_BRANCHES) {
+    const embedUrl = buildGoogleMapsEmbedUrl(b.address);
+    const saved = await prisma.branch.upsert({
+      where: { code: b.code },
+      update: {
+        name: b.name,
+        shortName: b.shortName,
+        address: b.address,
+        city: b.city,
+        phone: b.phone,
+        whatsapp: b.whatsapp,
+        operationalHours: b.operationalHours,
+        mapsUrl: b.mapsUrl,
+        mapsEmbedUrl: embedUrl,
+        siaNumber: b.siaNumber,
+        pharmacistName: b.pharmacistName,
+        sipaNumber: b.sipaNumber,
+        openTime: b.openTime,
+        closeTime: b.closeTime,
+      },
+      create: {
+        code: b.code,
+        name: b.name,
+        shortName: b.shortName,
+        address: b.address,
+        city: b.city,
+        phone: b.phone,
+        whatsapp: b.whatsapp,
+        operationalHours: b.operationalHours,
+        mapsUrl: b.mapsUrl,
+        mapsEmbedUrl: embedUrl,
+        siaNumber: b.siaNumber,
+        pharmacistName: b.pharmacistName,
+        sipaNumber: b.sipaNumber,
+        openTime: b.openTime,
+        closeTime: b.closeTime,
+        isCurrentlyOpen: true,
+      },
+    });
+    upsertedBranches[b.code] = saved;
+  }
+  const smg = upsertedBranches.SMG;
+  const bym = upsertedBranches.BYM;
+  const yk = upsertedBranches.YK;
 
   // Ensure current month accounting periods are OPEN for each branch
   const now = new Date();

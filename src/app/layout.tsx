@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/layout/AppShell";
+import { DevAgentation } from "@/components/layout/DevAgentation";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -54,6 +55,7 @@ export default function RootLayout({
         className="font-sans antialiased bg-[var(--surface-canvas)] text-[var(--text-primary)] min-h-screen flex flex-col selection:bg-[#3B82F6]/30 selection:text-[var(--text-primary)]"
       >
         <AppShell>{children}</AppShell>
+        <DevAgentation />
       </body>
     </html>
   );

@@ -31,7 +31,7 @@ function buildRecentMonthsWIB(count = 6): Array<{ year: number; month: number }>
 export async function GET(request: NextRequest) {
   try {
     const { session, errorResponse } = await requireRoles([
-      "cashier_admin",
+      "accounting_staff",
       "super_admin",
     ]);
     if (errorResponse) return errorResponse;
@@ -137,7 +137,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const { session, errorResponse } = await requireRoles([
-      "cashier_admin",
+      "accounting_staff",
       "super_admin",
     ]);
     if (errorResponse) return errorResponse;

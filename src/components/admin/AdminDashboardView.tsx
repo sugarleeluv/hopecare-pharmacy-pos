@@ -8,6 +8,7 @@ import {
   MessageSquareText,
   FileCheck2,
   Boxes,
+  BookOpen,
   Calculator,
   Users,
   ExternalLink,
@@ -16,7 +17,7 @@ import {
   ShieldCheck,
   MapPin,
   Clock,
-  Settings2,
+  History,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { canAccessReports } from "@/lib/session-token";
@@ -24,11 +25,20 @@ import type { AuthUserDTO } from "@/types/hopecare";
 import { PosCashierPanel } from "./PosCashierPanel";
 import { PharmacistChatDesk } from "./PharmacistChatDesk";
 import { InventoryRestockPanel } from "./InventoryRestockPanel";
-import { AccountingReportPanel } from "./AccountingReportPanel";
+import { AccountingWorkspacePanel } from "./AccountingWorkspacePanel";
+import { FinancialReportsSakEmkmPanel } from "./FinancialReportsSakEmkmPanel";
+import { TransactionHistoryReportPanel } from "./TransactionHistoryReportPanel";
 import { StaffManagementPanel } from "./StaffManagementPanel";
-import { BranchSettingsModal } from "./BranchSettingsModal";
 
-type AdminTab = "pos" | "consultation" | "prescriptions" | "stock" | "accounting" | "staff";
+type AdminTab =
+  | "pos"
+  | "consultation"
+  | "prescriptions"
+  | "stock"
+  | "accounting"
+  | "reports"
+  | "transaction-history"
+  | "staff";
 
 function isPrescriptionConsultation(c: {
   rxCode?: string | null;
@@ -51,6 +61,7 @@ function getInitials(name: string): string {
 
 const ROLE_DISPLAY: Record<string, string> = {
   super_admin: "Super Admin / Owner",
+  accounting_staff: "Staf Akuntansi Pusat",
   pharmacist: "Apoteker SIPA",
   cashier_admin: "Kasir & Admin Toko",
 };
@@ -60,7 +71,9 @@ const TAB_TITLES: Record<AdminTab, string> = {
   consultation: "Konsultasi",
   prescriptions: "Persetujuan Resep",
   stock: "Inventori",
-  accounting: "Laporan Keuangan",
+  accounting: "Akuntansi",
+  reports: "Laporan Keuangan",
+  "transaction-history": "Histori Transaksi",
   staff: "Tim & Staf",
 };
 
@@ -93,9 +106,20 @@ export function AdminDashboardView({
     effectiveUser?.role === "pharmacist"
       ? ["consultation", "prescriptions", "stock"]
       : effectiveUser?.role === "cashier_admin"
-      ? ["pos", "stock", "accounting"]
+      ? ["pos", "stock"]
+      : effectiveUser?.role === "accounting_staff"
+      ? ["accounting", "reports", "transaction-history"]
       : effectiveUser?.role === "super_admin"
-      ? ["pos", "consultation", "prescriptions", "stock", "accounting", "staff"]
+      ? [
+          "pos",
+          "consultation",
+          "prescriptions",
+          "stock",
+          "accounting",
+          "reports",
+          "transaction-history",
+          "staff",
+        ]
       : [];
 
   const resolvedDefaultTab =
@@ -107,7 +131,6 @@ export function AdminDashboardView({
   const [prescriptionCount, setPrescriptionCount] = useState<number>(0);
   const [accountingRefreshSignal, setAccountingRefreshSignal] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [branchSettingsOpen, setBranchSettingsOpen] = useState(false);
 
   useEffect(() => {
     if (allowedTabs.length > 0 && !allowedTabs.includes(activeTab)) {
@@ -224,6 +247,9 @@ export function AdminDashboardView({
   }
 
   const isSuperAdmin = effectiveUser.role === "super_admin";
+  const canSwitchBranch =
+    effectiveUser.role === "super_admin" ||
+    effectiveUser.role === "accounting_staff";
   const hasReportAccess = canAccessReports(effectiveUser.role);
   const canToggleHours =
     effectiveUser.role === "super_admin" ||
@@ -411,8 +437,42 @@ export function AdminDashboardView({
                 }`}
               >
                 <div className="flex items-center gap-2.5">
+                  <BookOpen className="w-4 h-4 shrink-0" />
+                  <span>Akuntansi</span>
+                </div>
+              </button>
+            )}
+
+            {hasReportAccess && allowedTabs.includes("reports") && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("reports")}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left cursor-pointer ${
+                  activeTab === "reports"
+                    ? "bg-[#0B57D0] text-white font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium"
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
                   <Calculator className="w-4 h-4 shrink-0" />
                   <span>Laporan Keuangan</span>
+                </div>
+              </button>
+            )}
+
+            {hasReportAccess && allowedTabs.includes("transaction-history") && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("transaction-history")}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left cursor-pointer ${
+                  activeTab === "transaction-history"
+                    ? "bg-[#0B57D0] text-white font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium"
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <History className="w-4 h-4 shrink-0" />
+                  <span>Histori Transaksi</span>
                 </div>
               </button>
             )}
@@ -462,10 +522,10 @@ export function AdminDashboardView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              {/* Branch Selector (Super Admin) or Fixed Branch Badge */}
+              {/* Branch Selector (Super Admin / Accounting Staff) or Fixed Branch Badge */}
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-800">
                 <MapPin className="w-3.5 h-3.5 text-[#0B57D0] shrink-0" />
-                {isSuperAdmin ? (
+                {canSwitchBranch ? (
                   <select
                     aria-label="Pilih Cabang Operasional"
                     value={activeBranchId}
@@ -485,22 +545,6 @@ export function AdminDashboardView({
                 )}
               </div>
 
-              {/* Open/Closed Operational Status */}
-              <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border tabular-nums ${
-                  isOpen
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    : "bg-amber-50 text-amber-800 border-amber-200"
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    isOpen ? "bg-emerald-500" : "bg-amber-500"
-                  }`}
-                />
-                <span>{isOpen ? `Buka (${openHours})` : `Tutup (${openHours})`}</span>
-              </span>
-
               {canToggleHours && (
                 <button
                   type="button"
@@ -509,17 +553,6 @@ export function AdminDashboardView({
                 >
                   <Clock className="w-3.5 h-3.5" />
                   <span>{isOpen ? "Set Tutup" : "Set Buka"}</span>
-                </button>
-              )}
-
-              {isSuperAdmin && activeBranch && (
-                <button
-                  type="button"
-                  onClick={() => setBranchSettingsOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#F8FAFC] border border-slate-200 text-slate-700 hover:text-[#0B57D0] font-semibold text-xs transition cursor-pointer"
-                >
-                  <Settings2 className="w-3.5 h-3.5 text-[#0B57D0]" />
-                  <span>Atur Lokasi</span>
                 </button>
               )}
             </div>
@@ -549,24 +582,21 @@ export function AdminDashboardView({
               <InventoryRestockPanel onDataChanged={triggerAccountingRefresh} />
             )}
             {activeTab === "accounting" && allowedTabs.includes("accounting") && (
-              <AccountingReportPanel refreshSignal={accountingRefreshSignal} />
+              <AccountingWorkspacePanel onDataChanged={triggerAccountingRefresh} />
             )}
+            {activeTab === "reports" && allowedTabs.includes("reports") && (
+              <FinancialReportsSakEmkmPanel refreshSignal={accountingRefreshSignal} />
+            )}
+            {activeTab === "transaction-history" &&
+              allowedTabs.includes("transaction-history") && (
+                <TransactionHistoryReportPanel refreshSignal={accountingRefreshSignal} />
+              )}
             {activeTab === "staff" && allowedTabs.includes("staff") && (
               <StaffManagementPanel />
             )}
           </div>
         </main>
       </div>
-
-      {isSuperAdmin && (
-        <BranchSettingsModal
-          open={branchSettingsOpen}
-          branch={activeBranch}
-          onClose={() => setBranchSettingsOpen(false)}
-          onSaved={refreshBranches}
-          showToast={showToast}
-        />
-      )}
     </div>
   );
 }

@@ -263,7 +263,7 @@ export function assertBranchAccess(
   session: SessionPayload,
   targetBranchId: string
 ): NextResponse | null {
-  if (session.role === "super_admin") return null;
+  if (session.role === "super_admin" || session.role === "accounting_staff") return null;
   if (!session.branchId || session.branchId !== targetBranchId) {
     return NextResponse.json(
       {

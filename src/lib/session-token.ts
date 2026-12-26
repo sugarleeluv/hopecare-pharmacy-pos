@@ -1,4 +1,9 @@
-export type UserRole = "customer" | "pharmacist" | "cashier_admin" | "super_admin";
+export type UserRole =
+  | "customer"
+  | "pharmacist"
+  | "cashier_admin"
+  | "accounting_staff"
+  | "super_admin";
 
 export interface SessionPayload {
   userId: string;
@@ -96,12 +101,17 @@ export async function verifySessionToken(token: string | undefined | null): Prom
   }
 }
 
-export const REPORT_ALLOWED_ROLES: UserRole[] = ["cashier_admin", "super_admin"];
+export const REPORT_ALLOWED_ROLES: UserRole[] = ["accounting_staff", "super_admin"];
 
 export function isStaffRole(role: string | undefined | null): boolean {
-  return role === "pharmacist" || role === "cashier_admin" || role === "super_admin";
+  return (
+    role === "pharmacist" ||
+    role === "cashier_admin" ||
+    role === "accounting_staff" ||
+    role === "super_admin"
+  );
 }
 
 export function canAccessReports(role: string | undefined | null): boolean {
-  return role === "cashier_admin" || role === "super_admin";
+  return role === "accounting_staff" || role === "super_admin";
 }

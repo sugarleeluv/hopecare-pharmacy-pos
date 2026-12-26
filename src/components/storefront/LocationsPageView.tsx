@@ -1,111 +1,96 @@
 "use client";
 
 import React from "react";
-import Image from "next/image";
-import { BadgeCheck, Loader2, MapPin } from "lucide-react";
+import Link from "next/link";
+import { motion, MotionConfig } from "framer-motion";
+import { Loader2, MapPin } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
-import { OFFICIAL_PHARMACISTS } from "@/lib/pharmacists-config";
 import { BranchLocationCard } from "./BranchLocationCard";
 
 export function LocationsPageView() {
   const { branches } = useHopeCare();
 
   return (
-    <main className="flex-1 bg-[#F8FAFC] dark:bg-[#0A0F1C] py-8 sm:py-12">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Clean Open Header */}
-        <div className="mb-8">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Cabang HopeCare
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            3 lokasi apotek di Semarang &amp; Yogyakarta
-          </p>
-        </div>
+    <MotionConfig reducedMotion="user">
+      <main className="flex-1 flex flex-col bg-[var(--surface-canvas)] dark:bg-[#0A0F1C]">
+        {/* ============================================================ */}
+        {/* 1. 3D CLAYMORPHISM HERO HEADER BAND                          */}
+        {/* ============================================================ */}
+        <section className="relative overflow-hidden bg-gradient-to-br from-[#0B3D91] via-[#0B57D0] to-[#1D6FF2] dark:from-[#071633] dark:via-[#0B234D] dark:to-[#10306B] text-white pt-8 sm:pt-10 pb-14 px-4 sm:px-6 lg:px-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -left-16 w-72 h-72 rounded-full bg-sky-300/20 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-20 right-10 w-80 h-80 rounded-full bg-white/15 blur-3xl"
+          />
 
-        {/* 3-Column Branch Cards Grid */}
-        {branches.length === 0 ? (
-          <div className="rounded-2xl bg-white dark:bg-[#11192B] border border-slate-200/80 dark:border-white/10 py-14 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <Loader2
-              className="w-4 h-4 animate-spin text-[#0B57D0]"
-              aria-hidden="true"
-            />
-            <span>Memuat lokasi cabang HopeCare...</span>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {branches.map((branch) => (
-              <BranchLocationCard key={branch.id} branch={branch} showMap />
-            ))}
-          </div>
-        )}
-
-        {/* Tim Apoteker Ber-SIPA Roster */}
-        <section
-          aria-labelledby="tim-apoteker-heading"
-          className="mt-14 pt-10 border-t border-slate-200/70 dark:border-white/10"
-        >
-          <div className="mb-6">
-            <h2
-              id="tim-apoteker-heading"
-              className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+          <div className="relative z-10 max-w-7xl mx-auto space-y-4">
+            {/* Breadcrumbs */}
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-1.5 text-xs text-white/75"
             >
-              Tim Apoteker Ber-SIPA
-            </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Didampingi apoteker berlisensi resmi untuk verifikasi resep dan
-              konsultasi obat
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {OFFICIAL_PHARMACISTS.map((apoteker) => (
-              <article
-                key={apoteker.id}
-                className="rounded-2xl bg-white dark:bg-[#11192B] border border-slate-200/80 dark:border-white/10 p-4 shadow-[0_4px_16px_rgba(15,23,42,0.03)] flex flex-col"
+              <Link
+                href="/"
+                className="hover:text-white transition-colors font-medium"
               >
-                <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-white/5">
-                  <Image
-                    src={apoteker.photo}
-                    alt={apoteker.name}
-                    fill
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                    unoptimized
-                    className="object-cover object-top"
-                  />
-                </div>
+                Beranda
+              </Link>
+              <span>/</span>
+              <span className="font-semibold text-white">Cabang</span>
+            </nav>
 
-                <div className="mt-3.5 flex-1 flex flex-col justify-between gap-2.5">
-                  <div>
-                    <div className="flex items-start gap-1">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                        {apoteker.name}
-                      </h3>
-                      <BadgeCheck
-                        className="w-4 h-4 text-[#0B57D0] dark:text-blue-400 shrink-0 mt-0.5"
-                        aria-hidden="true"
-                      />
-                    </div>
-                    <p className="text-xs font-medium text-[#0B57D0] dark:text-blue-400 mt-0.5">
-                      {apoteker.roleTitle}
-                    </p>
-                  </div>
+            <div className="flex items-center gap-3.5 sm:gap-4">
+              <motion.div
+                animate={{ y: [0, -5, 0] }}
+                transition={{
+                  duration: 4.8,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                }}
+                className="flex w-12 h-12 sm:w-14 sm:h-14 rounded-[18px] sm:rounded-[20px] bg-white/15 backdrop-blur-md border border-white/25 text-white items-center justify-center shrink-0 shadow-[0_14px_28px_-8px_rgba(7,22,51,0.45),inset_0_2px_4px_rgba(255,255,255,0.35)]"
+              >
+                <MapPin className="w-6 h-6 sm:w-7 sm:h-7 text-white" aria-hidden="true" />
+              </motion.div>
 
-                  <div className="pt-2.5 border-t border-slate-100 dark:border-white/10 space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    <p className="tabular-nums truncate" title={apoteker.sipa}>
-                      SIPA: {apoteker.sipa}
-                    </p>
-                    <p className="inline-flex items-center gap-1">
-                      <MapPin className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                      <span>Cabang {apoteker.branch}</span>
-                    </p>
-                  </div>
-                </div>
-              </article>
-            ))}
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white drop-shadow-[0_2px_8px_rgba(7,22,51,0.28)]">
+                  Cabang HopeCare
+                </h1>
+                <p className="text-xs sm:text-sm text-white/85 mt-1">
+                  3 lokasi apotek di Semarang &amp; Yogyakarta
+                </p>
+              </div>
+            </div>
           </div>
         </section>
-      </div>
-    </main>
+
+        {/* ============================================================ */}
+        {/* 2. ROUNDED 3D CLAY SHEET: BRANCH CARDS + TIM APOTEKER        */}
+        {/* ============================================================ */}
+        <div className="-mt-7 relative z-10 flex-1 rounded-t-[28px] bg-[#F3F6FB] dark:bg-[#0A0F1C] border-t border-white/70 dark:border-white/10 shadow-[0_-10px_30px_-10px_rgba(7,22,51,0.16)]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+            {/* 3-Column 3D Clay Branch Cards Grid */}
+            {branches.length === 0 ? (
+              <div className="rounded-[26px] bg-white dark:bg-[#11192B] border border-white/90 dark:border-white/10 py-14 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400 shadow-[0_14px_32px_-12px_rgba(11,87,208,0.12),inset_0_2px_4px_rgba(255,255,255,0.95)]">
+                <Loader2
+                  className="w-4 h-4 animate-spin text-[#0B57D0]"
+                  aria-hidden="true"
+                />
+                <span>Memuat lokasi cabang HopeCare...</span>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {branches.map((branch) => (
+                  <BranchLocationCard key={branch.id} branch={branch} showMap />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+    </MotionConfig>
   );
 }

@@ -9,6 +9,7 @@ export async function GET(
   try {
     const { session, errorResponse } = await requireRoles([
       "cashier_admin",
+      "accounting_staff",
       "super_admin",
     ]);
     if (errorResponse) return errorResponse;

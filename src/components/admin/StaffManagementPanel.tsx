@@ -4,25 +4,36 @@ import React, { useState, useEffect, useCallback } from "react";
 import { UserPlus, ShieldCheck, RefreshCw, Loader2, Check } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 
+type StaffRole =
+  | "pharmacist"
+  | "cashier_admin"
+  | "accounting_staff"
+  | "super_admin";
+
 interface StaffAccountDTO {
   id: string;
   name: string;
   email: string;
   phone?: string | null;
-  role: "pharmacist" | "cashier_admin" | "super_admin";
+  role: StaffRole;
   branchId?: string | null;
   branch?: { id: string; code: string; shortName: string } | null;
   createdAt: string;
 }
 
 const ROLE_META: Record<
-  StaffAccountDTO["role"],
+  StaffRole,
   { label: string; badge: string; duties: string }
 > = {
   super_admin: {
     label: "Super Admin / Owner",
     badge: "bg-[#0B57D0] text-white",
     duties: "Konsolidasi Akuntansi, Audit Lintas Cabang, & Provisioning Akun Staff",
+  },
+  accounting_staff: {
+    label: "Staf Akuntansi Pusat",
+    badge: "bg-indigo-100 text-indigo-800",
+    duties: "Entri Jurnal, Utang PBF, Bagan Akun (COA), & Laporan Keuangan SAK EMKM Lintas Cabang",
   },
   pharmacist: {
     label: "Apoteker SIPA",
@@ -32,7 +43,7 @@ const ROLE_META: Record<
   cashier_admin: {
     label: "Kasir / Admin Cabang",
     badge: "bg-blue-100 text-blue-800",
-    duties: "POS Walk-in, Antrean Web, Restock PBF, Biaya Operasional & Laporan Cabang Sendiri",
+    duties: "POS Walk-in, Antrean Web, & Inventori Restock Cabang Sendiri",
   },
 };
 
@@ -46,9 +57,7 @@ export function StaffManagementPanel() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"pharmacist" | "cashier_admin" | "super_admin">(
-    "cashier_admin"
-  );
+  const [role, setRole] = useState<StaffRole>("cashier_admin");
   const [branchId, setBranchId] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -88,7 +97,7 @@ export function StaffManagementPanel() {
           phone: phone || null,
           password,
           role,
-          branchId: role === "super_admin" ? null : branchId,
+          branchId: role === "super_admin" || role === "accounting_staff" ? null : branchId,
         }),
       });
       const data = await res.json();
@@ -146,7 +155,11 @@ export function StaffManagementPanel() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {staffList.map((u) => {
-                  const meta = ROLE_META[u.role];
+                  const meta = ROLE_META[u.role] ?? {
+                    label: u.role,
+                    badge: "bg-slate-100 text-slate-700",
+                    duties: "Staf Internal HopeCare",
+                  };
                   return (
                     <tr key={u.id} className="hover:bg-[#F8FAFC] transition">
                       <td className="p-3.5">
@@ -243,20 +256,17 @@ export function StaffManagementPanel() {
               <label className="font-bold text-slate-900 block mb-1">Role / Wewenang *</label>
               <select
                 value={role}
-                onChange={(e) =>
-                  setRole(
-                    e.target.value as "pharmacist" | "cashier_admin" | "super_admin"
-                  )
-                }
+                onChange={(e) => setRole(e.target.value as StaffRole)}
                 className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-bold"
               >
                 <option value="pharmacist">Apoteker Cabang (SIPA - Chat &amp; Resep Rx)</option>
-                <option value="cashier_admin">Kasir / Admin Toko (POS, Restock, Kas Cabang)</option>
+                <option value="cashier_admin">Kasir / Admin Toko (POS &amp; Inventori Cabang)</option>
+                <option value="accounting_staff">Staf Akuntansi Pusat (Akuntansi &amp; Laporan SAK EMKM)</option>
                 <option value="super_admin">Super Admin / Owner (Konsolidasi &amp; Semua Cabang)</option>
               </select>
             </div>
 
-            {role !== "super_admin" && (
+            {role !== "super_admin" && role !== "accounting_staff" && (
               <div>
                 <label className="font-bold text-slate-900 block mb-1">Cabang Penugasan *</label>
                 <select

@@ -18,7 +18,7 @@ const VALID_REFERENCE_TYPES = new Set([
 export async function GET(request: NextRequest) {
   try {
     const { session, errorResponse } = await requireRoles([
-      "cashier_admin",
+      "accounting_staff",
       "super_admin",
     ]);
     if (errorResponse) return errorResponse;

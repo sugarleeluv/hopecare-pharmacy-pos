@@ -5,35 +5,11 @@ export function resolveReportBranchScope(
   session: SessionPayload,
   requestedBranchId?: string | null
 ): { branchId?: string; errorResponse: NextResponse | null } {
-  if (session.role === "super_admin") {
+  if (session.role === "super_admin" || session.role === "accounting_staff") {
     if (!requestedBranchId || requestedBranchId === "all") {
       return { branchId: undefined, errorResponse: null };
     }
     return { branchId: requestedBranchId, errorResponse: null };
-  }
-
-  if (session.role === "cashier_admin") {
-    if (!session.branchId) {
-      return {
-        errorResponse: NextResponse.json(
-          { error: "Akun staf belum terhubung dengan cabang manapun." },
-          { status: 403 }
-        ),
-      };
-    }
-    if (
-      requestedBranchId &&
-      requestedBranchId !== "all" &&
-      requestedBranchId !== session.branchId
-    ) {
-      return {
-        errorResponse: NextResponse.json(
-          { error: "Akses ditolak: Anda hanya dapat melihat laporan cabang Anda." },
-          { status: 403 }
-        ),
-      };
-    }
-    return { branchId: session.branchId, errorResponse: null };
   }
 
   return {

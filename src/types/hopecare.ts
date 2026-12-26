@@ -1,6 +1,16 @@
-export type UserRole = "customer" | "pharmacist" | "cashier_admin" | "super_admin";
+export type UserRole =
+  | "customer"
+  | "pharmacist"
+  | "cashier_admin"
+  | "accounting_staff"
+  | "super_admin";
 
 export type AccountCategory =
+  | "ASET"
+  | "KEWAJIBAN"
+  | "EKUITAS"
+  | "PENDAPATAN"
+  | "BEBAN"
   | "ASSET"
   | "LIABILITY"
   | "EQUITY"

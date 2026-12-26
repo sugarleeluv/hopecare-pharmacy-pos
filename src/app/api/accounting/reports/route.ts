@@ -4,27 +4,14 @@ import { requireRoles } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   try {
-    const { session, errorResponse } = await requireRoles([
-      "cashier_admin",
+    const { errorResponse } = await requireRoles([
+      "accounting_staff",
       "super_admin",
     ]);
     if (errorResponse) return errorResponse;
 
     const { searchParams } = new URL(request.url);
-    let branchId = searchParams.get("branchId") || "all";
-
-    // Cashier Admin can ONLY view their own branch's accounting (no consolidated / other branches)
-    if (session.role === "cashier_admin") {
-      if (!session.branchId) {
-        return NextResponse.json(
-          { error: "Akun kasir belum terhubung dengan cabang." },
-          { status: 403 }
-        );
-      }
-      if (branchId === "all" || branchId !== session.branchId) {
-        branchId = session.branchId;
-      }
-    }
+    const branchId = searchParams.get("branchId") || "all";
 
     const report = await computeFinancialReports(branchId);
     return NextResponse.json(report);

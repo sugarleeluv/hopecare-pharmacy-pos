@@ -141,6 +141,8 @@ export async function POST(request: NextRequest) {
           unitBuyPrice: buyPriceHpp,
           totalCost,
           paymentMethod,
+          paidAmount: paymentMethod === "utang" ? 0 : totalCost,
+          paymentStatus: paymentMethod === "utang" ? "UNPAID" : "PAID",
           refundStatus: "NONE",
           createdBy: session.name,
         },

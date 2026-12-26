@@ -16,7 +16,7 @@ const createExpenseSchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     const { session, errorResponse } = await requireRoles([
-      "cashier_admin",
+      "accounting_staff",
       "super_admin",
     ]);
     if (errorResponse) return errorResponse;

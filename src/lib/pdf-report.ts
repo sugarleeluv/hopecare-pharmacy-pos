@@ -337,12 +337,56 @@ export async function exportCorporateReportPdf(
     y += totalBlockH + 4;
   }
 
+  // 6. OFFICIAL APPROVAL / PENGESAHAN BLOCK (SAK EMKM — Eka Aprilia & Jeje Dian)
+  const signBlockH = 34;
+  ensurePageSpace(signBlockH + 8);
+  y += 4;
+
+  const leftColCenterX = marginX + contentWidth * 0.23;
+  const rightColCenterX = marginX + contentWidth * 0.77;
+  const printDateLabel = new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date());
+
+  doc.setTextColor(...INK_DARK);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.text(`Semarang, ${printDateLabel}`, rightColCenterX, y, { align: "center" });
+
+  y += 5;
+  doc.text("Disusun oleh,", leftColCenterX, y, { align: "center" });
+  doc.text("Disetujui & Disahkan oleh,", rightColCenterX, y, { align: "center" });
+
+  y += 16;
+  doc.setDrawColor(...BORDER_GRAY);
+  doc.setLineWidth(0.3);
+  doc.line(leftColCenterX - 28, y, leftColCenterX + 28, y);
+  doc.line(rightColCenterX - 30, y, rightColCenterX + 30, y);
+
+  y += 4.2;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.text("Jeje Dian", leftColCenterX, y, { align: "center" });
+  doc.text("Eka Aprilia", rightColCenterX, y, { align: "center" });
+
+  y += 3.8;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text("Staf Akuntansi Pusat", leftColCenterX, y, { align: "center" });
+  doc.text("Owner / Direktur PT HopeCare Farma Indonesia", rightColCenterX, y, {
+    align: "center",
+  });
+
   // Footer print timestamp
   doc.setTextColor(100, 116, 139);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.text(
-    `Dicetak otomatis oleh Sistem Akuntansi HOPECARE APOTEK • ${new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`,
+    `Dicetak otomatis oleh Sistem Akuntansi HOPECARE APOTEK (SAK EMKM · IDR) • ${new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`,
     marginX,
     pageHeight - 7
   );

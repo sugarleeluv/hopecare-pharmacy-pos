@@ -13,22 +13,24 @@ export interface CoaAccountSeed {
   name: string;
   category: AccountCategory;
   normalBalance: NormalBalance;
+  isSystem: boolean;
+  isContra: boolean;
 }
 
 export const STANDARD_COA: readonly CoaAccountSeed[] = [
-  { code: "1-101", name: "Kas Laci", category: "ASSET", normalBalance: "DEBIT" },
-  { code: "1-102", name: "Bank/QRIS/Transfer", category: "ASSET", normalBalance: "DEBIT" },
-  { code: "1-103", name: "Piutang Usaha", category: "ASSET", normalBalance: "DEBIT" },
-  { code: "1-104", name: "Persediaan Obat", category: "ASSET", normalBalance: "DEBIT" },
-  { code: "2-101", name: "Utang Usaha", category: "LIABILITY", normalBalance: "CREDIT" },
-  { code: "2-102", name: "Utang PPN", category: "LIABILITY", normalBalance: "CREDIT" },
-  { code: "3-101", name: "Modal Pemilik", category: "EQUITY", normalBalance: "CREDIT" },
-  { code: "4-101", name: "Pendapatan Penjualan", category: "REVENUE", normalBalance: "CREDIT" },
-  { code: "4-102", name: "Diskon Penjualan", category: "REVENUE", normalBalance: "DEBIT" },
-  { code: "4-103", name: "Retur Penjualan", category: "REVENUE", normalBalance: "DEBIT" },
-  { code: "5-101", name: "HPP", category: "COGS", normalBalance: "DEBIT" },
-  { code: "5-201", name: "Beban Operasional", category: "EXPENSE", normalBalance: "DEBIT" },
-  { code: "5-209", name: "Selisih Kas", category: "EXPENSE", normalBalance: "DEBIT" },
+  { code: "1-101", name: "Kas", category: "ASET", normalBalance: "DEBIT", isSystem: true, isContra: false },
+  { code: "1-102", name: "Bank", category: "ASET", normalBalance: "DEBIT", isSystem: true, isContra: false },
+  { code: "1-104", name: "Persediaan Obat & Alkes", category: "ASET", normalBalance: "DEBIT", isSystem: true, isContra: false },
+  { code: "2-101", name: "Utang Dagang PBF", category: "KEWAJIBAN", normalBalance: "CREDIT", isSystem: true, isContra: false },
+  { code: "2-102", name: "Utang PPN 11%", category: "KEWAJIBAN", normalBalance: "CREDIT", isSystem: true, isContra: false },
+  { code: "3-101", name: "Modal", category: "EKUITAS", normalBalance: "CREDIT", isSystem: true, isContra: false },
+  { code: "3-102", name: "Prive", category: "EKUITAS", normalBalance: "DEBIT", isSystem: true, isContra: true },
+  { code: "4-101", name: "Pendapatan Penjualan", category: "PENDAPATAN", normalBalance: "CREDIT", isSystem: true, isContra: false },
+  { code: "4-102", name: "Diskon Penjualan", category: "PENDAPATAN", normalBalance: "DEBIT", isSystem: true, isContra: true },
+  { code: "4-201", name: "Pendapatan Lain-lain", category: "PENDAPATAN", normalBalance: "CREDIT", isSystem: true, isContra: false },
+  { code: "5-101", name: "Harga Pokok Penjualan / HPP", category: "BEBAN", normalBalance: "DEBIT", isSystem: true, isContra: false },
+  { code: "5-201", name: "Beban Operasional", category: "BEBAN", normalBalance: "DEBIT", isSystem: true, isContra: false },
+  { code: "5-209", name: "Selisih Kas", category: "BEBAN", normalBalance: "DEBIT", isSystem: true, isContra: false },
 ] as const;
 
 export const COA: Record<string, CoaAccountSeed> = Object.fromEntries(
@@ -169,9 +171,24 @@ export interface CreateBalancedJournalPayload {
   referenceType: JournalReferenceType;
   referenceId?: string | null;
   description: string;
+  journalType?: "PJ" | "PB" | "OP" | "JU" | "JK";
+  status?: "DRAFT" | "POSTED" | "REVERSED";
+  isManual?: boolean;
+  partnerId?: string | null;
+  partnerName?: string | null;
+  correctedJournalId?: string | null;
   isCorrection?: boolean;
   createdBy?: string | null;
   lines: JournalLineInput[];
+}
+
+export function inferJournalType(
+  referenceType: JournalReferenceType
+): "PJ" | "PB" | "OP" | "JU" | "JK" {
+  if (referenceType === "SALE" || referenceType === "RETURN") return "PJ";
+  if (referenceType === "RESTOCK" || referenceType === "VENDOR_REFUND") return "PB";
+  if (referenceType === "OPENING") return "JU";
+  return "OP";
 }
 
 /**
@@ -230,6 +247,8 @@ export async function createBalancedJournal(
 
   const entryNumber =
     payload.entryNumber?.trim() || generateEntryNumber(payload.referenceType);
+  const journalType = payload.journalType ?? inferJournalType(payload.referenceType);
+  const status = payload.status ?? "POSTED";
 
   return tx.journalEntry.create({
     data: {
@@ -239,6 +258,14 @@ export async function createBalancedJournal(
       referenceType: payload.referenceType,
       referenceId: payload.referenceId ?? null,
       description: payload.description,
+      journalType,
+      status,
+      isManual: Boolean(payload.isManual),
+      partnerId: payload.partnerId ?? null,
+      partnerName: payload.partnerName ?? null,
+      correctedJournalId: payload.correctedJournalId ?? null,
+      postedAt: status === "POSTED" ? new Date() : null,
+      postedBy: status === "POSTED" ? payload.createdBy ?? "Sistem" : null,
       isCorrection,
       createdBy: payload.createdBy ?? null,
       lines: {

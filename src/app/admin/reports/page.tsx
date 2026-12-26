@@ -17,5 +17,5 @@ export default async function AdminReportsPage() {
     return <ReportAccessDenied role={user.role} />;
   }
 
-  return <AdminDashboardView initialTab="accounting" initialUser={user} />;
+  return <AdminDashboardView initialTab="reports" initialUser={user} />;
 }

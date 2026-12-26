@@ -8,7 +8,7 @@ const createStaffSchema = z.object({
   email: z.string().email("Email perusahaan tidak valid"),
   phone: z.string().optional().nullable(),
   password: z.string().min(8, "Password staff minimal 8 karakter"),
-  role: z.enum(["pharmacist", "cashier_admin", "super_admin"]),
+  role: z.enum(["pharmacist", "cashier_admin", "accounting_staff", "super_admin"]),
   branchId: z.string().optional().nullable(),
 });
 
@@ -18,7 +18,9 @@ export async function GET() {
 
   try {
     const staff = await prisma.user.findMany({
-      where: { role: { in: ["pharmacist", "cashier_admin", "super_admin"] } },
+      where: {
+        role: { in: ["pharmacist", "cashier_admin", "accounting_staff", "super_admin"] },
+      },
       select: {
         id: true,
         name: true,
@@ -54,7 +56,9 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
-    if (data.role !== "super_admin" && !data.branchId) {
+    const isCentralRole =
+      data.role === "super_admin" || data.role === "accounting_staff";
+    if (!isCentralRole && !data.branchId) {
       return NextResponse.json(
         { error: "Apoteker dan Kasir wajib ditugaskan ke salah satu cabang." },
         { status: 400 }
@@ -77,7 +81,7 @@ export async function POST(request: NextRequest) {
         phone: data.phone?.trim() || null,
         passwordHash: hashPassword(data.password),
         role: data.role,
-        branchId: data.role === "super_admin" ? null : data.branchId ?? null,
+        branchId: isCentralRole ? null : data.branchId ?? null,
       },
       select: {
         id: true,

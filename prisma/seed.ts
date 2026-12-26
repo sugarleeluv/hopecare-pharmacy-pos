@@ -20,7 +20,7 @@ function hashPassword(plain: string): string {
 async function main() {
   console.log("Seeding HOPECARE APOTEK database (idempotent, preserving existing imageUrl)...");
 
-  // 1. Seed 13 Standard COA Accounts via upsert
+  // 1. Seed 13 Standard System COA Accounts via upsert
   for (const acc of STANDARD_COA) {
     await prisma.account.upsert({
       where: { code: acc.code },
@@ -28,12 +28,19 @@ async function main() {
         name: acc.name,
         category: acc.category,
         normalBalance: acc.normalBalance,
+        isSystem: acc.isSystem,
+        isContra: acc.isContra,
+        isActive: true,
       },
       create: {
         code: acc.code,
         name: acc.name,
         category: acc.category,
         normalBalance: acc.normalBalance,
+        isSystem: acc.isSystem,
+        isContra: acc.isContra,
+        isActive: true,
+        createdBy: "Sistem",
       },
     });
   }
@@ -141,6 +148,24 @@ async function main() {
       passwordHash: hashPassword("Owner#2026"),
       phone: "0811-2800-100",
       role: "super_admin",
+      branchId: null,
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: "jeje.akuntansi@hopecare.id" },
+    update: {
+      name: "Jeje Dian",
+      phone: "0811-2800-105",
+      role: "accounting_staff",
+      branchId: null,
+    },
+    create: {
+      name: "Jeje Dian",
+      email: "jeje.akuntansi@hopecare.id",
+      passwordHash: hashPassword("Akun#2026"),
+      phone: "0811-2800-105",
+      role: "accounting_staff",
       branchId: null,
     },
   });
@@ -966,8 +991,306 @@ async function main() {
     });
   }
 
+  // 8. Seed Master Rekanan (3 PBF + 3 Pelanggan)
+  const partnerSeeds = [
+    {
+      code: "PBF-KF",
+      name: "PT Kimia Farma Trading & Distribution",
+      type: "SUPPLIER",
+      category: "PBF Nasional",
+      phone: "0811-2900-881",
+      contactPerson: "Bpk. Agus Santoso",
+      address: "Jl. Pemuda No. 135, Kota Semarang, Jawa Tengah",
+      bankAccount: "BCA 009-301-8811 a.n. PT Kimia Farma Trading",
+      defaultDueDays: 30,
+    },
+    {
+      code: "PBF-EPM",
+      name: "PT Enseval Putera Megatrading",
+      type: "SUPPLIER",
+      category: "PBF Nasional",
+      phone: "0811-2900-882",
+      contactPerson: "Ibu Ratna Dewi",
+      address: "Kawasan Industri Candi Blok 12, Semarang Barat",
+      bankAccount: "Mandiri 135-00-8822100 a.n. PT Enseval Putera Megatrading",
+      defaultDueDays: 30,
+    },
+    {
+      code: "PBF-AAM",
+      name: "PT Anugrah Argon Medica",
+      type: "SUPPLIER",
+      category: "PBF Nasional",
+      phone: "0811-2900-883",
+      contactPerson: "Bpk. Hendro Wijaya",
+      address: "Jl. Ringroad Utara No. 88, Sleman, D.I. Yogyakarta",
+      bankAccount: "BNI 024-881-9902 a.n. PT Anugrah Argon Medica",
+      defaultDueDays: 30,
+    },
+    {
+      code: "CUST-001",
+      name: "Budi Santoso",
+      type: "CUSTOMER",
+      category: "Member",
+      phone: "0812-3456-1101",
+      address: "Jl. Pandanaran No. 45, Semarang Tengah",
+      defaultDueDays: 0,
+    },
+    {
+      code: "CUST-002",
+      name: "Siti Aminah",
+      type: "CUSTOMER",
+      category: "Umum",
+      phone: "0813-7788-2202",
+      address: "Jl. Prof. Soedarto No. 88, Tembalang, Semarang",
+      defaultDueDays: 0,
+    },
+    {
+      code: "CUST-003",
+      name: "Klinik Pratama Medika",
+      type: "CUSTOMER",
+      category: "Klinik/Instansi",
+      phone: "0811-2233-4403",
+      contactPerson: "dr. Adi Pratama, Sp.PD",
+      address: "Jl. Kaliurang KM 6,5, Yogyakarta",
+      defaultDueDays: 0,
+    },
+  ];
+
+  const seededPartners: Record<string, { id: string; name: string }> = {};
+  for (const ps of partnerSeeds) {
+    const saved = await prisma.partner.upsert({
+      where: { code: ps.code },
+      update: {
+        name: ps.name,
+        type: ps.type,
+        category: ps.category,
+        phone: ps.phone,
+        contactPerson: ps.contactPerson ?? null,
+        address: ps.address,
+        bankAccount: ps.bankAccount ?? null,
+        defaultDueDays: ps.defaultDueDays,
+        isActive: true,
+      },
+      create: {
+        code: ps.code,
+        name: ps.name,
+        type: ps.type,
+        category: ps.category,
+        phone: ps.phone,
+        contactPerson: ps.contactPerson ?? null,
+        address: ps.address,
+        bankAccount: ps.bankAccount ?? null,
+        defaultDueDays: ps.defaultDueDays,
+        isActive: true,
+      },
+      select: { id: true, name: true },
+    });
+    seededPartners[ps.code] = saved;
+  }
+
+  // 9. Seed Jurnal Modal Awal (1 Des 2026, tipe JU, status POSTED)
+  const modalEntryNo = "JU-202612-MODAL-001";
+  const existingModal = await prisma.journalEntry.findUnique({
+    where: { entryNumber: modalEntryNo },
+  });
+  if (!existingModal) {
+    await prisma.$transaction(async (tx) => {
+      await createBalancedJournal(tx, {
+        entryNumber: modalEntryNo,
+        date: new Date("2026-12-01T08:00:00.000+07:00"),
+        branchId: smg.id,
+        referenceType: "OPENING",
+        referenceId: "MODAL-AWAL-202612",
+        journalType: "JU",
+        status: "POSTED",
+        isManual: false,
+        partnerName: "Eka Aprilia (Pemilik)",
+        description: "Setoran Modal Awal Operasional HopeCare Apotek — Desember 2026",
+        createdBy: "Jeje Dian",
+        lines: [
+          { accountCode: "1-101", debit: 25_000_000, credit: 0, memo: "Kas Awal" },
+          { accountCode: "1-102", debit: 125_000_000, credit: 0, memo: "Saldo Bank Awal" },
+          { accountCode: "3-101", debit: 0, credit: 150_000_000, memo: "Modal Pemilik" },
+        ],
+      });
+    });
+  }
+
+  // 10. Seed Transaksi Realistis Desember 2026 (PJ, PB Kredit, OP Beban, dan 1 JU DRAFT)
+  const pjDecNo = "PJ-202612-SMG-001";
+  if (!(await prisma.journalEntry.findUnique({ where: { entryNumber: pjDecNo } }))) {
+    await prisma.$transaction(async (tx) => {
+      await createBalancedJournal(tx, {
+        entryNumber: pjDecNo,
+        date: new Date("2026-12-18T11:20:00.000+07:00"),
+        branchId: smg.id,
+        referenceType: "SALE",
+        referenceId: "INV/20261218/SMG/001",
+        journalType: "PJ",
+        status: "POSTED",
+        partnerId: seededPartners["CUST-001"]?.id ?? null,
+        partnerName: seededPartners["CUST-001"]?.name ?? "Budi Santoso",
+        description: "Penjualan POS Cabang Semarang Tengah (QRIS — Budi Santoso)",
+        createdBy: "Ajeng Dian",
+        lines: [
+          { accountCode: "1-102", debit: 185_000, credit: 0, memo: "Penerimaan QRIS" },
+          { accountCode: "4-101", debit: 0, credit: 185_000, memo: "Pendapatan Penjualan" },
+          { accountCode: "5-101", debit: 120_000, credit: 0, memo: "HPP Obat Terjual" },
+          { accountCode: "1-104", debit: 0, credit: 120_000, memo: "Pengurangan Persediaan" },
+        ],
+      });
+    });
+  }
+
+  const pbf1Ref = "PBF-202612-SMG-001";
+  const pbf1Partner = seededPartners["PBF-KF"];
+  if (pbf1Partner) {
+    const vp1 = await prisma.vendorPurchase.findUnique({ where: { purchaseRef: pbf1Ref } });
+    if (vp1) {
+      await prisma.vendorPurchase.update({
+        where: { id: vp1.id },
+        data: {
+          partnerId: pbf1Partner.id,
+          dueDate: new Date("2027-01-21T23:59:59.000+07:00"),
+        },
+      });
+    } else if (pct) {
+      await prisma.$transaction(async (tx) => {
+        await tx.vendorPurchase.create({
+          data: {
+            purchaseRef: pbf1Ref,
+            branchId: smg.id,
+            productId: pct.id,
+            partnerId: pbf1Partner.id,
+            supplierName: pbf1Partner.name,
+            batchNo: "KF-2612A",
+            expiredDate: "2028-12",
+            qty: 100,
+            unitBuyPrice: 14_500,
+            totalCost: 1_450_000,
+            paymentMethod: "utang",
+            paidAmount: 0,
+            paymentStatus: "UNPAID",
+            dueDate: new Date("2027-01-21T23:59:59.000+07:00"),
+            refundStatus: "NONE",
+            createdBy: "Ajeng Dian",
+            createdAt: new Date("2026-12-22T10:15:00.000+07:00"),
+          },
+        });
+        await createBalancedJournal(tx, {
+          entryNumber: "PB-202612-SMG-001",
+          date: new Date("2026-12-22T10:15:00.000+07:00"),
+          branchId: smg.id,
+          referenceType: "RESTOCK",
+          referenceId: pbf1Ref,
+          journalType: "PB",
+          status: "POSTED",
+          partnerId: pbf1Partner.id,
+          partnerName: pbf1Partner.name,
+          description: `Restock Kredit PBF ${pbf1Partner.name} (100 unit)`,
+          createdBy: "Ajeng Dian",
+          lines: [
+            { accountCode: "1-104", debit: 1_450_000, credit: 0, memo: "Persediaan Obat Masuk" },
+            { accountCode: "2-101", debit: 0, credit: 1_450_000, memo: "Utang Dagang PBF" },
+          ],
+        });
+      });
+    }
+  }
+
+  const pbf2Ref = "PBF-202612-BYM-002";
+  const pbf2Partner = seededPartners["PBF-EPM"];
+  if (pbf2Partner) {
+    const vp2 = await prisma.vendorPurchase.findUnique({ where: { purchaseRef: pbf2Ref } });
+    if (vp2) {
+      await prisma.vendorPurchase.update({
+        where: { id: vp2.id },
+        data: {
+          partnerId: pbf2Partner.id,
+          dueDate: new Date("2027-01-23T23:59:59.000+07:00"),
+        },
+      });
+    }
+  }
+
+  const juDraftNo = "JU-202612-DRAFT-001";
+  if (!(await prisma.journalEntry.findUnique({ where: { entryNumber: juDraftNo } }))) {
+    await prisma.$transaction(async (tx) => {
+      await createBalancedJournal(tx, {
+        entryNumber: juDraftNo,
+        date: new Date("2026-12-26T09:00:00.000+07:00"),
+        branchId: yk.id,
+        referenceType: "CORRECTION",
+        referenceId: "DRAFT-PRIVE-DEC26",
+        journalType: "JU",
+        status: "DRAFT",
+        isManual: true,
+        partnerName: "Eka Aprilia (Pemilik)",
+        description: "Draft Jurnal Penyesuaian Prive Pemilik Akhir Bulan Desember 2026",
+        createdBy: "Jeje Dian",
+        lines: [
+          { accountCode: "3-102", debit: 2_500_000, credit: 0, memo: "Prive Pemilik" },
+          { accountCode: "1-102", debit: 0, credit: 2_500_000, memo: "Transfer Bank" },
+        ],
+      });
+    });
+  }
+
+  // Seed 1 sample JK (Jurnal Koreksi) linked to a reversed OP entry
+  const jkSampleNo = "JK-202612-SMG-001";
+  if (!(await prisma.journalEntry.findUnique({ where: { entryNumber: jkSampleNo } }))) {
+    await prisma.$transaction(async (tx) => {
+      const orig = await createBalancedJournal(tx, {
+        entryNumber: "OP-202612-SMG-REV",
+        date: new Date("2026-12-20T15:00:00.000+07:00"),
+        branchId: smg.id,
+        referenceType: "EXPENSE",
+        referenceId: "EXP-SMG-DUP",
+        journalType: "OP",
+        status: "REVERSED",
+        partnerName: "PLN Cabang Semarang",
+        description: "Beban Listrik Cabang Semarang Tengah (Input Ganda)",
+        createdBy: "Jeje Dian",
+        lines: [
+          { accountCode: "5-201", debit: 350_000, credit: 0, memo: "Beban Listrik" },
+          { accountCode: "1-102", debit: 0, credit: 350_000, memo: "Transfer Bank" },
+        ],
+      });
+      await tx.journalEntry.update({
+        where: { id: orig.id },
+        data: { cancelReason: "Koreksi input ganda tagihan listrik Desember" },
+      });
+      await createBalancedJournal(tx, {
+        entryNumber: jkSampleNo,
+        date: new Date("2026-12-20T15:10:00.000+07:00"),
+        branchId: smg.id,
+        referenceType: "CORRECTION",
+        referenceId: orig.entryNumber,
+        journalType: "JK",
+        status: "POSTED",
+        correctedJournalId: orig.id,
+        partnerName: "PLN Cabang Semarang",
+        isCorrection: true,
+        description: "[Koreksi OP-202612-SMG-REV] Pembalikan input ganda tagihan listrik",
+        createdBy: "Jeje Dian",
+        lines: [
+          { accountCode: "1-102", debit: 350_000, credit: 0, memo: "Reversal Transfer Bank" },
+          { accountCode: "5-201", debit: 0, credit: 350_000, memo: "Reversal Beban Listrik" },
+        ],
+      });
+    },
+    { maxWait: 15000, timeout: 30000 }
+    );
+  }
+
+  // Normalize any legacy VALIDATED/UNVALIDATED journal statuses to POSTED
+  await prisma.journalEntry.updateMany({
+    where: { status: { in: ["VALIDATED", "UNVALIDATED"] } },
+    data: { status: "POSTED" },
+  });
+
   console.log(
-    "Idempotent seed completed: 13 COA accounts, 3 branches, 8 users, 18 products (imageUrl preserved), StockMovements, and balanced JournalEntries."
+    "Idempotent V2.2 seed completed: 13 system COA accounts, 6 Partners (3 PBF + 3 Customer), Jeje Dian, Jurnal Modal Awal, and Dec 2026 PJ/PB/OP/JU DRAFT entries."
   );
 }
 

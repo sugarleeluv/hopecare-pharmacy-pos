@@ -55,7 +55,7 @@ model User {
   authProvider String   @default("credentials") @map("auth_provider") // credentials | google | hybrid
   googleId     String?  @unique @map("google_id")
   isActive     Boolean  @default(true) @map("is_active")
-  role         String   // customer | pharmacist | cashier_admin | super_admin
+  role         String   // customer | pharmacist | cashier_admin | accounting_staff | super_admin
   branchId     String?  @map("branch_id")
   createdAt    DateTime @default(now()) @map("created_at")
 
@@ -103,7 +103,7 @@ model BranchInventory {
   minStockAlert Int      @default(15) @map("min_stock_alert")
   buyPriceHpp   Int      @map("buy_price_hpp")
   sellPrice     Int      @map("sell_price")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
 
   branch  Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -304,13 +304,39 @@ model TransactionItem {
   @@map("transaction_items")
 }
 
+model Partner {
+  id             String   @id @default(cuid())
+  code           String?  @unique
+  name           String
+  type           String   // SUPPLIER | CUSTOMER
+  category       String?
+  phone          String?
+  contactPerson  String?  @map("contact_person")
+  address        String?
+  bankAccount    String?  @map("bank_account")
+  defaultDueDays Int      @default(30) @map("default_due_days")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  journalEntries  JournalEntry[]
+  vendorPurchases VendorPurchase[]
+
+  @@index([type, isActive])
+  @@map("partners")
+}
+
 model Account {
   id            String   @id @default(cuid())
   code          String   @unique
   name          String
-  category      String   // ASSET | LIABILITY | EQUITY | REVENUE | COGS | EXPENSE
+  category      String   // ASET | KEWAJIBAN | EKUITAS | PENDAPATAN | BEBAN
   normalBalance String   @map("normal_balance") // DEBIT | CREDIT
+  isSystem      Boolean  @default(false) @map("is_system")
+  isContra      Boolean  @default(false) @map("is_contra")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdBy     String?  @map("created_by")
   createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
 
   journalLines JournalLine[]
 
@@ -318,23 +344,38 @@ model Account {
 }
 
 model JournalEntry {
-  id            String   @id @default(cuid())
-  entryNumber   String   @unique @map("entry_number")
-  date          DateTime @default(now())
-  branchId      String   @map("branch_id")
-  referenceType String   @map("reference_type") // OPENING | SALE | RETURN | RESTOCK | SHIFT_VARIANCE | EXPENSE | CREDIT_PAYMENT | CORRECTION
-  referenceId   String?  @map("reference_id")
-  description   String
-  isCorrection  Boolean  @default(false) @map("is_correction")
-  createdBy     String?  @map("created_by")
-  createdAt     DateTime @default(now()) @map("created_at")
+  id                 String    @id @default(cuid())
+  entryNumber        String    @unique @map("entry_number")
+  date               DateTime  @default(now())
+  branchId           String    @map("branch_id")
+  referenceType      String    @map("reference_type") // OPENING | SALE | RETURN | RESTOCK | SHIFT_VARIANCE | EXPENSE | CREDIT_PAYMENT | CORRECTION
+  referenceId        String?   @map("reference_id")
+  description        String
+  journalType        String    @default("OP") @map("journal_type") // PJ | PB | OP | JU | JK
+  status             String    @default("POSTED") // DRAFT | POSTED | REVERSED
+  isManual           Boolean   @default(false) @map("is_manual")
+  partnerId          String?   @map("partner_id")
+  partnerName        String?   @map("partner_name")
+  correctedJournalId String?   @map("corrected_journal_id")
+  postedAt           DateTime? @map("posted_at")
+  postedBy           String?   @map("posted_by")
+  validatedAt        DateTime? @map("validated_at")
+  validatedBy        String?   @map("validated_by")
+  cancelReason       String?   @map("cancel_reason")
+  isCorrection       Boolean   @default(false) @map("is_correction")
+  createdBy          String?   @map("created_by")
+  createdAt          DateTime  @default(now()) @map("created_at")
 
-  branch       Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  lines        JournalLine[]
-  salesReturns SalesReturn[]
+  branch           Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  partner          Partner?       @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  correctedJournal JournalEntry?  @relation("JournalCorrection", fields: [correctedJournalId], references: [id], onDelete: SetNull)
+  corrections      JournalEntry[] @relation("JournalCorrection")
+  lines            JournalLine[]
+  salesReturns     SalesReturn[]
 
   @@index([branchId, date])
   @@index([referenceType, referenceId])
+  @@index([partnerId])
   @@map("journal_entries")
 }
 
@@ -429,7 +470,7 @@ model Receivable {
   paidAmount    Int      @default(0) @map("paid_amount")
   status        String   @default("UNPAID") // UNPAID | PARTIAL | PAID
   createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
 
   transaction Transaction         @relation(fields: [transactionId], references: [id], onDelete: Restrict)
   branch      Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -471,30 +512,52 @@ model AccountingPeriod {
 }
 
 model VendorPurchase {
-  id             String   @id @default(cuid())
-  purchaseRef    String   @unique @map("purchase_ref")
-  branchId       String   @map("branch_id")
-  productId      String   @map("product_id")
-  supplierName   String   @map("supplier_name")
-  batchNo        String   @map("batch_no")
-  expiredDate    String   @map("expired_date")
+  id             String    @id @default(cuid())
+  purchaseRef    String    @unique @map("purchase_ref")
+  branchId       String    @map("branch_id")
+  productId      String    @map("product_id")
+  partnerId      String?   @map("partner_id")
+  supplierName   String    @map("supplier_name")
+  batchNo        String    @map("batch_no")
+  expiredDate    String    @map("expired_date")
   qty            Int
-  unitBuyPrice   Int      @map("unit_buy_price")
-  totalCost      Int      @map("total_cost")
-  paymentMethod  String   @map("payment_method") // kas | bank | utang
-  refundStatus   String   @default("NONE") @map("refund_status") // NONE | PENDING_REFUND_APPROVAL | PARTIALLY_REFUNDED | REFUNDED | REJECTED
-  refundedQty    Int      @default(0) @map("refunded_qty")
-  refundedAmount Int      @default(0) @map("refunded_amount")
-  createdBy      String?  @map("created_by")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  unitBuyPrice   Int       @map("unit_buy_price")
+  totalCost      Int       @map("total_cost")
+  paymentMethod  String    @map("payment_method") // kas | bank | utang
+  paidAmount     Int       @default(0) @map("paid_amount")
+  paymentStatus  String    @default("PAID") @map("payment_status") // UNPAID | PARTIAL | PAID
+  dueDate        DateTime? @map("due_date")
+  refundStatus   String    @default("NONE") @map("refund_status") // NONE | PENDING_REFUND_APPROVAL | PARTIALLY_REFUNDED | REFUNDED | REJECTED
+  refundedQty    Int       @default(0) @map("refunded_qty")
+  refundedAmount Int       @default(0) @map("refunded_amount")
+  createdBy      String?   @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  branch  Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  product Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
-  refunds VendorRefund[]
+  branch          Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product         Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  partner         Partner?               @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  refunds         VendorRefund[]
+  payablePayments VendorPayablePayment[]
 
   @@index([branchId, createdAt])
+  @@index([partnerId])
   @@map("vendor_purchases")
+}
+
+model VendorPayablePayment {
+  id               String   @id @default(cuid())
+  vendorPurchaseId String   @map("vendor_purchase_id")
+  amount           Int
+  paymentSource    String   @map("payment_source") // kas | bank
+  paidAt           DateTime @default(now()) @map("paid_at")
+  paidBy           String?  @map("paid_by")
+  notes            String?
+
+  vendorPurchase VendorPurchase @relation(fields: [vendorPurchaseId], references: [id], onDelete: Cascade)
+
+  @@index([vendorPurchaseId, paidAt])
+  @@map("vendor_payable_payments")
 }
 
 model VendorRefund {

@@ -96,7 +96,7 @@ export function OpenShiftModal({
         <form onSubmit={handleSubmit} className="space-y-4">
           <DialogHeader className="border-b border-[#E2E8F0] pb-3 pr-6">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-[#00B4D8]/15 text-[#0A4D7C] flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-[#EBF2FF] text-[#0B57D0] flex items-center justify-center shrink-0">
                 <Wallet className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
@@ -212,10 +212,10 @@ export function CloseShiftModal({
             </DialogDescription>
           </DialogHeader>
 
-        <div className="bg-[#F4F8FB] rounded-xl p-4 space-y-2 text-xs border border-slate-200/70">
+        <div className="bg-[#F8FAFC] rounded-xl p-4 space-y-2 text-xs border border-slate-200/70">
           <div className="flex justify-between">
             <span className="text-slate-600">Kas Awal Laci</span>
-            <span className="font-semibold text-[#0B3B60] tabular-nums">
+            <span className="font-semibold text-slate-900 tabular-nums">
               {formatIDR(breakdown.openingCash)}
             </span>
           </div>
@@ -237,7 +237,7 @@ export function CloseShiftModal({
               -{formatIDR(breakdown.cashReturns)}
             </span>
           </div>
-          <div className="flex justify-between pt-2 border-t border-slate-200 font-bold text-sm text-[#0B3B60]">
+          <div className="flex justify-between pt-2 border-t border-slate-200 font-bold text-sm text-slate-900">
             <span>Kas Seharusnya (Expected Cash)</span>
             <span className="tabular-nums">{formatIDR(breakdown.expectedCash)}</span>
           </div>
@@ -245,7 +245,7 @@ export function CloseShiftModal({
 
         <div className="space-y-3 text-xs">
           <div>
-            <label className="block font-semibold text-[#0B3B60] mb-1">
+            <label className="block font-semibold text-slate-900 mb-1">
               Kas Fisik Aktual di Laci (Rp)
             </label>
             <input
@@ -254,7 +254,7 @@ export function CloseShiftModal({
               required
               value={actualCashInput}
               onChange={(e) => setActualCashInput(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#00A8C6] outline-none font-bold text-[#0B3B60] tabular-nums text-sm"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-[#0B57D0] outline-none font-bold text-slate-900 tabular-nums text-sm"
             />
           </div>
 
@@ -292,7 +292,7 @@ export function CloseShiftModal({
           </div>
 
           <div>
-            <label className="block font-semibold text-[#0B3B60] mb-1">
+            <label className="block font-semibold text-slate-900 mb-1">
               Catatan Penutupan Shift (Opsional)
             </label>
             <input
@@ -300,7 +300,7 @@ export function CloseShiftModal({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Contoh: Setoran brankas akhir shift"
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 focus:border-[#00A8C6] outline-none"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 focus:border-[#0B57D0] outline-none"
             />
           </div>
         </div>
@@ -369,9 +369,9 @@ export function JournalViewerModal({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-2xl max-h-[88vh] flex flex-col p-0 overflow-hidden gap-0">
-        <DialogHeader className="px-6 py-4 border-b border-[#E2E8F0] bg-[#F4F9FC] pr-12">
+        <DialogHeader className="px-6 py-4 border-b border-[#E2E8F0] bg-[#F8FAFC] pr-12">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#0B2545] text-white flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#0B57D0] text-white flex items-center justify-center shrink-0">
               <BookOpen className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
@@ -386,13 +386,13 @@ export function JournalViewerModal({
         <div className="p-6 overflow-y-auto space-y-5 flex-1">
           {loading ? (
             <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#475569]">
-              <Loader2 className="w-4 h-4 animate-spin text-[#0077B6]" aria-hidden="true" />
+              <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0]" aria-hidden="true" />
               <span>Memuat baris jurnal...</span>
             </div>
           ) : error ? (
             <div className="p-4 rounded-xl bg-[#FEE2E2] text-[#B91C1C] text-xs">{error}</div>
           ) : entries.length === 0 ? (
-            <div className="p-6 rounded-xl bg-[#F4F9FC] text-center text-xs text-[#475569]">
+            <div className="p-6 rounded-xl bg-[#F8FAFC] text-center text-xs text-[#475569]">
               Belum ada jurnal yang diposting untuk transaksi ini.
             </div>
           ) : (
@@ -401,9 +401,9 @@ export function JournalViewerModal({
                 key={entry.id}
                 className="rounded-xl border border-[#E2E8F0] overflow-hidden"
               >
-                <div className="px-4 py-2.5 bg-[#F4F9FC] border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="px-4 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-[#0B2545] tabular-nums">
+                    <span className="font-bold text-slate-900 tabular-nums">
                       {entry.entryNumber}
                     </span>
                     <Badge variant="info" className="text-[10px]">
@@ -439,7 +439,7 @@ export function JournalViewerModal({
                         </TableCell>
                         <TableCell className="py-2">
                           <p
-                            className={`font-semibold text-[#0B2545] ${
+                            className={`font-semibold text-slate-900 ${
                               line.credit > 0 ? "pl-4" : ""
                             }`}
                           >
@@ -451,10 +451,10 @@ export function JournalViewerModal({
                             </p>
                           )}
                         </TableCell>
-                        <TableCell className="py-2 text-right font-semibold text-[#0B2545] tabular-nums">
+                        <TableCell className="py-2 text-right font-semibold text-slate-900 tabular-nums">
                           {line.debit > 0 ? formatIDR(line.debit) : "-"}
                         </TableCell>
-                        <TableCell className="py-2 text-right font-semibold text-[#0B2545] tabular-nums">
+                        <TableCell className="py-2 text-right font-semibold text-slate-900 tabular-nums">
                           {line.credit > 0 ? formatIDR(line.credit) : "-"}
                         </TableCell>
                       </TableRow>
@@ -466,15 +466,15 @@ export function JournalViewerModal({
           )}
         </div>
 
-        <DialogFooter className="px-6 py-4 bg-[#F4F9FC] sm:justify-between items-center">
+        <DialogFooter className="px-6 py-4 bg-[#F8FAFC] sm:justify-between items-center">
           <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
             <span>
               Total Debit:{" "}
-              <strong className="text-[#0B2545]">{formatIDR(totalDebit)}</strong>
+              <strong className="text-slate-900">{formatIDR(totalDebit)}</strong>
             </span>
             <span>
               Total Kredit:{" "}
-              <strong className="text-[#0B2545]">{formatIDR(totalCredit)}</strong>
+              <strong className="text-slate-900">{formatIDR(totalCredit)}</strong>
             </span>
             {entries.length > 0 && (
               <Badge variant={totalDebit === totalCredit ? "success" : "danger"}>
@@ -505,12 +505,12 @@ export function DosageLabelsModal({
   onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-[80] bg-[#0B3B60]/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[80] bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col border border-slate-200 shadow-xl overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 print-hidden">
           <div className="flex items-center gap-2">
-            <Tag className="w-4 h-4 text-[#00A8C6]" />
-            <h3 className="font-bold text-[#0B3B60] text-sm">
+            <Tag className="w-4 h-4 text-[#0B57D0]" />
+            <h3 className="font-bold text-slate-900 text-sm">
               Pratinjau Cetak Etiket Obat ({transaction.invoiceNumber})
             </h3>
           </div>
@@ -528,11 +528,11 @@ export function DosageLabelsModal({
             {transaction.items.map((item) => (
               <div
                 key={item.id}
-                className="bg-white border-2 border-[#0B3B60] rounded-lg p-3.5 text-slate-800 space-y-1.5 break-inside-avoid"
+                className="bg-white border-2 border-[#0B57D0] rounded-lg p-3.5 text-slate-800 space-y-1.5 break-inside-avoid"
               >
                 <div className="flex items-start justify-between border-b border-slate-300 pb-1.5">
                   <div>
-                    <p className="text-xs font-extrabold text-[#0B3B60] tracking-tight">
+                    <p className="text-xs font-extrabold text-slate-900 tracking-tight">
                       HOPECARE APOTEK
                     </p>
                     <p className="text-[10px] text-slate-600">
@@ -548,21 +548,21 @@ export function DosageLabelsModal({
                 <div className="grid grid-cols-2 gap-2 text-[11px] pt-0.5">
                   <div>
                     <span className="text-slate-500 text-[10px] block">Nama Pasien</span>
-                    <span className="font-bold text-[#0B3B60]">
+                    <span className="font-bold text-slate-900">
                       {transaction.customerName}
                     </span>
                   </div>
                   <div className="text-right">
                     <span className="text-slate-500 text-[10px] block">Jumlah</span>
-                    <span className="font-bold text-[#0B3B60] tabular-nums">
+                    <span className="font-bold text-slate-900 tabular-nums">
                       {item.qty} {item.unit}
                     </span>
                   </div>
                 </div>
 
                 <div className="pt-1 border-t border-dashed border-slate-300">
-                  <p className="text-xs font-bold text-[#0B3B60]">{item.productName}</p>
-                  <p className="text-xs font-extrabold text-[#0A4D7C] mt-1 bg-[#F4F8FB] px-2.5 py-1.5 rounded border border-[#00A8C6]/40">
+                  <p className="text-xs font-bold text-slate-900">{item.productName}</p>
+                  <p className="text-xs font-extrabold text-[#0B57D0] mt-1 bg-[#F8FAFC] px-2.5 py-1.5 rounded border border-[#0B57D0]/30">
                     Aturan Pakai: {item.dosageInstruction || "Sesuai petunjuk dokter / apoteker"}
                   </p>
                 </div>
@@ -589,7 +589,7 @@ export function DosageLabelsModal({
           <button
             type="button"
             onClick={() => window.print()}
-            className="px-4 py-2 rounded-xl bg-[#00A8C6] hover:bg-[#0A4D7C] text-white text-xs font-bold flex items-center gap-1.5"
+            className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white text-xs font-bold flex items-center gap-1.5"
           >
             <Printer className="w-4 h-4" />
             <span>Cetak Etiket</span>
@@ -694,7 +694,7 @@ export function SalesReturnModal({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg max-h-[90vh] flex flex-col p-0 overflow-hidden gap-0">
-        <DialogHeader className="px-6 py-4 border-b border-[#E2E8F0] bg-[#F4F9FC] pr-12">
+        <DialogHeader className="px-6 py-4 border-b border-[#E2E8F0] bg-[#F8FAFC] pr-12">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-[#FEE2E2] text-[#B91C1C] flex items-center justify-center shrink-0">
               <RotateCcw className="w-4 h-4" aria-hidden="true" />
@@ -722,7 +722,7 @@ export function SalesReturnModal({
                   className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="font-bold text-[#0B3B60] truncate">{item.productName}</p>
+                    <p className="font-bold text-slate-900 truncate">{item.productName}</p>
                     <p className="text-[11px] text-slate-500 tabular-nums">
                       Dibeli: {item.qty} {item.unit} @ {formatIDR(item.unitSellPrice)}
                       {prevReturned > 0 && ` • Sudah diretur: ${prevReturned}`}
@@ -747,7 +747,7 @@ export function SalesReturnModal({
                           ),
                         }))
                       }
-                      className="w-16 px-2.5 py-1.5 rounded-lg border border-slate-200 text-center font-bold text-[#0B3B60] tabular-nums disabled:bg-slate-100"
+                      className="w-16 px-2.5 py-1.5 rounded-lg border border-slate-200 text-center font-bold text-slate-900 tabular-nums disabled:bg-slate-100"
                     />
                   </div>
                 </div>
@@ -756,20 +756,20 @@ export function SalesReturnModal({
           </div>
 
           <div>
-            <label className="block font-semibold text-[#0B3B60] mb-1">Alasan Retur</label>
+            <label className="block font-semibold text-slate-900 mb-1">Alasan Retur</label>
             <textarea
               required
               rows={2}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Contoh: Pasien salah beli dosis / alergi obat sebelum kemasan dibuka"
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 focus:border-[#00A8C6] outline-none"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 focus:border-[#0B57D0] outline-none"
             />
           </div>
 
-          <div className="p-3 rounded-xl bg-[#F4F8FB] border border-slate-200 flex justify-between items-center">
+          <div className="p-3 rounded-xl bg-[#F8FAFC] border border-slate-200 flex justify-between items-center">
             <span className="text-slate-600">Estimasi Nilai Bruto Retur</span>
-            <span className="font-extrabold text-[#0B3B60] text-sm tabular-nums">
+            <span className="font-extrabold text-slate-900 text-sm tabular-nums">
               {formatIDR(estimatedGrossReturn)}
             </span>
           </div>
@@ -862,11 +862,11 @@ export function AlternativesModal({
         <div className="space-y-2.5 max-h-80 overflow-y-auto">
           {loading ? (
             <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#475569]">
-              <Loader2 className="w-4 h-4 animate-spin text-[#00B4D8]" aria-hidden="true" />
+              <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0]" aria-hidden="true" />
               <span>Mencari obat dengan zat aktif sama...</span>
             </div>
           ) : alternatives.length === 0 ? (
-            <div className="py-8 px-4 rounded-xl bg-[#F4F9FC] text-center text-xs text-[#475569]">
+            <div className="py-8 px-4 rounded-xl bg-[#F8FAFC] text-center text-xs text-[#475569]">
               {activeIngredient
                 ? `Belum ada obat pengganti dengan zat aktif ${activeIngredient} yang tersedia di cabang ini.`
                 : "Produk ini belum memiliki data zat aktif untuk pencocokan otomatis."}
@@ -875,12 +875,12 @@ export function AlternativesModal({
             alternatives.map((alt) => (
               <div
                 key={alt.id}
-                className="p-3.5 rounded-xl border border-[#E2E8F0] hover:border-[#00B4D8] bg-[#F4F9FC]/60 flex items-center justify-between gap-3"
+                className="p-3.5 rounded-xl border border-[#E2E8F0] hover:border-[#0B57D0] bg-[#F8FAFC]/80 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-1.5">
-                    <Pill className="w-3.5 h-3.5 text-[#0077B6] shrink-0" aria-hidden="true" />
-                    <p className="font-bold text-[#0B2545] text-xs truncate">{alt.name}</p>
+                    <Pill className="w-3.5 h-3.5 text-[#0B57D0] shrink-0" aria-hidden="true" />
+                    <p className="font-bold text-slate-900 text-xs truncate">{alt.name}</p>
                   </div>
                   <p className="text-[11px] text-[#475569]">
                     {alt.brand} • {alt.unit} •{" "}
@@ -889,7 +889,7 @@ export function AlternativesModal({
                     </span>
                   </p>
                   <div className="flex items-center gap-2 pt-0.5">
-                    <span className="font-extrabold text-[#0A4D7C] text-xs tabular-nums">
+                    <span className="font-extrabold text-[#0B57D0] text-xs tabular-nums">
                       {formatIDR(alt.sellPrice)}
                     </span>
                     <Badge
@@ -957,13 +957,13 @@ export function PosReceiptModal({
 
   return (
     <div
-      className={`fixed inset-0 z-[70] bg-[#0B3B60]/55 backdrop-blur-xs flex items-center justify-center p-4 ${
+      className={`fixed inset-0 z-[70] bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 ${
         hideForPrint ? "print-hidden" : ""
       }`}
     >
       <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between print-hidden">
-          <h4 className="font-bold text-[#0B3B60] text-sm">Struk Transaksi POS</h4>
+          <h4 className="font-bold text-slate-900 text-sm">Struk Transaksi POS</h4>
           <button
             type="button"
             onClick={onClose}
@@ -978,7 +978,7 @@ export function PosReceiptModal({
           className="font-mono text-xs text-slate-800 space-y-3 border border-dashed border-slate-300 p-4 rounded-xl bg-slate-50/70"
         >
           <div className="text-center border-b border-dashed border-slate-300 pb-2.5">
-            <p className="font-extrabold text-sm text-[#0B3B60]">HOPECARE APOTEK</p>
+            <p className="font-extrabold text-sm text-slate-900">HOPECARE APOTEK</p>
             <p className="text-[11px]">{transaction.branch?.name || branchName}</p>
             {(transaction.branch?.address || branchAddress) && (
               <p className="text-[10px] text-slate-500">
@@ -1031,7 +1031,7 @@ export function PosReceiptModal({
                   {item.qty} {item.unit} x {formatIDR(item.unitSellPrice)}
                 </p>
                 {item.dosageInstruction && (
-                  <p className="text-[10px] text-[#0A4D7C]">
+                  <p className="text-[10px] text-[#0B57D0]">
                     Aturan: {item.dosageInstruction}
                   </p>
                 )}
@@ -1056,7 +1056,7 @@ export function PosReceiptModal({
                 <span>{formatIDR(taxAmt)}</span>
               </div>
             )}
-            <div className="flex justify-between font-bold text-sm text-[#0B3B60] pt-1 border-t border-dashed border-slate-300">
+            <div className="flex justify-between font-bold text-sm text-slate-900 pt-1 border-t border-dashed border-slate-300">
               <span>TOTAL</span>
               <span>{formatIDR(totalAmt)}</span>
             </div>
@@ -1075,11 +1075,11 @@ export function PosReceiptModal({
           </div>
 
           <div className="text-center text-[10px] text-slate-600 pt-2 border-t border-dashed border-slate-300 space-y-1">
-            <p className="font-bold text-[#0B2545]">
+            <p className="font-bold text-slate-900">
               Barang yang sudah di beli tidak dapat di kembalikan
             </p>
             <div className="flex items-center justify-center gap-1 text-slate-500">
-              <ShieldCheck className="w-3 h-3 text-[#00A8C6]" />
+              <ShieldCheck className="w-3 h-3 text-[#0B57D0]" />
               <span>Terima kasih. Semoga lekas sembuh.</span>
             </div>
           </div>
@@ -1089,23 +1089,23 @@ export function PosReceiptModal({
           <button
             type="button"
             onClick={() => onOpenJournal(transaction)}
-            className="py-2.5 px-2 rounded-xl border border-slate-200 hover:border-[#00A8C6] text-[#0B3B60] text-xs font-bold flex items-center justify-center gap-1"
+            className="py-2.5 px-2 rounded-xl border border-slate-200 hover:border-[#0B57D0] text-slate-900 text-xs font-bold flex items-center justify-center gap-1"
           >
-            <BookOpen className="w-3.5 h-3.5 text-[#0A4D7C]" />
+            <BookOpen className="w-3.5 h-3.5 text-[#0B57D0]" />
             <span>Lihat Jurnal</span>
           </button>
           <button
             type="button"
             onClick={() => onOpenLabels(transaction)}
-            className="py-2.5 px-2 rounded-xl border border-slate-200 hover:border-[#00A8C6] text-[#0B3B60] text-xs font-bold flex items-center justify-center gap-1"
+            className="py-2.5 px-2 rounded-xl border border-slate-200 hover:border-[#0B57D0] text-slate-900 text-xs font-bold flex items-center justify-center gap-1"
           >
-            <Tag className="w-3.5 h-3.5 text-[#00A8C6]" />
+            <Tag className="w-3.5 h-3.5 text-[#0B57D0]" />
             <span>Cetak Etiket</span>
           </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="py-2.5 px-2 rounded-xl bg-[#0B3B60] hover:bg-[#0A4D7C] text-white text-xs font-bold flex items-center justify-center gap-1"
+            className="py-2.5 px-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white text-xs font-bold flex items-center justify-center gap-1"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Cetak Struk</span>

@@ -10,7 +10,6 @@ import {
   EyeOff,
   User,
   Loader2,
-  ShieldCheck,
   ArrowLeft,
   AlertCircle,
   ShoppingBag,
@@ -22,18 +21,6 @@ import {
   sanitizeLoginCallbackUrl,
 } from "@/lib/callback-url";
 import { canAccessReports } from "@/lib/session-token";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
 
 interface CustomerAuthFormProps {
   mode: "login" | "register";
@@ -49,7 +36,7 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   oauth_unverified_email:
     "Email pada akun Google Anda belum terverifikasi. Silakan gunakan akun Google dengan email terverifikasi.",
   oauth_not_configured:
-    "Supabase Auth (Google Sign-In) belum aktif. Tambahkan NEXT_PUBLIC_SUPABASE_URL dan NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (atau NEXT_PUBLIC_SUPABASE_ANON_KEY) di .env lalu aktifkan provider Google di Dashboard Supabase.",
+    "Layanan masuk dengan Google belum aktif di server. Silakan masuk menggunakan email dan kata sandi.",
   account_disabled:
     "Akun Anda sedang dinonaktifkan atau diblokir. Silakan hubungi layanan pelanggan HopeCare Apotek.",
   staff_portal_required:
@@ -99,12 +86,8 @@ export function CustomerAuthForm({
   const queryPortalStaff =
     searchParams.get("portal") === "staff" ||
     searchParams.get("role") === "staff";
-  const [portalMode, setPortalMode] = useState<"customer" | "staff">(
-    mode === "login" && (initialPortal === "staff" || queryPortalStaff)
-      ? "staff"
-      : "customer"
-  );
-  const isStaffPortal = mode === "login" && portalMode === "staff";
+  const isStaffPortal =
+    mode === "login" && (initialPortal === "staff" || queryPortalStaff);
 
   const reason = searchParams.get("reason");
   const isCheckoutFlow =
@@ -154,6 +137,13 @@ export function CustomerAuthForm({
       callbackUrl: safeCallbackUrl,
     });
     window.location.assign(`/api/auth/google?${params.toString()}`);
+  };
+
+  const handleForgotPassword = () => {
+    showToast(
+      "Silakan hubungi Apoteker / WhatsApp cabang HopeCare atau masuk menggunakan Google untuk reset kata sandi.",
+      "info"
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -253,341 +243,260 @@ export function CustomerAuthForm({
   };
 
   return (
-    <main className="flex-1 bg-[#F4F9FC] py-10 sm:py-14 px-4 flex items-center justify-center">
-      <div className="w-full max-w-[440px] space-y-4">
-        <div>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0077B6] hover:text-[#0B2545] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Kembali ke Beranda</span>
-          </Link>
-        </div>
+    <main className="flex-1 bg-[#F8FAFC] dark:bg-[#0A0F1C] py-10 sm:py-16 px-4 flex items-center justify-center">
+      <div className="max-w-md w-full">
+        <Link
+          href="/"
+          className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#0B57D0] dark:text-blue-400 hover:text-[#0947AD] hover:underline"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Kembali ke Beranda</span>
+        </Link>
 
-        <Card className="border-[#E2E8F0] shadow-md rounded-2xl overflow-hidden">
-          <CardHeader className="text-center pb-4 pt-7 px-6 sm:px-8 space-y-2.5">
-            <div className="w-12 h-12 rounded-2xl overflow-hidden border border-[#E2E8F0] bg-white mx-auto shadow-xs">
-              <img
-                src="/logo-hopecare.jpeg"
-                alt="HopeCare Apotek"
-                className="w-full h-full object-cover scale-125"
+        <div className="max-w-md w-full rounded-2xl bg-white dark:bg-[#11192B] border border-slate-200/80 dark:border-white/10 shadow-[0_8px_30px_rgba(15,23,42,0.06)] p-7 sm:p-8">
+          {/* Header Rata Tengah */}
+          <div className="text-center">
+            <img
+              src="/logo-hopecare.jpeg"
+              alt="HopeCare Apotek"
+              className="h-10 w-auto mx-auto mb-4 rounded-xl object-contain"
+            />
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {mode === "register"
+                ? "Daftar Akun HopeCare"
+                : "Masuk ke Akun HopeCare"}
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              {mode === "register"
+                ? "Buat akun untuk melanjutkan pesanan & tebus resep"
+                : "Masuk untuk melanjutkan pesanan & tebus resep"}
+            </p>
+          </div>
+
+          {isCheckoutFlow && (
+            <div className="mt-5 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200/70 dark:border-blue-500/20 text-slate-700 dark:text-slate-200 text-xs flex items-start gap-2.5">
+              <ShoppingBag
+                className="w-4 h-4 text-[#0B57D0] dark:text-blue-400 shrink-0 mt-0.5"
+                aria-hidden="true"
               />
+              <span className="leading-relaxed">
+                Akun diperlukan untuk melanjutkan pesanan.{" "}
+                {cartCount > 0
+                  ? `Keranjang Anda (${cartCount} item) tetap tersimpan.`
+                  : "Keranjang Anda tetap tersimpan setelah masuk."}
+              </span>
             </div>
+          )}
 
-            <div className="space-y-1">
-              <CardTitle className="text-xl font-extrabold text-[#0B2545] tracking-tight">
-                {mode === "register"
-                  ? "Daftar Akun Pasien"
-                  : isStaffPortal
-                  ? "Masuk Portal Internal"
-                  : "Masuk ke Akun HopeCare"}
-              </CardTitle>
-              <CardDescription className="text-xs text-[#475569] leading-relaxed">
-                {mode === "register"
-                  ? "Buat akun singkat untuk berbelanja obat BPOM dan melacak pengiriman."
-                  : isStaffPortal
-                  ? "Khusus Apoteker (SIPA), Kasir / Admin Cabang, dan Owner menggunakan akun resmi."
-                  : "Masuk untuk melanjutkan pesanan, memantau pengiriman, dan mengelola profil Anda."}
-              </CardDescription>
+          {activeError && (
+            <div
+              role="alert"
+              className="mt-5 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-start gap-2"
+            >
+              <AlertCircle
+                className="w-4 h-4 shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <span className="leading-relaxed">{activeError}</span>
             </div>
+          )}
 
-            {mode === "login" && (
-              <div
-                role="tablist"
-                aria-label="Pilih mode masuk"
-                className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F4F9FC] border border-[#E2E8F0] text-xs"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={!isStaffPortal}
-                  onClick={() => {
-                    setPortalMode("customer");
-                    setFormError("");
-                  }}
-                  className={`py-2 px-3 rounded-lg font-bold transition-all ${
-                    !isStaffPortal
-                      ? "bg-white text-[#0B2545] shadow-2xs border border-[#E2E8F0]"
-                      : "text-[#64748B] hover:text-[#0B2545]"
-                  }`}
+          {/* Tombol Google (Utama di Atas) */}
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={handleGoogleSignIn}
+            className="w-full mt-6 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 py-2.5 px-4 text-sm font-medium text-slate-700 dark:text-slate-200 flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+          >
+            {googleLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0]" />
+            ) : (
+              <GoogleMark />
+            )}
+            <span>
+              {googleLoading
+                ? "Menghubungkan ke Google..."
+                : mode === "login"
+                ? "Masuk dengan Google"
+                : "Daftar dengan Google"}
+            </span>
+          </button>
+
+          {/* Divider Halus */}
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px flex-1 bg-slate-200/80 dark:bg-white/10" />
+            <span className="text-xs text-slate-400 whitespace-nowrap">
+              {mode === "login"
+                ? "atau masuk dengan email"
+                : "atau daftar dengan email"}
+            </span>
+            <div className="h-px flex-1 bg-slate-200/80 dark:bg-white/10" />
+          </div>
+
+          {/* Form Email & Kata Sandi */}
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            {mode === "register" && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="auth-name"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
-                  Pelanggan
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={isStaffPortal}
-                  onClick={() => {
-                    setPortalMode("staff");
-                    setFormError("");
-                  }}
-                  className={`py-2 px-3 rounded-lg font-bold transition-all ${
-                    isStaffPortal
-                      ? "bg-[#0B2545] text-white shadow-2xs"
-                      : "text-[#64748B] hover:text-[#0B2545]"
-                  }`}
-                >
-                  Staf / Internal
-                </button>
-              </div>
-            )}
-          </CardHeader>
-
-          <CardContent className="px-6 sm:px-8 pb-6 space-y-5">
-            {isStaffPortal && (
-              <div className="p-3 rounded-xl bg-[#F4F9FC] border border-[#0077B6]/20 text-[#0B2545] text-[11px] flex items-start gap-2.5">
-                <ShieldCheck
-                  className="w-4 h-4 text-[#0077B6] shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-                <span className="leading-relaxed">
-                  <strong>Mode Staf / Internal:</strong> Gunakan email resmi
-                  perusahaan untuk mengakses Kasir POS, Verifikasi Resep,
-                  Inventori, atau Laporan Keuangan.
-                </span>
+                  Nama Lengkap
+                </label>
+                <div className="relative">
+                  <User
+                    className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="auth-name"
+                    name="name"
+                    type="text"
+                    autoComplete="name"
+                    required
+                    disabled={isBusy}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Contoh: Hendra Darmadi"
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0 transition-colors"
+                  />
+                </div>
               </div>
             )}
 
-            {!isStaffPortal && isReportFlow && (
-              <div className="p-3 rounded-xl bg-[#F4F9FC] border border-[#0077B6]/25 text-[#0B2545] text-xs flex items-start gap-2.5">
-                <ShieldCheck
-                  className="w-4 h-4 text-[#0077B6] shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-                <span className="leading-relaxed">
-                  <strong>Akses Laporan Keuangan:</strong> Masuk dengan akun{" "}
-                  <strong>Admin / Owner / Kasir</strong> yang berwenang untuk
-                  membuka halaman laporan.
-                </span>
-              </div>
-            )}
-
-            {!isStaffPortal && isCheckoutFlow && (
-              <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-[#0B2545] text-xs flex items-start gap-2.5">
-                <ShoppingBag
-                  className="w-4 h-4 text-[#0077B6] shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-                <span className="leading-relaxed">
-                  <strong>Akun diperlukan untuk melanjutkan pesanan.</strong>{" "}
-                  {cartCount > 0
-                    ? `Isi keranjang Anda (${cartCount} item) tetap tersimpan selama proses masuk.`
-                    : "Isi keranjang Anda tetap tersimpan setelah masuk."}
-                </span>
-              </div>
-            )}
-
-            {activeError && (
-              <div
-                role="alert"
-                className="p-3 rounded-xl bg-[#FEE2E2]/80 border border-[#FECACA] text-[#B91C1C] text-xs font-medium flex items-start gap-2"
+            <div className="space-y-1.5">
+              <label
+                htmlFor="auth-email"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
-                <AlertCircle
-                  className="w-4 h-4 shrink-0 mt-0.5"
+                Alamat Email
+              </label>
+              <div className="relative">
+                <Mail
+                  className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
                 />
-                <span className="leading-relaxed">{activeError}</span>
-              </div>
-            )}
-
-            {!isStaffPortal && (
-              <>
-                {/* Google SSO Button */}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="lg"
+                <input
+                  id="auth-email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  required
                   disabled={isBusy}
-                  onClick={handleGoogleSignIn}
-                  className="w-full h-11 rounded-xl border-[#CBD5E1] bg-white hover:bg-[#F4F9FC] text-[#0B2545] font-semibold text-xs sm:text-[13px] shadow-2xs"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Contoh: nama@email.com"
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0 transition-colors"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="auth-password"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Kata Sandi
+              </label>
+              <div className="relative">
+                <Lock
+                  className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id="auth-password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={
+                    mode === "login" ? "current-password" : "new-password"
+                  }
+                  required
+                  disabled={isBusy}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={
+                    mode === "login"
+                      ? "Masukkan kata sandi"
+                      : "Minimal 6 karakter"
+                  }
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] pl-10 pr-10 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0 transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={
+                    showPassword
+                      ? "Sembunyikan kata sandi"
+                      : "Tampilkan kata sandi"
+                  }
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
                 >
-                  {googleLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-[#0077B6]" />
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" aria-hidden="true" />
                   ) : (
-                    <GoogleMark />
+                    <Eye className="w-4 h-4" aria-hidden="true" />
                   )}
-                  <span>
-                    {googleLoading
-                      ? "Menghubungkan ke Google..."
-                      : mode === "login"
-                      ? "Masuk dengan Google"
-                      : "Daftar dengan Google"}
-                  </span>
-                </Button>
-
-                <div className="relative flex items-center">
-                  <Separator className="flex-1" />
-                  <span className="px-3 text-[11px] font-medium text-[#64748B] uppercase tracking-wider">
-                    atau dengan email
-                  </span>
-                  <Separator className="flex-1" />
-                </div>
-              </>
-            )}
-
-            {/* Email + Password Form */}
-            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-              {mode === "register" && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="auth-name">Nama Lengkap</Label>
-                  <div className="relative">
-                    <User
-                      className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <Input
-                      id="auth-name"
-                      name="name"
-                      type="text"
-                      autoComplete="name"
-                      required
-                      disabled={isBusy}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="Contoh: Bpk. Hendra Darmadi"
-                      className="pl-10 bg-[#F4F9FC]/60 focus:bg-white"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <Label htmlFor="auth-email">Alamat Email</Label>
-                <div className="relative">
-                  <Mail
-                    className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    id="auth-email"
-                    name="email"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    disabled={isBusy}
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nama@email.com"
-                    className="pl-10 bg-[#F4F9FC]/60 focus:bg-white"
-                  />
-                </div>
+                </button>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="auth-password">Kata Sandi</Label>
-                <div className="relative">
-                  <Lock
-                    className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    id="auth-password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete={
-                      mode === "login" ? "current-password" : "new-password"
-                    }
-                    required
-                    disabled={isBusy}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={
-                      mode === "login"
-                        ? "Masukkan kata sandi Anda"
-                        : "Minimal 6 karakter"
-                    }
-                    className="pl-10 pr-10 bg-[#F4F9FC]/60 focus:bg-white"
-                  />
+              {mode === "login" && (
+                <div className="flex justify-end pt-0.5">
                   <button
                     type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={
-                      showPassword
-                        ? "Sembunyikan kata sandi"
-                        : "Tampilkan kata sandi"
-                    }
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#64748B] hover:text-[#0B2545] transition-colors"
+                    onClick={handleForgotPassword}
+                    className="text-xs font-medium text-[#0B57D0] dark:text-blue-400 hover:text-[#0947AD] hover:underline"
                   >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="w-4 h-4" aria-hidden="true" />
-                    )}
+                    Lupa kata sandi?
                   </button>
                 </div>
-              </div>
+              )}
+            </div>
 
-              <Button
-                type="submit"
-                variant="cta"
-                size="lg"
-                disabled={isBusy}
-                className="w-full h-11 rounded-xl text-sm font-bold shadow-sm"
-              >
-                {submitting && (
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                )}
-                <span>
-                  {submitting
-                    ? mode === "login"
-                      ? "Memproses Masuk..."
-                      : "Mendaftarkan Akun..."
-                    : isStaffPortal
-                    ? "Masuk ke Portal Internal"
-                    : mode === "login"
-                    ? isCheckoutFlow
-                      ? "Masuk & Lanjut Checkout"
-                      : "Masuk"
-                    : isCheckoutFlow
-                    ? "Daftar & Lanjut Checkout"
-                    : "Daftar Sekarang"}
-                </span>
-              </Button>
-            </form>
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="w-full mt-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] active:scale-[0.99] text-white font-semibold text-sm py-3 flex items-center justify-center gap-2 transition disabled:opacity-50"
+            >
+              {submitting && (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              )}
+              <span>
+                {submitting
+                  ? mode === "login"
+                    ? "Memproses..."
+                    : "Mendaftar..."
+                  : mode === "login"
+                  ? "Masuk"
+                  : "Daftar Sekarang"}
+              </span>
+            </button>
+          </form>
 
-            {isStaffPortal ? (
-              <p className="text-center text-[11px] text-[#64748B] pt-1">
-                Akun staf dikelola oleh Admin Pusat. Tidak ada pendaftaran publik.
-              </p>
+          {/* Penutup Kartu */}
+          <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
+            {mode === "login" ? (
+              <>
+                Belum punya akun?{" "}
+                <Link
+                  href={altAuthHref}
+                  className="font-semibold text-[#0B57D0] dark:text-blue-400 hover:text-[#0947AD] hover:underline"
+                >
+                  Daftar Sekarang
+                </Link>
+              </>
             ) : (
-              <p className="text-center text-xs text-[#475569] pt-1">
-                {mode === "login" ? (
-                  <>
-                    Belum punya akun?{" "}
-                    <Link
-                      href={altAuthHref}
-                      className="font-bold text-[#0077B6] hover:text-[#0B2545] underline underline-offset-4"
-                    >
-                      Daftar Sekarang
-                    </Link>
-                  </>
-                ) : (
-                  <>
-                    Sudah punya akun?{" "}
-                    <Link
-                      href={altAuthHref}
-                      className="font-bold text-[#0077B6] hover:text-[#0B2545] underline underline-offset-4"
-                    >
-                      Masuk di sini
-                    </Link>
-                  </>
-                )}
-              </p>
+              <>
+                Sudah punya akun?{" "}
+                <Link
+                  href={altAuthHref}
+                  className="font-semibold text-[#0B57D0] dark:text-blue-400 hover:text-[#0947AD] hover:underline"
+                >
+                  Masuk
+                </Link>
+              </>
             )}
-          </CardContent>
-
-          <CardFooter className="px-6 sm:px-8 py-3.5 text-[11px] text-[#475569] flex items-center gap-2">
-            <ShieldCheck
-              className="w-4 h-4 text-[#0077B6] shrink-0"
-              aria-hidden="true"
-            />
-            <span>
-              Data pesanan dan riwayat resep terlindungi enkripsi privasi
-              layanan farmasi.
-            </span>
-          </CardFooter>
-        </Card>
+          </p>
+        </div>
       </div>
     </main>
   );

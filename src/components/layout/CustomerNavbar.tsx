@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { motion } from "framer-motion";
 import {
   User,
   MapPin,
@@ -11,6 +12,7 @@ import {
   Receipt,
   Menu,
   X,
+  ShoppingCart,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import {
@@ -27,7 +29,6 @@ import {
 const NAV_LINKS = [
   { href: "/katalog", label: "Katalog" },
   { href: "/lokasi", label: "Cabang" },
-  { href: "/pesanan", label: "Lacak" },
 ];
 
 export function CustomerNavbar() {
@@ -39,6 +40,8 @@ export function CustomerNavbar() {
     branches,
     activeBranchId,
     setActiveBranchId,
+    cartCount,
+    setIsCartOpen,
     openChat,
   } = useHopeCare();
 
@@ -155,19 +158,19 @@ export function CustomerNavbar() {
             </nav>
           </div>
 
-          {/* RIGHT: Branch Selector Dropdown + Primary "Masuk" Button (or Account Menu) */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {/* RIGHT: Branch Selector + Cart Button + Profile / "Masuk" */}
+          <div className="flex items-center gap-2 shrink-0">
             {/* Branch selector */}
-            <div className="hidden sm:flex items-center gap-1.5 pl-3 pr-2 min-h-[40px] rounded-full border border-[var(--border-control)]/45 bg-[var(--surface-subtle)]/55 text-xs focus-within:outline focus-within:outline-2 focus-within:outline-[var(--action-primary)] focus-within:outline-offset-2">
+            <div className="hidden sm:flex items-center gap-1.5 pl-3 pr-2 h-9 rounded-full border border-slate-200/80 dark:border-white/15 bg-white dark:bg-[#11192B] text-xs focus-within:border-[#0B57D0] transition-colors">
               <MapPin
-                className="w-3.5 h-3.5 text-[var(--action-primary)] shrink-0"
+                className="w-3.5 h-3.5 text-[#0B57D0] dark:text-blue-400 shrink-0"
                 aria-hidden="true"
               />
               <select
                 aria-label="Pilih Cabang HopeCare"
                 value={activeBranchId}
                 onChange={(e) => setActiveBranchId(e.target.value)}
-                className="bg-transparent text-[var(--text-primary)] font-semibold text-xs focus:outline-none cursor-pointer pr-1"
+                className="bg-transparent text-slate-800 dark:text-slate-100 font-semibold text-xs !outline-none cursor-pointer pr-1"
               >
                 {branches.map((b) => (
                   <option
@@ -181,6 +184,30 @@ export function CustomerNavbar() {
               </select>
             </div>
 
+            {/* Cart Pill Button */}
+            <button
+              type="button"
+              onClick={() => setIsCartOpen(true)}
+              aria-label={`Keranjang (${cartCount} item)`}
+              className="relative inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-full border border-slate-200/80 dark:border-white/15 bg-white dark:bg-[#11192B] hover:border-[#0B57D0]/40 hover:bg-blue-50/50 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+            >
+              <ShoppingCart
+                className="w-4 h-4 text-slate-600 dark:text-slate-300"
+                aria-hidden="true"
+              />
+              {cartCount > 0 && (
+                <motion.span
+                  key={cartCount}
+                  initial={{ scale: 0.7 }}
+                  animate={{ scale: 1 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 24 }}
+                  className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#0B57D0] text-white text-[10px] font-bold leading-none tabular-nums"
+                >
+                  {cartCount}
+                </motion.span>
+              )}
+            </button>
+
             {/* Primary "Masuk" button / Authenticated Customer Dropdown */}
             {customerUser ? (
               <div className="relative" ref={accountDropdownRef}>
@@ -189,9 +216,9 @@ export function CustomerNavbar() {
                   onClick={() => setAccountOpen((prev) => !prev)}
                   aria-expanded={accountOpen}
                   aria-label={`Menu akun ${customerUser.name}`}
-                  className="flex items-center gap-2 min-h-[40px] pl-1.5 pr-3 rounded-full border border-[var(--border-control)]/45 bg-[var(--surface-subtle)]/55 hover:bg-[var(--surface-subtle)] text-[var(--text-primary)] transition-colors duration-150"
+                  className="flex items-center gap-2 h-9 pl-1.5 pr-3 rounded-full border border-slate-200/80 dark:border-white/15 bg-white dark:bg-[#11192B] hover:border-[#0B57D0]/40 hover:bg-blue-50/50 dark:hover:bg-white/10 text-slate-800 dark:text-slate-100 transition-colors duration-150"
                 >
-                  <span className="w-7 h-7 rounded-full bg-[var(--action-primary)] text-white flex items-center justify-center font-bold text-[11px] overflow-hidden shrink-0">
+                  <span className="w-6 h-6 rounded-full bg-[#0B57D0] text-white flex items-center justify-center font-bold text-[10px] overflow-hidden shrink-0">
                     {customerUser.avatarUrl ? (
                       <img
                         src={customerUser.avatarUrl}
@@ -207,7 +234,7 @@ export function CustomerNavbar() {
                     {customerUser.name.split(" ")[0]}
                   </span>
                   <ChevronDown
-                    className={`hidden sm:block w-3.5 h-3.5 text-[var(--text-secondary)] transition-transform duration-150 ${
+                    className={`hidden sm:block w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
                       accountOpen ? "rotate-180" : ""
                     }`}
                     aria-hidden="true"
@@ -269,7 +296,7 @@ export function CustomerNavbar() {
             ) : (
               <Link
                 href={loginHref}
-                className="inline-flex items-center justify-center min-h-[40px] px-5 rounded-full bg-[#0F172A] text-white dark:bg-white dark:text-[#0F172A] hover:opacity-90 active:scale-[0.98] font-semibold text-xs whitespace-nowrap transition duration-150"
+                className="inline-flex items-center justify-center h-9 px-5 rounded-full bg-[#0B57D0] hover:bg-[#0947AD] active:scale-[0.98] text-white font-semibold text-xs whitespace-nowrap transition duration-150"
               >
                 Masuk
               </Link>

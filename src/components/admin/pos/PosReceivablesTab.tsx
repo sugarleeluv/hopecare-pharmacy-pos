@@ -151,7 +151,7 @@ export function PosReceivablesTab({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-2xl p-4 border border-slate-200">
           <p className="text-[11px] font-semibold text-slate-500">Total Piutang Aktif (1-103)</p>
-          <p className="text-lg font-extrabold text-[#0B3B60] tabular-nums mt-1">
+          <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
             {formatIDR(summary.totalOpen)}
           </p>
         </div>
@@ -179,9 +179,9 @@ export function PosReceivablesTab({
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#0A4D7C]" />
+            <FileText className="w-4 h-4 text-[#0B57D0]" />
             <div>
-              <h3 className="font-bold text-[#0B3B60] text-sm">
+              <h3 className="font-bold text-slate-900 text-sm">
                 Kartu Piutang Instansi &amp; Klinik ({branchName})
               </h3>
               <p className="text-[11px] text-slate-500">
@@ -198,8 +198,8 @@ export function PosReceivablesTab({
                 onClick={() => setStatusFilter(st)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
                   statusFilter === st
-                    ? "bg-[#0B3B60] text-white"
-                    : "bg-slate-100 text-slate-600 hover:text-[#0B3B60]"
+                    ? "bg-[#0B57D0] text-white"
+                    : "bg-slate-100 text-slate-600 hover:text-slate-900"
                 }`}
               >
                 {st === "OPEN" ? "Belum Lunas" : st === "PAID" ? "Lunas" : "Semua"}
@@ -208,7 +208,7 @@ export function PosReceivablesTab({
             <button
               type="button"
               onClick={loadReceivables}
-              className="p-2 rounded-xl bg-[#F4F8FB] text-[#0A4D7C] hover:bg-slate-200/70"
+              className="p-2 rounded-xl bg-[#F8FAFC] text-[#0B57D0] hover:bg-slate-200/70"
               title="Muat ulang piutang"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -224,7 +224,7 @@ export function PosReceivablesTab({
           ) : (
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#F4F8FB] border-b border-slate-200 text-slate-600">
+                <tr className="bg-[#F8FAFC] border-b border-slate-200 text-slate-600">
                   <th className="text-left px-4 py-3 font-semibold">Faktur &amp; Klien</th>
                   <th className="text-left px-4 py-3 font-semibold">Jatuh Tempo</th>
                   <th className="text-left px-4 py-3 font-semibold">Umur Piutang</th>
@@ -247,7 +247,7 @@ export function PosReceivablesTab({
                   return (
                     <tr key={r.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
-                        <p className="font-bold text-[#0B3B60]">{r.clientName}</p>
+                        <p className="font-bold text-slate-900">{r.clientName}</p>
                         <p className="text-[11px] text-slate-500 font-mono">
                           {r.transaction?.invoiceNumber || "-"}
                           {r.clientContact ? ` • ${r.clientContact}` : ""}
@@ -264,13 +264,13 @@ export function PosReceivablesTab({
                           {r.agingBucket} ({r.daysElapsed} hr)
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-semibold text-[#0B3B60] tabular-nums">
+                      <td className="px-4 py-3 text-right font-semibold text-slate-900 tabular-nums">
                         {formatIDR(r.totalAmount)}
                       </td>
                       <td className="px-4 py-3 text-right text-emerald-700 font-semibold tabular-nums">
                         {formatIDR(r.paidAmount)}
                       </td>
-                      <td className="px-4 py-3 text-right font-extrabold text-[#0B3B60] tabular-nums">
+                      <td className="px-4 py-3 text-right font-extrabold text-slate-900 tabular-nums">
                         {formatIDR(r.remainingAmount)}
                       </td>
                       <td className="px-4 py-3 text-center">
@@ -333,9 +333,9 @@ export function PosReceivablesTab({
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="p-3 rounded-xl bg-[#F4F9FC] border border-[#E2E8F0] flex justify-between text-xs">
+              <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex justify-between text-xs">
                 <span className="text-[#475569]">Sisa Tagihan Piutang</span>
-                <span className="font-extrabold text-[#0B2545] tabular-nums">
+                <span className="font-extrabold text-slate-900 tabular-nums">
                   {formatIDR(activePayTarget.remainingAmount)}
                 </span>
               </div>

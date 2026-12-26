@@ -62,7 +62,7 @@ export const OFFICIAL_BRANCHES: OfficialBranchInfo[] = [
     mapsUrl: "https://maps.app.goo.gl/UXeKes2c2ntAFYfX8",
     siaNumber: "449.2/Apt-BYM/2026",
     pharmacistName: "apt. Dimas Prasetyo, S.Farm.",
-    sipaNumber: "19910821/SIPA_33.74/2023/1184",
+    sipaNumber: "19931204/SIPA-33.74/2021/2045",
   },
   {
     code: "YK",

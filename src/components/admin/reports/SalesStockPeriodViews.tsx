@@ -79,19 +79,19 @@ export function SalesSummaryView({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-2xl p-4 border border-slate-200">
           <p className="text-[11px] font-semibold text-slate-500">Total Transaksi</p>
-          <p className="text-lg font-extrabold text-[#0B3B60] tabular-nums mt-1">
+          <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
             {data.totals.txCount} Nota
           </p>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-slate-200">
           <p className="text-[11px] font-semibold text-slate-500">Omzet Bruto</p>
-          <p className="text-lg font-extrabold text-[#0B3B60] tabular-nums mt-1">
+          <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
             {formatIDR(data.totals.grossSales)}
           </p>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-slate-200">
           <p className="text-[11px] font-semibold text-slate-500">Omzet Bersih</p>
-          <p className="text-lg font-extrabold text-[#0A4D7C] tabular-nums mt-1">
+          <p className="text-lg font-extrabold text-[#0B57D0] tabular-nums mt-1">
             {formatIDR(data.totals.netSales)}
           </p>
         </div>
@@ -118,8 +118,8 @@ export function SalesSummaryView({
             onClick={() => onSubTabChange(t.id)}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
               subTab === t.id
-                ? "bg-[#0B3B60] text-white"
-                : "text-slate-600 hover:bg-[#F4F8FB]"
+                ? "bg-[#0B57D0] text-white"
+                : "text-slate-600 hover:bg-[#F8FAFC]"
             }`}
           >
             {t.label}
@@ -132,7 +132,7 @@ export function SalesSummaryView({
           {subTab === "branch" && (
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#0B3B60] text-white">
+                <tr className="bg-[#0B57D0] text-white">
                   <th className="text-left px-4 py-3 font-semibold">Cabang</th>
                   <th className="text-right px-4 py-3 font-semibold">Transaksi</th>
                   <th className="text-right px-4 py-3 font-semibold">Omzet Bruto</th>
@@ -152,7 +152,7 @@ export function SalesSummaryView({
                 ) : (
                   data.byBranch.map((b) => (
                     <tr key={b.branchId} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-bold text-[#0B3B60]">
+                      <td className="px-4 py-3 font-bold text-slate-900">
                         {b.branchName}{" "}
                         <span className="text-[11px] font-mono text-slate-400">
                           ({b.branchCode})
@@ -166,7 +166,7 @@ export function SalesSummaryView({
                       <td className="px-4 py-3 text-right text-rose-600">
                         -{formatIDR(b.returns)}
                       </td>
-                      <td className="px-4 py-3 text-right font-extrabold text-[#0A4D7C]">
+                      <td className="px-4 py-3 text-right font-extrabold text-[#0B57D0]">
                         {formatIDR(b.netSales)}
                       </td>
                       <td className="px-4 py-3 text-right font-bold text-emerald-700">
@@ -182,7 +182,7 @@ export function SalesSummaryView({
           {subTab === "cashier" && (
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#0B3B60] text-white">
+                <tr className="bg-[#0B57D0] text-white">
                   <th className="text-left px-4 py-3 font-semibold">Nama Kasir / Kanal</th>
                   <th className="text-right px-4 py-3 font-semibold">Jumlah Transaksi</th>
                   <th className="text-right px-4 py-3 font-semibold">Omzet Bruto</th>
@@ -200,13 +200,13 @@ export function SalesSummaryView({
                 ) : (
                   data.byCashier.map((c) => (
                     <tr key={c.cashierName} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-bold text-[#0B3B60]">{c.cashierName}</td>
+                      <td className="px-4 py-3 font-bold text-slate-900">{c.cashierName}</td>
                       <td className="px-4 py-3 text-right">{c.txCount}</td>
                       <td className="px-4 py-3 text-right">{formatIDR(c.grossSales)}</td>
                       <td className="px-4 py-3 text-right text-rose-600">
                         -{formatIDR(c.discount)}
                       </td>
-                      <td className="px-4 py-3 text-right font-extrabold text-[#0A4D7C]">
+                      <td className="px-4 py-3 text-right font-extrabold text-[#0B57D0]">
                         {formatIDR(c.netSales)}
                       </td>
                     </tr>
@@ -219,7 +219,7 @@ export function SalesSummaryView({
           {subTab === "payment" && (
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#0B3B60] text-white">
+                <tr className="bg-[#0B57D0] text-white">
                   <th className="text-left px-4 py-3 font-semibold">Metode Pembayaran</th>
                   <th className="text-right px-4 py-3 font-semibold">Jumlah Transaksi</th>
                   <th className="text-right px-4 py-3 font-semibold">Omzet Bruto</th>
@@ -229,14 +229,14 @@ export function SalesSummaryView({
               <tbody className="divide-y divide-slate-100 tabular-nums">
                 {data.byPaymentMethod.map((p) => (
                   <tr key={p.paymentMethod} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-bold text-[#0B3B60]">
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#F4F8FB] border border-slate-200 font-mono text-[11px]">
+                    <td className="px-4 py-3 font-bold text-slate-900">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#F8FAFC] border border-slate-200 font-mono text-[11px]">
                         {p.paymentMethod}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">{p.txCount}</td>
                     <td className="px-4 py-3 text-right">{formatIDR(p.grossSales)}</td>
-                    <td className="px-4 py-3 text-right font-extrabold text-[#0A4D7C]">
+                    <td className="px-4 py-3 text-right font-extrabold text-[#0B57D0]">
                       {formatIDR(p.netSales)}
                     </td>
                   </tr>
@@ -248,7 +248,7 @@ export function SalesSummaryView({
           {subTab === "classification" && (
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#0B3B60] text-white">
+                <tr className="bg-[#0B57D0] text-white">
                   <th className="text-left px-4 py-3 font-semibold">Golongan Obat / Produk</th>
                   <th className="text-right px-4 py-3 font-semibold">Unit Terjual</th>
                   <th className="text-right px-4 py-3 font-semibold">Penjualan Bruto</th>
@@ -259,7 +259,7 @@ export function SalesSummaryView({
               <tbody className="divide-y divide-slate-100 tabular-nums">
                 {data.byClassification.map((cls) => (
                   <tr key={cls.classification} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-bold text-[#0B3B60]">
+                    <td className="px-4 py-3 font-bold text-slate-900">
                       {cls.classification}
                     </td>
                     <td className="px-4 py-3 text-right">{cls.qtySold}</td>
@@ -308,8 +308,8 @@ export function StockAndCardView({
             onClick={() => onSubTabChange("valuation")}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
               subTab === "valuation"
-                ? "bg-[#0B3B60] text-white"
-                : "text-slate-600 hover:bg-[#F4F8FB]"
+                ? "bg-[#0B57D0] text-white"
+                : "text-slate-600 hover:bg-[#F8FAFC]"
             }`}
           >
             Saldo &amp; Nilai Persediaan
@@ -319,8 +319,8 @@ export function StockAndCardView({
             onClick={() => onSubTabChange("card")}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
               subTab === "card"
-                ? "bg-[#0B3B60] text-white"
-                : "text-slate-600 hover:bg-[#F4F8FB]"
+                ? "bg-[#0B57D0] text-white"
+                : "text-slate-600 hover:bg-[#F8FAFC]"
             }`}
           >
             Kartu Stok per Produk
@@ -333,7 +333,7 @@ export function StockAndCardView({
             <select
               value={selectedProductId || stockCard.product?.id || ""}
               onChange={(e) => onProductIdChange(e.target.value)}
-              className="text-xs px-3 py-2 rounded-xl bg-white border border-slate-200 font-bold text-[#0B3B60] outline-none focus:border-[#00A8C6]"
+              className="text-xs px-3 py-2 rounded-xl bg-white border border-slate-200 font-bold text-slate-900 outline-none focus:border-[#0B57D0]"
             >
               {stockCard.products.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -351,7 +351,7 @@ export function StockAndCardView({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-white rounded-2xl p-4 border border-slate-200">
               <p className="text-[11px] font-semibold text-slate-500">Total Unit Fisik</p>
-              <p className="text-lg font-extrabold text-[#0B3B60] tabular-nums mt-1">
+              <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
                 {stockReport.summary.totalQty} Unit ({stockReport.summary.totalSku} Baris)
               </p>
             </div>
@@ -359,7 +359,7 @@ export function StockAndCardView({
               <p className="text-[11px] font-semibold text-slate-500">
                 Nilai Persediaan Fisik
               </p>
-              <p className="text-lg font-extrabold text-[#0A4D7C] tabular-nums mt-1">
+              <p className="text-lg font-extrabold text-[#0B57D0] tabular-nums mt-1">
                 {formatIDR(stockReport.summary.totalValuation)}
               </p>
             </div>
@@ -367,7 +367,7 @@ export function StockAndCardView({
               <p className="text-[11px] font-semibold text-slate-500">
                 Saldo Buku Besar (1-104)
               </p>
-              <p className="text-lg font-extrabold text-[#0B3B60] tabular-nums mt-1">
+              <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-1">
                 {formatIDR(stockReport.summary.ledgerInventoryBalance)}
               </p>
             </div>
@@ -389,7 +389,7 @@ export function StockAndCardView({
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-[#0B3B60] text-white">
+                  <tr className="bg-[#0B57D0] text-white">
                     <th className="text-left px-4 py-3 font-semibold">Cabang</th>
                     <th className="text-left px-4 py-3 font-semibold">SKU &amp; Nama Produk</th>
                     <th className="text-left px-4 py-3 font-semibold">Batch &amp; Exp</th>
@@ -401,11 +401,11 @@ export function StockAndCardView({
                 <tbody className="divide-y divide-slate-100 tabular-nums">
                   {stockReport.rows.map((r) => (
                     <tr key={r.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5 font-semibold text-[#0A4D7C]">
+                      <td className="px-4 py-2.5 font-semibold text-[#0B57D0]">
                         {r.branchName}
                       </td>
                       <td className="px-4 py-2.5">
-                        <p className="font-bold text-[#0B3B60]">{r.productName}</p>
+                        <p className="font-bold text-slate-900">{r.productName}</p>
                         <p className="text-[11px] text-slate-500">
                           {r.sku} • {r.unit} • {r.category}
                         </p>
@@ -420,27 +420,27 @@ export function StockAndCardView({
                               ? "text-rose-600"
                               : r.isLowStock
                               ? "text-amber-600"
-                              : "text-[#0B3B60]"
+                              : "text-slate-900"
                           }
                         >
                           {r.stockQty}
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-right">{formatIDR(r.unitCost)}</td>
-                      <td className="px-4 py-2.5 text-right font-extrabold text-[#0B3B60]">
+                      <td className="px-4 py-2.5 text-right font-extrabold text-slate-900">
                         {formatIDR(r.valuation)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="bg-[#F4F8FB] border-t-2 border-[#0B3B60]/20 font-extrabold text-[#0B3B60] tabular-nums">
+                  <tr className="bg-[#F8FAFC] border-t-2 border-[#0B57D0]/20 font-extrabold text-slate-900 tabular-nums">
                     <td colSpan={3} className="px-4 py-3 text-right">
                       TOTAL NILAI ASET PERSEDIAAN
                     </td>
                     <td className="px-4 py-3 text-right">{stockReport.summary.totalQty}</td>
                     <td className="px-4 py-3" />
-                    <td className="px-4 py-3 text-right text-[#0A4D7C]">
+                    <td className="px-4 py-3 text-right text-[#0B57D0]">
                       {formatIDR(stockReport.summary.totalValuation)}
                     </td>
                   </tr>
@@ -454,10 +454,10 @@ export function StockAndCardView({
       {/* TAB B: KARTU STOK PER PRODUK */}
       {subTab === "card" && stockCard && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-          <div className="px-5 py-3.5 bg-[#F4F8FB] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="px-5 py-3.5 bg-[#F8FAFC] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
-              <Boxes className="w-4 h-4 text-[#0A4D7C]" />
-              <span className="font-bold text-[#0B3B60]">
+              <Boxes className="w-4 h-4 text-[#0B57D0]" />
+              <span className="font-bold text-slate-900">
                 Kartu Stok:{" "}
                 {stockCard.product
                   ? `${stockCard.product.sku} — ${stockCard.product.name} (${stockCard.product.unit})`
@@ -466,7 +466,7 @@ export function StockAndCardView({
             </div>
             <div className="flex items-center gap-4 tabular-nums text-[11px]">
               <span>
-                Saldo Awal: <strong className="text-[#0B3B60]">{stockCard.openingQty}</strong>
+                Saldo Awal: <strong className="text-slate-900">{stockCard.openingQty}</strong>
               </span>
               <span>
                 Masuk: <strong className="text-emerald-700">+{stockCard.totalIn}</strong>
@@ -475,7 +475,7 @@ export function StockAndCardView({
                 Keluar: <strong className="text-rose-600">-{stockCard.totalOut}</strong>
               </span>
               <span>
-                Saldo Akhir: <strong className="text-[#0A4D7C]">{stockCard.closingQty}</strong>
+                Saldo Akhir: <strong className="text-[#0B57D0]">{stockCard.closingQty}</strong>
               </span>
             </div>
           </div>
@@ -483,7 +483,7 @@ export function StockAndCardView({
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#0B3B60] text-white">
+                <tr className="bg-[#0B57D0] text-white">
                   <th className="text-left px-4 py-3 font-semibold">Tanggal</th>
                   <th className="text-left px-4 py-3 font-semibold">Cabang</th>
                   <th className="text-left px-4 py-3 font-semibold">Tipe Mutasi</th>
@@ -495,7 +495,7 @@ export function StockAndCardView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 tabular-nums">
-                <tr className="bg-[#F4F8FB] font-bold text-[#0B3B60]">
+                <tr className="bg-[#F8FAFC] font-bold text-slate-900">
                   <td colSpan={4} className="px-4 py-2.5">
                     Saldo Awal Periode
                   </td>
@@ -516,17 +516,17 @@ export function StockAndCardView({
                       <td className="px-4 py-2.5 text-[11px] text-slate-600 whitespace-nowrap">
                         {formatDateTimeWIB(m.createdAt)}
                       </td>
-                      <td className="px-4 py-2.5 font-semibold text-[#0A4D7C]">
+                      <td className="px-4 py-2.5 font-semibold text-[#0B57D0]">
                         {m.branchName}
                       </td>
                       <td className="px-4 py-2.5">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-[#0B3B60] font-bold text-[10px]">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-900 font-bold text-[10px]">
                           {m.type}
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-slate-600">
                         {m.referenceId ? (
-                          <span className="font-mono font-semibold text-[#0B3B60] mr-1.5">
+                          <span className="font-mono font-semibold text-slate-900 mr-1.5">
                             [{m.referenceId}]
                           </span>
                         ) : null}
@@ -539,7 +539,7 @@ export function StockAndCardView({
                         {m.qtyOut > 0 ? `-${m.qtyOut}` : "-"}
                       </td>
                       <td className="px-4 py-2.5 text-right">{formatIDR(m.unitCost)}</td>
-                      <td className="px-4 py-2.5 text-right font-extrabold text-[#0B3B60]">
+                      <td className="px-4 py-2.5 text-right font-extrabold text-slate-900">
                         {m.runningQty}
                       </td>
                     </tr>
@@ -685,13 +685,13 @@ export function PeriodsAndCorrectionView({
     <div className="space-y-4">
       <div className="bg-white rounded-2xl p-5 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h4 className="font-bold text-[#0B3B60] text-sm">
+          <h4 className="font-bold text-slate-900 text-sm">
             Manajemen Periode Akuntansi &amp; Kunci Jurnal
           </h4>
           <p className="text-xs text-slate-500 mt-0.5">
             Periode berstatus <strong>CLOSED</strong> mengunci seluruh transaksi penjualan,
             retur, restock, dan beban baru pada bulan tersebut via{" "}
-            <code className="font-mono text-[#0A4D7C]">assertPeriodOpen</code>.
+            <code className="font-mono text-[#0B57D0]">assertPeriodOpen</code>.
           </p>
         </div>
 
@@ -701,9 +701,9 @@ export function PeriodsAndCorrectionView({
             setCorrBranchId(defaultBranchId || branches[0]?.id || "");
             setCorrectionOpen(true);
           }}
-          className="px-4 py-2.5 rounded-xl bg-[#0B3B60] hover:bg-[#0A4D7C] text-white text-xs font-bold inline-flex items-center gap-1.5 print-hidden"
+          className="px-4 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white text-xs font-bold inline-flex items-center gap-1.5 print-hidden"
         >
-          <FilePenLine className="w-4 h-4 text-[#00A8C6]" />
+          <FilePenLine className="w-4 h-4 text-[#0B57D0]" />
           <span>Buat Jurnal Koreksi</span>
         </button>
       </div>
@@ -712,7 +712,7 @@ export function PeriodsAndCorrectionView({
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="bg-[#0B3B60] text-white">
+              <tr className="bg-[#0B57D0] text-white">
                 <th className="text-left px-4 py-3 font-semibold">Periode Bulan</th>
                 <th className="text-left px-4 py-3 font-semibold">Cabang</th>
                 <th className="text-center px-4 py-3 font-semibold">Status</th>
@@ -728,8 +728,8 @@ export function PeriodsAndCorrectionView({
                     key={`${p.branchId}-${p.year}-${p.month}`}
                     className="hover:bg-slate-50/70"
                   >
-                    <td className="px-4 py-3 font-bold text-[#0B3B60]">{monthLabel}</td>
-                    <td className="px-4 py-3 font-semibold text-[#0A4D7C]">
+                    <td className="px-4 py-3 font-bold text-slate-900">{monthLabel}</td>
+                    <td className="px-4 py-3 font-semibold text-[#0B57D0]">
                       {p.branchName}{" "}
                       <span className="text-[11px] font-mono text-slate-400">
                         ({p.branchCode})
@@ -797,7 +797,7 @@ export function PeriodsAndCorrectionView({
                   </AlertDialogTitle>
                   <AlertDialogDescription>
                     Cabang <strong>{closingTarget.branchName}</strong> akan dikunci oleh{" "}
-                    <code className="font-mono text-[#0A4D7C]">assertPeriodOpen</code>. Seluruh
+                    <code className="font-mono text-[#0B57D0]">assertPeriodOpen</code>. Seluruh
                     transaksi penjualan, retur, dan restock pada bulan tersebut tidak dapat
                     diubah lagi. Perbaikan selanjutnya hanya dapat dilakukan lewat{" "}
                     <strong>Jurnal Koreksi</strong> di periode aktif.
@@ -831,8 +831,8 @@ export function PeriodsAndCorrectionView({
       {/* CORRECTION JOURNAL MODAL (shadcn Dialog) */}
       <Dialog open={correctionOpen} onOpenChange={setCorrectionOpen}>
         <DialogContent className="sm:max-w-2xl max-h-[90vh] flex flex-col p-0 overflow-hidden gap-0">
-          <DialogHeader className="px-6 py-4 bg-[#F4F9FC] border-b border-[#E2E8F0]">
-            <DialogTitle className="text-sm font-bold text-[#0B2545]">
+          <DialogHeader className="px-6 py-4 bg-[#F8FAFC] border-b border-[#E2E8F0]">
+            <DialogTitle className="text-sm font-bold text-slate-900">
               Buat Jurnal Koreksi Resmi (isCorrection: true)
             </DialogTitle>
             <DialogDescription className="text-[11px] text-[#475569]">
@@ -849,7 +849,7 @@ export function PeriodsAndCorrectionView({
                     id="corr-branch"
                     value={corrBranchId}
                     onChange={(e) => setCorrBranchId(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#CBD5E1] bg-[#F4F9FC] font-semibold text-[#0B2545]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] font-semibold text-slate-900"
                   >
                     {branches.map((b) => (
                       <option key={b.id} value={b.id}>
@@ -894,7 +894,7 @@ export function PeriodsAndCorrectionView({
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#0B2545]">
+                  <span className="font-bold text-slate-900">
                     Baris Jurnal Debit &amp; Kredit
                   </span>
                   <Button
@@ -916,7 +916,7 @@ export function PeriodsAndCorrectionView({
                 {corrLines.map((line, idx) => (
                   <div
                     key={idx}
-                    className="grid grid-cols-12 gap-2 items-center bg-[#F4F9FC] p-2.5 rounded-xl border border-[#E2E8F0]"
+                    className="grid grid-cols-12 gap-2 items-center bg-[#F8FAFC] p-2.5 rounded-xl border border-[#E2E8F0]"
                   >
                     <select
                       value={line.accountCode}
@@ -927,7 +927,7 @@ export function PeriodsAndCorrectionView({
                           )
                         )
                       }
-                      className="col-span-5 h-8 px-2.5 rounded-lg bg-white border border-[#CBD5E1] font-semibold text-[#0B2545]"
+                      className="col-span-5 h-8 px-2.5 rounded-lg bg-white border border-[#CBD5E1] font-semibold text-slate-900"
                     >
                       {accounts.map((acc) => (
                         <option key={acc.id} value={acc.code}>

@@ -5,11 +5,9 @@ import { useRouter } from "next/navigation";
 import {
   MapPin,
   Clock,
-  Phone,
-  ExternalLink,
+  ArrowUpRight,
   MessageCircle,
-  ShoppingBag,
-  Store,
+  Check,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import type { BranchDTO } from "@/types/hopecare";
@@ -22,27 +20,27 @@ import {
 interface BranchLocationCardProps {
   branch: BranchDTO;
   showMap?: boolean;
-  compact?: boolean;
 }
 
 export function BranchLocationCard({
   branch,
   showMap = true,
-  compact = false,
 }: BranchLocationCardProps) {
   const router = useRouter();
-  const { setActiveBranchId } = useHopeCare();
+  const { activeBranchId, setActiveBranchId } = useHopeCare();
 
+  const isActive = branch.id === activeBranchId;
   const fallback =
     OFFICIAL_BRANCH_BY_CODE[branch.code as "SMG" | "BYM" | "YK"] ?? null;
+  const displayName = `HopeCare ${branch.shortName || fallback?.shortName || ""}`.trim();
   const address = branch.address || fallback?.address || "";
-  const city = branch.city || fallback?.city || "";
   const whatsapp = branch.whatsapp || branch.phone || fallback?.whatsapp || "";
   const waMe = formatWhatsappWaMe(whatsapp);
   const mapsUrl = branch.mapsUrl || fallback?.mapsUrl || "";
-  const operationalHours =
+  const rawHours =
     branch.operationalHours ||
     `${branch.openTime || "08:00"} - ${branch.closeTime || "21:00"} WIB`;
+  const formattedHours = rawHours.replace(/:/g, ".");
   const embedUrl =
     branch.mapsEmbedUrl && branch.mapsEmbedUrl.includes("output=embed")
       ? branch.mapsEmbedUrl
@@ -54,120 +52,102 @@ export function BranchLocationCard({
   };
 
   return (
-    <article className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col">
-      {/* Header */}
-      <div className="p-5 border-b border-slate-100 space-y-2.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="px-2 py-0.5 rounded-md bg-[#0B2545] text-white font-mono text-[11px] font-bold shrink-0">
-              {branch.code}
-            </span>
-            <span className="text-[11px] font-medium text-slate-500 truncate">
-              {city}
-            </span>
-          </div>
-          <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
-              branch.isCurrentlyOpen
-                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                : "bg-amber-50 text-amber-800 border border-amber-200"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`w-1.5 h-1.5 rounded-full ${
-                branch.isCurrentlyOpen ? "bg-emerald-500" : "bg-amber-500"
-              }`}
-            />
-            {branch.isCurrentlyOpen ? "Buka" : "Tutup"}
-          </span>
-        </div>
-
-        <h2 className="text-base font-extrabold text-[#0B2545] leading-snug flex items-center gap-2">
-          <Store className="w-4 h-4 text-[#0077B6] shrink-0" aria-hidden="true" />
-          <span>{branch.name}</span>
-        </h2>
-      </div>
-
-      {/* Map Embed */}
+    <article
+      className={`rounded-2xl bg-white dark:bg-[#11192B] border p-4 flex flex-col transition-all ${
+        isActive
+          ? "border-[#0B57D0] ring-1 ring-[#0B57D0]/20 shadow-[0_8px_28px_rgba(11,87,208,0.08)]"
+          : "border-slate-200/80 dark:border-white/10 shadow-[0_4px_20px_rgba(15,23,42,0.04)]"
+      }`}
+    >
+      {/* Map Area at Top */}
       {showMap && (
-        <div className="w-full h-48 bg-[#F4F8FB] border-b border-slate-100">
+        <div className="relative aspect-[16/10] w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800">
           <iframe
-            title={`Peta lokasi ${branch.name}`}
+            title={`Peta lokasi ${displayName}`}
             src={embedUrl}
             loading="lazy"
             referrerPolicy="no-referrer-when-downgrade"
             className="w-full h-full border-0"
           />
+          {mapsUrl && (
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="absolute top-2.5 right-2.5 rounded-lg bg-white/95 dark:bg-[#11192B]/95 backdrop-blur-xs px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-xs border border-slate-200/80 dark:border-white/15 hover:text-[#0B57D0] dark:hover:text-blue-400 transition-colors flex items-center gap-1"
+            >
+              <span>Buka Maps</span>
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            </a>
+          )}
         </div>
       )}
 
-      {/* Details */}
-      <div className="p-5 flex-1 flex flex-col justify-between gap-4 text-xs">
-        <div className="space-y-2.5 text-slate-600">
-          <div className="flex items-start gap-2.5">
-            <MapPin className="w-4 h-4 text-[#0077B6] shrink-0 mt-0.5" aria-hidden="true" />
-            <p className="leading-relaxed text-[#1E293B]">{address}</p>
-          </div>
+      {/* Header Kartu */}
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <h2 className="text-base font-bold text-slate-900 dark:text-white leading-snug truncate">
+          {displayName}
+        </h2>
 
-          <div className="flex items-center gap-2.5">
-            <Clock className="w-4 h-4 text-[#0077B6] shrink-0" aria-hidden="true" />
-            <span className="tabular-nums font-medium text-[#0B2545]">
-              Jam Operasional: {operationalHours}
-            </span>
-          </div>
+        <span
+          className={`rounded-full px-2.5 py-0.5 text-xs font-medium flex items-center gap-1.5 shrink-0 ${
+            branch.isCurrentlyOpen
+              ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
+              : "bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300"
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`w-1.5 h-1.5 rounded-full ${
+              branch.isCurrentlyOpen ? "bg-emerald-500" : "bg-amber-500"
+            }`}
+          />
+          <span>{branch.isCurrentlyOpen ? "Buka" : "Tutup"}</span>
+        </span>
+      </div>
 
-          <div className="flex items-center gap-2.5">
-            <Phone className="w-4 h-4 text-[#0077B6] shrink-0" aria-hidden="true" />
-            <span className="tabular-nums font-medium text-[#0B2545]">
-              WhatsApp: {whatsapp}
-            </span>
-          </div>
-
-          {!branch.isCurrentlyOpen && (
-            <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-              Cabang sedang tutup. Layanan pengambilan buka kembali pukul{" "}
-              {branch.openTime || "08:00"} WIB.
-            </p>
-          )}
+      {/* Detail Alamat & Jam Buka */}
+      <div className="mt-3 space-y-2 text-xs text-slate-600 dark:text-slate-400 flex-1">
+        <div className="flex items-start gap-2">
+          <MapPin
+            className="w-4 h-4 text-slate-400 shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <p className="leading-relaxed line-clamp-2">{address}</p>
         </div>
 
-        {/* Actions */}
-        <div className={`grid gap-2 pt-2 border-t border-slate-100 ${compact ? "grid-cols-2" : "grid-cols-1"}`}>
-          <div className="grid grid-cols-2 gap-2">
-            {mapsUrl && (
-              <a
-                href={mapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="py-2 px-3 rounded-xl border border-slate-200 hover:border-[#0077B6] bg-white hover:bg-[#F4F8FB] text-[#0B2545] font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-[#0077B6]" aria-hidden="true" />
-                <span>Google Maps</span>
-              </a>
-            )}
-            {waMe && (
-              <a
-                href={`https://wa.me/${waMe}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="py-2 px-3 rounded-xl border border-emerald-200 hover:border-emerald-400 bg-emerald-50/70 hover:bg-emerald-50 text-emerald-800 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition"
-              >
-                <MessageCircle className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                <span>Chat WhatsApp</span>
-              </a>
-            )}
-          </div>
+        <div className="flex items-center gap-2">
+          <Clock className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+          <span className="tabular-nums">{formattedHours}</span>
+        </div>
+      </div>
 
+      {/* Baris Tombol Aksi */}
+      <div className="mt-5 pt-1 grid grid-cols-2 gap-2.5">
+        {isActive ? (
+          <div className="rounded-xl bg-[#EBF2FF] dark:bg-[#0B57D0]/20 text-[#0B57D0] dark:text-blue-300 border border-[#0B57D0]/20 text-xs font-semibold py-2.5 px-3 flex items-center justify-center gap-1.5 cursor-default">
+            <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Cabang Aktif</span>
+          </div>
+        ) : (
           <button
             type="button"
             onClick={handleShopBranch}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#0B2545] hover:bg-[#0A4D7C] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition"
+            className="rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white text-xs font-semibold py-2.5 px-3 transition-colors"
           >
-            <ShoppingBag className="w-3.5 h-3.5 text-[#00B4D8]" aria-hidden="true" />
-            <span>Belanja di Cabang Ini</span>
+            Belanja di Cabang Ini
           </button>
-        </div>
+        )}
+
+        <a
+          href={waMe ? `https://wa.me/${waMe}` : "#"}
+          target={waMe ? "_blank" : undefined}
+          rel={waMe ? "noopener noreferrer" : undefined}
+          className="rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-medium py-2.5 px-3 flex items-center justify-center gap-1.5 transition-colors"
+        >
+          <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>WhatsApp</span>
+        </a>
       </div>
     </article>
   );

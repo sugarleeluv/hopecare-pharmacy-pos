@@ -3,34 +3,19 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
   X,
-  Store,
-  ChevronRight,
   SlidersHorizontal,
   Pill,
-  Plus,
   Check,
-  FileSignature,
   PackageSearch,
-  ArrowUpDown,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR } from "@/lib/format";
-import {
-  SYMPTOM_FILTERS,
-  CLASSIFICATION_FILTERS,
-  matchesSymptomFilter,
-  getProductDisplayMeta,
-  getStockDisplayMeta,
-  type DrugClassificationKey,
-} from "@/lib/catalog";
+import { matchesSymptomFilter } from "@/lib/catalog";
+import { toProductSlug } from "@/lib/product-details";
 import type { CatalogProductDTO } from "@/types/hopecare";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import {
   Sheet,
   SheetContent,
@@ -41,10 +26,18 @@ import {
 
 type SortOption = "relevant" | "price_asc" | "price_desc";
 
+const CATALOG_SYMPTOM_ITEMS = [
+  { key: "demam", label: "Demam & Nyeri" },
+  { key: "batuk", label: "Batuk & Flu" },
+  { key: "maag", label: "Lambung & Pencernaan" },
+  { key: "alergi", label: "Alergi" },
+  { key: "vitamin", label: "Vitamin & Suplemen" },
+  { key: "hipertensi", label: "Hipertensi" },
+] as const;
+
 export function CatalogView() {
   const searchParams = useSearchParams();
   const {
-    activeBranch,
     products,
     loadingProducts,
     addToCart,
@@ -53,9 +46,6 @@ export function CatalogView() {
   } = useHopeCare();
 
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
-  const [selectedClassifications, setSelectedClassifications] = useState<
-    DrugClassificationKey[]
-  >([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [onlyInStock, setOnlyInStock] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>("relevant");
@@ -70,11 +60,10 @@ export function CatalogView() {
     };
   }, []);
 
-  // Sync URL query params (?q=, ?gejala=, ?kategori=, ?golongan=)
+  // Sync URL query params (?q=, ?gejala=, ?kategori=)
   const qParam = searchParams.get("q");
   const gejalaParam = searchParams.get("gejala");
   const kategoriParam = searchParams.get("kategori");
-  const golonganParam = searchParams.get("golongan");
 
   useEffect(() => {
     if (qParam !== null) {
@@ -87,35 +76,20 @@ export function CatalogView() {
       const parsed = gejalaParam
         .split(",")
         .map((s) => s.trim().toLowerCase())
-        .filter((s) => SYMPTOM_FILTERS.some((f) => f.key === s));
+        .filter((s) => CATALOG_SYMPTOM_ITEMS.some((f) => f.key === s));
       setSelectedSymptoms(parsed);
-    } else if (gejalaParam === null && (kategoriParam || golonganParam)) {
+    } else if (gejalaParam === null && kategoriParam) {
       setSelectedSymptoms([]);
     }
-  }, [gejalaParam, kategoriParam, golonganParam]);
+  }, [gejalaParam, kategoriParam]);
 
   useEffect(() => {
     if (kategoriParam && kategoriParam !== "Semua Produk") {
       setSelectedCategory(kategoriParam);
-    } else if (kategoriParam === null && (gejalaParam || golonganParam)) {
+    } else if (kategoriParam === null && gejalaParam) {
       setSelectedCategory(null);
     }
-  }, [kategoriParam, gejalaParam, golonganParam]);
-
-  useEffect(() => {
-    if (golonganParam) {
-      const validKeys: DrugClassificationKey[] = ["bebas", "bebas_terbatas", "keras"];
-      const parsed = golonganParam
-        .split(",")
-        .map((s) => s.trim().toLowerCase())
-        .filter((s): s is DrugClassificationKey =>
-          validKeys.includes(s as DrugClassificationKey)
-        );
-      setSelectedClassifications(parsed);
-    } else if (golonganParam === null && (gejalaParam || kategoriParam)) {
-      setSelectedClassifications([]);
-    }
-  }, [golonganParam, gejalaParam, kategoriParam]);
+  }, [kategoriParam, gejalaParam]);
 
   const toggleSymptom = (key: string) => {
     setSelectedSymptoms((prev) =>
@@ -123,16 +97,9 @@ export function CatalogView() {
     );
   };
 
-  const toggleClassification = (key: DrugClassificationKey) => {
-    setSelectedClassifications((prev) =>
-      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
-    );
-  };
-
   const handleResetAll = () => {
     setCatalogSearch("");
     setSelectedSymptoms([]);
-    setSelectedClassifications([]);
     setSelectedCategory(null);
     setOnlyInStock(false);
     setSortBy("relevant");
@@ -147,13 +114,6 @@ export function CatalogView() {
       }
 
       if (selectedCategory && item.category !== selectedCategory) {
-        return false;
-      }
-
-      if (
-        selectedClassifications.length > 0 &&
-        !selectedClassifications.includes(item.drugClassification)
-      ) {
         return false;
       }
 
@@ -185,7 +145,6 @@ export function CatalogView() {
       return [...filtered].sort((a, b) => b.sellPrice - a.sellPrice);
     }
 
-    // "relevant": keep in-stock items prioritized if query matches name first
     if (q) {
       return [...filtered].sort((a, b) => {
         const aNameMatch = a.name.toLowerCase().includes(q) ? 1 : 0;
@@ -200,7 +159,6 @@ export function CatalogView() {
     products,
     catalogSearch,
     selectedCategory,
-    selectedClassifications,
     selectedSymptoms,
     onlyInStock,
     sortBy,
@@ -220,28 +178,18 @@ export function CatalogView() {
     if (selectedCategory) {
       chips.push({
         id: `cat-${selectedCategory}`,
-        label: `Kategori: ${selectedCategory}`,
+        label: selectedCategory,
         onRemove: () => setSelectedCategory(null),
       });
     }
 
     for (const symKey of selectedSymptoms) {
       const symLabel =
-        SYMPTOM_FILTERS.find((s) => s.key === symKey)?.label ?? symKey;
+        CATALOG_SYMPTOM_ITEMS.find((s) => s.key === symKey)?.label ?? symKey;
       chips.push({
         id: `sym-${symKey}`,
         label: symLabel,
         onRemove: () => toggleSymptom(symKey),
-      });
-    }
-
-    for (const clsKey of selectedClassifications) {
-      const clsLabel =
-        CLASSIFICATION_FILTERS.find((c) => c.key === clsKey)?.label ?? clsKey;
-      chips.push({
-        id: `cls-${clsKey}`,
-        label: clsLabel,
-        onRemove: () => toggleClassification(clsKey),
       });
     }
 
@@ -258,7 +206,6 @@ export function CatalogView() {
     catalogSearch,
     selectedCategory,
     selectedSymptoms,
-    selectedClassifications,
     onlyInStock,
     setCatalogSearch,
   ]);
@@ -286,27 +233,33 @@ export function CatalogView() {
   };
 
   const renderFilterSections = () => (
-    <div className="space-y-6">
-      {/* 1. Keluhan / Gejala */}
-      <div className="space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B2545]">
-          Keluhan / Gejala
-        </h3>
+    <div>
+      {/* 1. KELUHAN / GEJALA */}
+      <div>
+        <h2 className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tracking-wider uppercase mb-2.5">
+          KELUHAN / GEJALA
+        </h2>
         <div className="space-y-2">
-          {SYMPTOM_FILTERS.map((sym) => {
+          {CATALOG_SYMPTOM_ITEMS.map((sym) => {
             const checked = selectedSymptoms.includes(sym.key);
             return (
               <label
                 key={sym.key}
-                className="flex items-center gap-2.5 text-xs text-slate-700 hover:text-[#0B2545] cursor-pointer select-none py-0.5"
+                className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer select-none"
               >
                 <input
                   type="checkbox"
                   checked={checked}
                   onChange={() => toggleSymptom(sym.key)}
-                  className="w-4 h-4 rounded border-slate-300 text-[#0B2545] focus:ring-[#00B4D8]"
+                  className="w-3.5 h-3.5 rounded border-slate-300 dark:border-white/20 accent-[#0B57D0] cursor-pointer"
                 />
-                <span className={checked ? "font-semibold text-[#0B2545]" : ""}>
+                <span
+                  className={
+                    checked
+                      ? "font-semibold text-[#0B57D0] dark:text-blue-400"
+                      : ""
+                  }
+                >
                   {sym.label}
                 </span>
               </label>
@@ -315,43 +268,14 @@ export function CatalogView() {
         </div>
       </div>
 
-      {/* 2. Golongan Obat */}
-      <div className="pt-5 border-t border-slate-200/80 space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B2545]">
-          Golongan Obat
-        </h3>
-        <div className="space-y-2">
-          {CLASSIFICATION_FILTERS.map((cls) => {
-            const checked = selectedClassifications.includes(cls.key);
-            return (
-              <label
-                key={cls.key}
-                className="flex items-center gap-2.5 text-xs text-slate-700 hover:text-[#0B2545] cursor-pointer select-none py-0.5"
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => toggleClassification(cls.key)}
-                  className="w-4 h-4 rounded border-slate-300 text-[#0B2545] focus:ring-[#00B4D8]"
-                />
-                <span className={`w-2 h-2 rounded-full shrink-0 ${cls.dotClass}`} />
-                <span className={checked ? "font-semibold text-[#0B2545]" : ""}>
-                  {cls.label}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 3. Ketersediaan */}
-      <div className="pt-5 border-t border-slate-200/80 space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B2545]">
-          Ketersediaan
-        </h3>
-        <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
-          <span className="text-xs text-slate-700 font-medium">
-            Hanya tampilkan stok tersedia
+      {/* 2. KETERSEDIAAN */}
+      <div className="mt-4 pt-4 border-t border-slate-100 dark:border-white/10">
+        <h2 className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tracking-wider uppercase mb-2">
+          KETERSEDIAAN
+        </h2>
+        <label className="flex items-center justify-between gap-2 cursor-pointer select-none">
+          <span className="text-xs text-slate-600 dark:text-slate-300">
+            Hanya stok tersedia
           </span>
           <button
             type="button"
@@ -359,12 +283,14 @@ export function CatalogView() {
             aria-checked={onlyInStock}
             onClick={() => setOnlyInStock((v) => !v)}
             className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-              onlyInStock ? "bg-[#00B4D8]" : "bg-slate-300"
+              onlyInStock
+                ? "bg-[#0B57D0]"
+                : "bg-slate-200 dark:bg-white/15"
             }`}
           >
             <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                onlyInStock ? "translate-x-4" : "translate-x-0.5"
+              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                onlyInStock ? "translate-x-4.5" : "translate-x-1"
               }`}
             />
           </button>
@@ -374,316 +300,305 @@ export function CatalogView() {
   );
 
   return (
-    <main className="flex-1 bg-[#F4F8FB] py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* ======================================================== */}
-        {/* HEADER KATALOG                                           */}
-        {/* ======================================================== */}
-        <section className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-4">
-          {/* Top Bar: Breadcrumb & Active Branch Badge */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <nav
-              aria-label="Breadcrumb"
-              className="flex items-center gap-1.5 text-xs text-slate-500"
+    <main className="flex-1 bg-[#F8FAFC] dark:bg-[#0A0F1C]">
+      {/* ============================================================ */}
+      {/* 1. HEADER KATALOG MENYATU & RINGKAS                          */}
+      {/* ============================================================ */}
+      <section className="bg-[#F4F8FF] dark:bg-[#0D1526] border-b border-slate-200/50 dark:border-white/5 py-4 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto space-y-2">
+          {/* Breadcrumbs */}
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400"
+          >
+            <Link
+              href="/"
+              className="hover:text-[#0B57D0] dark:hover:text-blue-400 transition-colors"
             >
-              <Link href="/" className="hover:text-[#0B2545] font-medium transition">
-                Beranda
-              </Link>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              <span className="font-semibold text-[#0B2545]">Katalog Obat</span>
-            </nav>
+              Beranda
+            </Link>
+            <span>/</span>
+            <span className="font-medium text-slate-800 dark:text-slate-200">
+              Katalog Obat
+            </span>
+          </nav>
 
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4F8FB] border border-slate-200 text-xs font-semibold text-[#0B2545]">
-              <Store className="w-3.5 h-3.5 text-[#00B4D8]" />
-              <span>
-                Stok Cabang: {activeBranch?.shortName ?? "Semarang Tengah"}
+          {/* Single-Row Title + Search + Sort */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <h1 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+              Katalog Obat &amp; Suplemen
+              <span className="text-xs text-slate-400 font-normal ml-1.5 tabular-nums">
+                ({filteredAndSortedProducts.length} Produk)
               </span>
-            </div>
-          </div>
+            </h1>
 
-          {/* Search Bar + Sort Dropdown + Mobile Filter Toggle */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#0B2545]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
-              <Input
-                type="text"
-                value={catalogSearch}
-                onChange={(e) => setCatalogSearch(e.target.value)}
-                placeholder="Cari nama obat, merek, atau gejala di katalog..."
-                className="pl-10 pr-9 h-10 bg-[#F4F9FC] focus:bg-white text-xs sm:text-sm"
-              />
-              {catalogSearch && (
-                <button
-                  type="button"
-                  onClick={() => setCatalogSearch("")}
-                  aria-label="Hapus kata kunci"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#475569] hover:text-[#0B2545]"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              {/* Search Bar Compact */}
+              <div className="w-full sm:w-80 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#11192B] px-3.5 py-1.5 text-xs focus-within:border-[#0B57D0] flex items-center gap-2 transition-colors">
+                <Search
+                  className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  aria-label="Cari nama obat, merek, atau gejala"
+                  value={catalogSearch}
+                  onChange={(e) => setCatalogSearch(e.target.value)}
+                  placeholder="Cari nama obat, merek, atau gejala..."
+                  className="flex-1 min-w-0 bg-transparent border-0 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                />
+                {catalogSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setCatalogSearch("")}
+                    aria-label="Hapus pencarian"
+                    className="text-slate-400 hover:text-slate-700 dark:hover:text-white shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
 
-            <div className="flex items-center gap-2.5">
-              {/* Mobile Filter Toggle */}
-              <Button
+              {/* Mobile Filter Button */}
+              <button
                 type="button"
-                variant="secondary"
                 onClick={() => setMobileFiltersOpen(true)}
-                className="lg:hidden flex-1 sm:flex-none h-10 px-3.5"
+                className="lg:hidden rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#11192B] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#0077B6]" aria-hidden="true" />
+                <SlidersHorizontal
+                  className="w-3.5 h-3.5 text-[#0B57D0]"
+                  aria-hidden="true"
+                />
                 <span>Filter</span>
                 {activeFilterChips.length > 0 && (
-                  <Badge className="px-1.5 py-0 text-[10px]">
+                  <span className="px-1.5 py-0.2 rounded-full bg-[#0B57D0] text-white text-[10px] font-bold">
                     {activeFilterChips.length}
-                  </Badge>
+                  </span>
                 )}
-              </Button>
+              </button>
 
               {/* Sort Dropdown */}
-              <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[#F4F8FB] border border-slate-200 text-xs flex-1 sm:flex-none">
-                <ArrowUpDown className="w-3.5 h-3.5 text-[#00B4D8] shrink-0" />
-                <select
-                  aria-label="Urutkan produk"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  className="bg-transparent text-[#0B2545] font-semibold focus:outline-none cursor-pointer w-full sm:w-auto"
-                >
-                  <option value="relevant">Paling Relevan</option>
-                  <option value="price_asc">Harga Terendah</option>
-                  <option value="price_desc">Harga Tertinggi</option>
-                </select>
-              </div>
+              <select
+                aria-label="Urutkan produk"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                className="rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#11192B] px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 font-medium focus:border-[#0B57D0] !outline-none cursor-pointer"
+              >
+                <option value="relevant">Urutkan: Paling Sesuai</option>
+                <option value="price_asc">Urutkan: Harga Terendah</option>
+                <option value="price_desc">Urutkan: Harga Tertinggi</option>
+              </select>
             </div>
           </div>
 
-          {/* Active Filter Chips (Only visible when active) */}
+          {/* Active Filter Chips */}
           {activeFilterChips.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
-              <span className="text-[11px] font-medium text-slate-500">
-                Filter aktif:
-              </span>
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
               {activeFilterChips.map((chip) => (
                 <span
                   key={chip.id}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F4F8FB] border border-slate-200 text-[11px] font-medium text-[#0B2545]"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-[#11192B] border border-slate-200 dark:border-white/15 text-[11px] font-medium text-slate-700 dark:text-slate-200"
                 >
                   <span>{chip.label}</span>
                   <button
                     type="button"
                     onClick={chip.onRemove}
                     aria-label={`Hapus filter ${chip.label}`}
-                    className="text-slate-400 hover:text-rose-600 transition"
+                    className="text-slate-400 hover:text-rose-600"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-3 h-3" aria-hidden="true" />
                   </button>
                 </span>
               ))}
               <button
                 type="button"
                 onClick={handleResetAll}
-                className="text-[11px] font-semibold text-[#00B4D8] hover:text-[#0B2545] px-2 py-1 transition"
+                className="text-[11px] font-semibold text-[#0B57D0] dark:text-blue-400 hover:underline px-1.5 py-0.5"
               >
                 Reset Semua
               </button>
             </div>
           )}
-        </section>
+        </div>
+      </section>
 
-        {/* Mobile Filter Drawer (shadcn Sheet) */}
-        <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
-          <SheetContent side="left" className="p-0 flex flex-col">
-            <SheetHeader className="p-5 border-b border-[#E2E8F0]">
-              <SheetTitle className="text-sm font-bold text-[#0B2545]">
-                Filter Katalog Obat
-              </SheetTitle>
-              <SheetDescription className="text-xs text-[#475569]">
-                Saring berdasarkan keluhan, golongan BPOM, dan ketersediaan cabang
-              </SheetDescription>
-            </SheetHeader>
-            <div className="flex-1 overflow-y-auto p-5">
-              {renderFilterSections()}
-            </div>
-          </SheetContent>
-        </Sheet>
+      {/* Mobile Filter Drawer */}
+      <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
+        <SheetContent side="left" className="p-0 flex flex-col">
+          <SheetHeader className="p-5 border-b border-slate-200/80 dark:border-white/10">
+            <SheetTitle className="text-sm font-bold text-slate-900 dark:text-white">
+              Filter Katalog
+            </SheetTitle>
+            <SheetDescription className="text-xs text-slate-500">
+              Saring berdasarkan keluhan dan ketersediaan stok
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex-1 overflow-y-auto p-5">
+            {renderFilterSections()}
+          </div>
+        </SheetContent>
+      </Sheet>
 
-        {/* ======================================================== */}
-        {/* 2-COLUMN BODY: STICKY SIDEBAR + PRODUCT GRID             */}
-        {/* ======================================================== */}
-        <div className="flex flex-col lg:flex-row gap-6 items-start">
-          {/* Sticky Desktop Sidebar (~260px) */}
-          <aside className="hidden lg:block w-[260px] shrink-0 sticky top-[128px] bg-white rounded-2xl border border-slate-200/80 p-5">
+      {/* ============================================================ */}
+      {/* 2. BODY: SIDEBAR (~185px) + 5-COLUMN COMPACT PRODUCT GRID    */}
+      {/* ============================================================ */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div className="flex flex-col lg:flex-row gap-5 items-start">
+          {/* Minimalist Desktop Sidebar (~185px) */}
+          <aside className="hidden lg:block w-[185px] shrink-0 sticky top-24 rounded-2xl bg-white dark:bg-[#11192B] border border-slate-200/70 dark:border-white/10 p-4 shadow-[0_2px_8px_rgba(15,23,42,0.03)]">
             {renderFilterSections()}
           </aside>
 
-          {/* Right Product Grid Column */}
-          <div className="flex-1 w-full min-w-0 space-y-4">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>
-                Menampilkan{" "}
-                <strong className="text-[#0B2545]">
-                  {filteredAndSortedProducts.length}
-                </strong>{" "}
-                produk
-              </span>
-            </div>
-
+          {/* Compact 5-Column Product Grid */}
+          <div className="flex-1 w-full min-w-0">
             {loadingProducts ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {Array.from({ length: 6 }).map((_, idx) => (
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5 mt-2">
+                {Array.from({ length: 10 }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="bg-white rounded-2xl p-4 border border-slate-200/70 animate-pulse space-y-3"
+                    className="rounded-xl bg-white dark:bg-[#11192B] border border-slate-200/70 dark:border-white/10 p-2.5 animate-pulse space-y-2"
                   >
-                    <div className="aspect-square bg-slate-100 rounded-xl" />
-                    <div className="h-4 bg-slate-200 rounded w-3/4" />
-                    <div className="h-3 bg-slate-100 rounded w-1/2" />
-                    <div className="h-10 bg-slate-100 rounded-xl" />
+                    <div className="h-[85px] bg-slate-100 dark:bg-white/5 rounded-lg" />
+                    <div className="h-3.5 bg-slate-200 dark:bg-white/10 rounded w-4/5" />
+                    <div className="h-2.5 bg-slate-100 dark:bg-white/5 rounded w-1/2" />
+                    <div className="h-4 bg-slate-200 dark:bg-white/10 rounded w-2/3" />
+                    <div className="h-7 bg-slate-100 dark:bg-white/5 rounded-lg" />
                   </div>
                 ))}
               </div>
             ) : filteredAndSortedProducts.length === 0 ? (
-              <div className="py-16 text-center bg-white rounded-2xl border border-slate-200/80 p-8 space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-[#F4F8FB] border border-slate-200 text-[#0B2545] mx-auto flex items-center justify-center">
-                  <PackageSearch className="w-6 h-6" />
+              <div className="py-14 text-center rounded-2xl bg-white dark:bg-[#11192B] border border-slate-200/70 dark:border-white/10 p-8 space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-500/10 text-[#0B57D0] dark:text-blue-400 mx-auto flex items-center justify-center">
+                  <PackageSearch className="w-5 h-5" aria-hidden="true" />
                 </div>
-                <h3 className="font-bold text-[#0B2545] text-base">
+                <h3 className="font-bold text-slate-900 dark:text-white text-sm">
                   Tidak ada obat yang cocok
                 </h3>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  Coba ubah kata kunci pencarian atau longgarkan filter keluhan dan
-                  golongan obat yang dipilih.
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                  Ubah kata kunci pencarian atau reset filter keluhan yang
+                  dipilih.
                 </p>
-                <div className="pt-1">
-                  <Button
-                    type="button"
-                    onClick={handleResetAll}
-                    className="px-5 rounded-full"
-                  >
-                    Reset Filter
-                  </Button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleResetAll}
+                  className="inline-flex items-center justify-center rounded-full bg-[#0B57D0] hover:bg-[#0947AD] text-white text-xs font-semibold px-5 py-2 transition-colors"
+                >
+                  Reset Filter
+                </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5 mt-2">
                 {filteredAndSortedProducts.map((item) => {
-                  const classMeta = getProductDisplayMeta(item);
-                  const stockMeta = getStockDisplayMeta(item.stockQty, item.unit);
+                  const isRx = item.drugClassification === "keras";
                   const isOutOfStock = item.stockQty <= 0;
                   const justAdded = Boolean(addedIds[item.id]);
+                  const detailHref = `/katalog/${toProductSlug(item.name)}`;
 
                   return (
-                    <motion.div
-                      layout
+                    <article
                       key={item.id}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.96 }}
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="rounded-2xl bg-white border border-slate-200/80 shadow-[0_2px_10px_-4px_rgba(11,37,69,0.06)] hover:shadow-[0_14px_30px_-10px_rgba(11,37,69,0.14)] hover:border-[#00B4D8]/60 hover:-translate-y-1 transition-all duration-300 ease-out p-4 flex flex-col justify-between group"
+                      className="group rounded-xl bg-white dark:bg-[#11192B] border border-slate-200/70 dark:border-white/10 p-2.5 shadow-[0_2px_8px_rgba(15,23,42,0.03)] hover:shadow-[0_8px_20px_rgba(15,23,42,0.08)] hover:-translate-y-0.5 hover:border-[#0B57D0]/30 transition-all flex flex-col justify-between"
                     >
-                      <div className="space-y-3">
-                        {/* 1. Foto Rasio 1:1 + Badge Golongan di Pojok Kiri Atas */}
-                        <div className="relative aspect-square rounded-xl overflow-hidden bg-white border border-slate-100 flex items-center justify-center">
+                      <div>
+                        {/* Foto Produk Compact (h-[85px]) — Klik ke Detail Produk */}
+                        <Link
+                          href={detailHref}
+                          className="relative rounded-lg bg-slate-50/80 dark:bg-white/5 p-2 flex items-center justify-center overflow-hidden h-[85px]"
+                        >
                           {item.imageUrl && !failedImages[item.id] ? (
                             <img
                               src={item.imageUrl}
                               alt={item.name}
+                              loading="lazy"
                               onError={() =>
-                                setFailedImages((prev) => ({ ...prev, [item.id]: true }))
+                                setFailedImages((prev) => ({
+                                  ...prev,
+                                  [item.id]: true,
+                                }))
                               }
-                              className="w-full h-full object-contain p-3 bg-white group-hover:scale-[1.04] transition-transform duration-300 ease-out"
+                              className="object-contain max-h-full w-auto group-hover:scale-[1.03] transition-transform duration-200"
                             />
                           ) : (
-                            <Pill className="w-8 h-8 text-[#0B2545]/50" />
+                            <Pill
+                              className="w-6 h-6 text-slate-300 dark:text-slate-600"
+                              aria-hidden="true"
+                            />
                           )}
 
-                          <Badge
-                            className={`absolute top-2.5 left-2.5 text-[10px] ${classMeta.badgeClass}`}
-                          >
-                            {classMeta.glyph ? (
-                              <span className="w-3.5 h-3.5 rounded-full bg-[#B91C1C] text-white inline-flex items-center justify-center text-[9px] font-bold">
-                                {classMeta.glyph}
-                              </span>
-                            ) : (
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${classMeta.dotClass}`}
-                              />
-                            )}
-                            {classMeta.label}
-                          </Badge>
-                        </div>
+                          {/* Badge Rx HANYA untuk Obat Keras */}
+                          {isRx && (
+                            <span className="absolute top-1.5 left-1.5 rounded bg-rose-50 dark:bg-rose-950/70 border border-rose-100 dark:border-rose-800/60 text-rose-600 dark:text-rose-300 text-[9px] font-bold px-1.5 py-0.5 leading-none">
+                              Rx
+                            </span>
+                          )}
+                        </Link>
 
-                        {/* 2 & 3. Nama Obat (maks 2 baris) + Kemasan + Info Stok */}
-                        <div className="space-y-1">
-                          <h3 className="text-sm font-semibold text-[#0B2545] leading-snug line-clamp-2 min-h-[2.5rem] group-hover:text-[#0077B6] transition-colors">
+                        {/* Detail Produk Padat */}
+                        <Link href={detailHref} className="block mt-1.5">
+                          <h3 className="text-xs font-semibold text-slate-900 dark:text-white group-hover:text-[#0B57D0] dark:group-hover:text-blue-400 line-clamp-1 leading-snug transition-colors">
                             {item.name}
                           </h3>
-                          <p className="text-xs text-[#475569] truncate">
-                            {item.unit}
+                        </Link>
+                        <p className="text-[10px] text-slate-400 mt-0.5 truncate">
+                          {item.unit}
+                        </p>
+                        {isOutOfStock && (
+                          <p className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 mt-0.5">
+                            Stok habis
                           </p>
-                          <p className={`text-xs tabular-nums ${stockMeta.className}`}>
-                            {stockMeta.label}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* 4 & 5. Harga Rupiah + Satu Tombol Aksi Kontekstual */}
-                      <div className="mt-4 pt-3 border-t border-slate-100 space-y-3">
-                        <div className="text-base font-bold text-[#0B2545] tabular-nums">
-                          {formatIDR(item.sellPrice)}
-                        </div>
-
-                        {classMeta.isRx ? (
-                          isOutOfStock ? (
-                            <Button
-                              type="button"
-                              disabled
-                              className="w-full rounded-xl"
-                            >
-                              <FileSignature className="w-4 h-4" aria-hidden="true" />
-                              <span>Unggah Resep</span>
-                            </Button>
-                          ) : (
-                            <Button
-                              asChild
-                              variant="default"
-                              className="w-full rounded-xl"
-                            >
-                              <Link href={`/unggah-resep?sku=${encodeURIComponent(item.sku)}`}>
-                                <FileSignature className="w-4 h-4 text-[#00B4D8]" aria-hidden="true" />
-                                <span>Unggah Resep</span>
-                              </Link>
-                            </Button>
-                          )
-                        ) : (
-                          <motion.div whileTap={isOutOfStock ? undefined : { scale: 0.96 }}>
-                            <Button
-                              type="button"
-                              disabled={isOutOfStock}
-                              variant={justAdded ? "default" : "cta"}
-                              onClick={() => handleAddProduct(item)}
-                              className={`w-full rounded-xl ${
-                                justAdded ? "bg-[#047857] hover:bg-[#047857] text-white" : ""
-                              }`}
-                            >
-                              {justAdded ? (
-                                <>
-                                  <Check className="w-4 h-4" aria-hidden="true" />
-                                  <span>Ditambahkan</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Plus className="w-4 h-4" aria-hidden="true" />
-                                  <span>Keranjang</span>
-                                </>
-                              )}
-                            </Button>
-                          </motion.div>
                         )}
+                        <p className="text-sm font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
+                          {formatIDR(item.sellPrice)}
+                        </p>
                       </div>
-                    </motion.div>
+
+                      {/* Tombol Aksi Compact (~32px) */}
+                      {isRx ? (
+                        isOutOfStock ? (
+                          <button
+                            type="button"
+                            disabled
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-2 w-full rounded-lg py-1.5 text-[10.5px] font-semibold flex items-center justify-center gap-1 bg-slate-100 dark:bg-white/5 text-slate-400 cursor-not-allowed"
+                          >
+                            Unggah Resep
+                          </button>
+                        ) : (
+                          <Link
+                            href={`/unggah-resep?sku=${encodeURIComponent(item.sku)}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-2 w-full rounded-lg py-1.5 text-[10.5px] font-semibold flex items-center justify-center gap-1 bg-blue-50/40 dark:bg-blue-500/10 border border-[#0B57D0]/30 hover:bg-[#0B57D0] text-[#0B57D0] dark:text-blue-400 hover:text-white transition-colors"
+                          >
+                            Unggah Resep
+                          </Link>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isOutOfStock}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleAddProduct(item);
+                          }}
+                          className={`mt-2 w-full rounded-lg py-1.5 text-[10.5px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                            isOutOfStock
+                              ? "bg-slate-100 dark:bg-white/5 text-slate-400 cursor-not-allowed"
+                              : justAdded
+                              ? "bg-emerald-600 text-white"
+                              : "bg-[#0B57D0] hover:bg-[#0947AD] text-white"
+                          }`}
+                        >
+                          {justAdded ? (
+                            <>
+                              <Check className="w-3 h-3" aria-hidden="true" />
+                              <span>Ditambahkan</span>
+                            </>
+                          ) : (
+                            <span>+ Keranjang</span>
+                          )}
+                        </button>
+                      )}
+                    </article>
                   );
                 })}
               </div>

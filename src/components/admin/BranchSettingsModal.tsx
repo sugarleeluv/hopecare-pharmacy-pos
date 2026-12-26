@@ -71,23 +71,27 @@ export function BranchSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0B2545]/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+        className="w-full max-w-lg bg-white rounded-2xl border border-slate-200/80 shadow-xl overflow-hidden"
       >
-        <div className="bg-[#0B2545] text-white px-5 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-[#00B4D8]" />
+        <div className="bg-[#F4F8FF] border-b border-slate-200/70 px-5 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-[#EBF2FF] text-[#0B57D0] flex items-center justify-center shrink-0">
+              <MapPin className="w-4 h-4" />
+            </div>
             <div>
-              <h3 className="font-bold text-sm">Pengaturan Lokasi Cabang ({branch.code})</h3>
-              <p className="text-[11px] text-sky-200">{branch.name}</p>
+              <h3 className="font-bold text-sm text-slate-900">
+                Pengaturan Lokasi Cabang ({branch.code})
+              </h3>
+              <p className="text-[11px] text-slate-500">{branch.name}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg hover:bg-white/10"
+            className="w-8 h-8 rounded-full hover:bg-slate-200/60 text-slate-500 flex items-center justify-center"
             aria-label="Tutup modal pengaturan cabang"
           >
             <X className="w-4 h-4" />
@@ -96,59 +100,59 @@ export function BranchSettingsModal({
 
         <div className="p-5 space-y-3.5 text-xs">
           <div>
-            <label className="font-bold text-[#0B2545] block mb-1">Alamat Lengkap *</label>
+            <label className="font-bold text-slate-900 block mb-1">Alamat Lengkap *</label>
             <textarea
               rows={2}
               required
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-[#0B2545]"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="font-bold text-[#0B2545] block mb-1">Kota / Area *</label>
+              <label className="font-bold text-slate-900 block mb-1">Kota / Area *</label>
               <input
                 type="text"
                 required
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-[#0B2545]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900"
               />
             </div>
             <div>
-              <label className="font-bold text-[#0B2545] block mb-1">Nomor WhatsApp *</label>
+              <label className="font-bold text-slate-900 block mb-1">Nomor WhatsApp *</label>
               <input
                 type="text"
                 required
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-[#0B2545] tabular-nums"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900 tabular-nums"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="font-bold text-[#0B2545] block mb-1">Jam Operasional *</label>
+              <label className="font-bold text-slate-900 block mb-1">Jam Operasional *</label>
               <input
                 type="text"
                 required
                 value={operationalHours}
                 onChange={(e) => setOperationalHours(e.target.value)}
                 placeholder="08:00 - 21:00 WIB"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-[#0B2545]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900"
               />
             </div>
             <div>
-              <label className="font-bold text-[#0B2545] block mb-1">Link Google Maps</label>
+              <label className="font-bold text-slate-900 block mb-1">Link Google Maps</label>
               <input
                 type="url"
                 value={mapsUrl}
                 onChange={(e) => setMapsUrl(e.target.value)}
                 placeholder="https://maps.app.goo.gl/..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-[#0B2545]"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-slate-900"
               />
             </div>
           </div>
@@ -165,7 +169,7 @@ export function BranchSettingsModal({
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#0A4D7C] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+            className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
           >
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
             <span>Simpan Perubahan</span>

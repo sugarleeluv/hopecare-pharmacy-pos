@@ -21,7 +21,7 @@ import {
   Plus,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
-import { formatIDR, formatDateTimeWIB, formatTimeWIB } from "@/lib/format";
+import { formatIDR, formatFullDateTimeWIB } from "@/lib/format";
 import {
   getPrescriptionStatusMeta,
   isPdfAttachmentUrl,
@@ -476,7 +476,7 @@ export function PrescriptionChatPageView() {
                           {c.rxCode || c.customerName}
                         </span>
                         <span className="text-[10px] text-[#64748B] shrink-0">
-                          {formatTimeWIB(c.updatedAt)}
+                          {formatFullDateTimeWIB(c.updatedAt)}
                         </span>
                       </div>
                       <p className="text-[11px] text-[#475569] flex items-center gap-1">
@@ -750,7 +750,7 @@ export function PrescriptionChatPageView() {
                                   : "Asisten AI"}
                               </span>
                               <span>&bull;</span>
-                              <span>{formatDateTimeWIB(msg.createdAt)}</span>
+                              <span>{formatFullDateTimeWIB(msg.createdAt)}</span>
                             </div>
 
                             <p className="leading-relaxed whitespace-pre-wrap">

@@ -50,16 +50,16 @@ export function GeneralJournalView({
     <div className="space-y-4">
       <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-[#0B3B60] text-white flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-[#0B57D0] text-white flex items-center justify-center">
             <BookOpen className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="font-bold text-[#0B3B60] text-sm">
+            <h4 className="font-bold text-slate-900 text-sm">
               Jurnal Umum Kronologis ({data.summary.entryCount} Entri)
             </h4>
             <p className="text-[11px] text-slate-500 tabular-nums">
-              Total Debit: <strong className="text-[#0B3B60]">{formatIDR(data.summary.totalDebit)}</strong> •
-              Total Kredit: <strong className="text-[#0B3B60]">{formatIDR(data.summary.totalCredit)}</strong>
+              Total Debit: <strong className="text-slate-900">{formatIDR(data.summary.totalDebit)}</strong> •
+              Total Kredit: <strong className="text-slate-900">{formatIDR(data.summary.totalCredit)}</strong>
             </p>
           </div>
         </div>
@@ -83,7 +83,7 @@ export function GeneralJournalView({
           <select
             value={referenceType}
             onChange={(e) => onReferenceTypeChange(e.target.value)}
-            className="text-xs px-3 py-2 rounded-xl bg-[#F4F8FB] border border-slate-200 font-semibold text-[#0B3B60] outline-none focus:border-[#00A8C6]"
+            className="text-xs px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 font-semibold text-slate-900 outline-none focus:border-[#0B57D0]"
           >
             {REF_TYPES.map((t) => (
               <option key={t.id} value={t.id}>
@@ -98,7 +98,7 @@ export function GeneralJournalView({
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="bg-[#0B3B60] text-white">
+              <tr className="bg-[#0B57D0] text-white">
                 <th className="text-left px-4 py-3 font-semibold">Tanggal</th>
                 <th className="text-left px-4 py-3 font-semibold">No. Jurnal &amp; Tipe</th>
                 <th className="text-left px-4 py-3 font-semibold">Cabang</th>
@@ -117,15 +117,15 @@ export function GeneralJournalView({
               ) : (
                 data.entries.map((entry) => (
                   <React.Fragment key={entry.id}>
-                    <tr className="bg-[#F4F8FB]/90 border-t border-slate-200">
+                    <tr className="bg-[#F8FAFC]/90 border-t border-slate-200">
                       <td className="px-4 py-2 text-[11px] text-slate-600 tabular-nums whitespace-nowrap">
                         {formatDateTimeWIB(entry.date)}
                       </td>
                       <td className="px-4 py-2 whitespace-nowrap">
-                        <span className="font-mono font-bold text-[#0B3B60]">
+                        <span className="font-mono font-bold text-slate-900">
                           {entry.entryNumber}
                         </span>
-                        <span className="ml-2 px-2 py-0.5 rounded bg-[#00A8C6]/15 text-[#0A4D7C] font-bold text-[10px]">
+                        <span className="ml-2 px-2 py-0.5 rounded bg-[#EBF2FF] text-[#0B57D0] font-bold text-[10px]">
                           {entry.referenceType}
                         </span>
                         {entry.isCorrection && (
@@ -134,7 +134,7 @@ export function GeneralJournalView({
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-2 text-[11px] font-semibold text-[#0A4D7C]">
+                      <td className="px-4 py-2 text-[11px] font-semibold text-[#0B57D0]">
                         {entry.branch.shortName}
                       </td>
                       <td colSpan={3} className="px-4 py-2 text-[11px] text-slate-600">
@@ -149,10 +149,10 @@ export function GeneralJournalView({
                         <td className="px-4 py-2" />
                         <td className="px-4 py-2">
                           <div className={line.credit > 0 ? "pl-5" : ""}>
-                            <span className="font-mono font-semibold text-[#0A4D7C] mr-2">
+                            <span className="font-mono font-semibold text-[#0B57D0] mr-2">
                               {line.account.code}
                             </span>
-                            <span className="font-semibold text-[#0B3B60]">
+                            <span className="font-semibold text-slate-900">
                               {line.account.name}
                             </span>
                             {line.memo && (
@@ -160,10 +160,10 @@ export function GeneralJournalView({
                             )}
                           </div>
                         </td>
-                        <td className="px-4 py-2 text-right font-semibold text-[#0B3B60] tabular-nums whitespace-nowrap">
+                        <td className="px-4 py-2 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                           {line.debit > 0 ? formatIDR(line.debit) : "-"}
                         </td>
-                        <td className="px-4 py-2 text-right font-semibold text-[#0B3B60] tabular-nums whitespace-nowrap">
+                        <td className="px-4 py-2 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                           {line.credit > 0 ? formatIDR(line.credit) : "-"}
                         </td>
                       </tr>
@@ -174,7 +174,7 @@ export function GeneralJournalView({
             </tbody>
             {data.entries.length > 0 && (
               <tfoot>
-                <tr className="bg-[#F4F8FB] border-t-2 border-[#0B3B60]/20 font-extrabold text-[#0B3B60] tabular-nums">
+                <tr className="bg-[#F8FAFC] border-t-2 border-[#0B57D0]/20 font-extrabold text-slate-900 tabular-nums">
                   <td colSpan={4} className="px-4 py-3 text-right">
                     TOTAL JURNAL UMUM
                   </td>
@@ -208,7 +208,7 @@ export function GeneralLedgerView({
     <div className="space-y-4">
       <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h4 className="font-bold text-[#0B3B60] text-sm">
+          <h4 className="font-bold text-slate-900 text-sm">
             Buku Besar Akun{" "}
             {data.account ? `${data.account.code} — ${data.account.name}` : ""}
           </h4>
@@ -225,7 +225,7 @@ export function GeneralLedgerView({
           <select
             value={accountCode || data.account?.code || "1-101"}
             onChange={(e) => onAccountCodeChange(e.target.value)}
-            className="text-xs px-3 py-2 rounded-xl bg-[#F4F8FB] border border-slate-200 font-bold text-[#0B3B60] outline-none focus:border-[#00A8C6]"
+            className="text-xs px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 font-bold text-slate-900 outline-none focus:border-[#0B57D0]"
           >
             {data.accounts.map((acc) => (
               <option key={acc.id} value={acc.code}>
@@ -240,7 +240,7 @@ export function GeneralLedgerView({
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="bg-[#0B3B60] text-white">
+              <tr className="bg-[#0B57D0] text-white">
                 <th className="text-left px-4 py-3 font-semibold">Tanggal</th>
                 <th className="text-left px-4 py-3 font-semibold">No. Jurnal</th>
                 <th className="text-left px-4 py-3 font-semibold">Cabang</th>
@@ -251,7 +251,7 @@ export function GeneralLedgerView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              <tr className="bg-[#F4F8FB] font-bold text-[#0B3B60]">
+              <tr className="bg-[#F8FAFC] font-bold text-slate-900">
                 <td colSpan={4} className="px-4 py-2.5">
                   Saldo Awal Periode
                 </td>
@@ -274,20 +274,20 @@ export function GeneralLedgerView({
                     <td className="px-4 py-2.5 text-[11px] text-slate-600 tabular-nums whitespace-nowrap">
                       {formatDateTimeWIB(row.date)}
                     </td>
-                    <td className="px-4 py-2.5 font-mono font-semibold text-[#0A4D7C] whitespace-nowrap">
+                    <td className="px-4 py-2.5 font-mono font-semibold text-[#0B57D0] whitespace-nowrap">
                       {row.entryNumber}
                     </td>
                     <td className="px-4 py-2.5 font-semibold text-slate-700 whitespace-nowrap">
                       {row.branchName}
                     </td>
                     <td className="px-4 py-2.5 text-slate-700">{row.description}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums font-semibold text-[#0B3B60]">
+                    <td className="px-4 py-2.5 text-right tabular-nums font-semibold text-slate-900">
                       {row.debit > 0 ? formatIDR(row.debit) : "-"}
                     </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums font-semibold text-[#0B3B60]">
+                    <td className="px-4 py-2.5 text-right tabular-nums font-semibold text-slate-900">
                       {row.credit > 0 ? formatIDR(row.credit) : "-"}
                     </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums font-extrabold text-[#0B3B60]">
+                    <td className="px-4 py-2.5 text-right tabular-nums font-extrabold text-slate-900">
                       {formatIDR(row.runningBalance)}
                     </td>
                   </tr>
@@ -295,13 +295,13 @@ export function GeneralLedgerView({
               )}
             </tbody>
             <tfoot>
-              <tr className="bg-[#F4F8FB] border-t-2 border-[#0B3B60]/20 font-extrabold text-[#0B3B60] tabular-nums">
+              <tr className="bg-[#F8FAFC] border-t-2 border-[#0B57D0]/20 font-extrabold text-slate-900 tabular-nums">
                 <td colSpan={4} className="px-4 py-3 text-right">
                   TOTAL MUTASI &amp; SALDO AKHIR
                 </td>
                 <td className="px-4 py-3 text-right">{formatIDR(data.totalDebit)}</td>
                 <td className="px-4 py-3 text-right">{formatIDR(data.totalCredit)}</td>
-                <td className="px-4 py-3 text-right text-[#0A4D7C]">
+                <td className="px-4 py-3 text-right text-[#0B57D0]">
                   {formatIDR(data.closingBalance)}
                 </td>
               </tr>
@@ -358,7 +358,7 @@ export function TrialBalanceView({ data }: { data: TrialBalanceResponse | null }
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="bg-[#0B3B60] text-white">
+              <tr className="bg-[#0B57D0] text-white">
                 <th className="text-left px-4 py-3 font-semibold">Kode</th>
                 <th className="text-left px-4 py-3 font-semibold">Nama Akun COA</th>
                 <th className="text-left px-4 py-3 font-semibold">Kategori</th>
@@ -371,10 +371,10 @@ export function TrialBalanceView({ data }: { data: TrialBalanceResponse | null }
             <tbody className="divide-y divide-slate-100">
               {data.rows.map((row) => (
                 <tr key={row.accountId} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-2.5 font-mono font-bold text-[#0A4D7C]">
+                  <td className="px-4 py-2.5 font-mono font-bold text-[#0B57D0]">
                     {row.code}
                   </td>
-                  <td className="px-4 py-2.5 font-semibold text-[#0B3B60]">{row.name}</td>
+                  <td className="px-4 py-2.5 font-semibold text-slate-900">{row.name}</td>
                   <td className="px-4 py-2.5">
                     <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
                       {row.category}
@@ -386,26 +386,26 @@ export function TrialBalanceView({ data }: { data: TrialBalanceResponse | null }
                   <td className="px-4 py-2.5 text-right tabular-nums">
                     {formatIDR(row.totalCredit)}
                   </td>
-                  <td className="px-4 py-2.5 text-right font-semibold text-[#0B3B60] tabular-nums">
+                  <td className="px-4 py-2.5 text-right font-semibold text-slate-900 tabular-nums">
                     {row.endingDebit > 0 ? formatIDR(row.endingDebit) : "-"}
                   </td>
-                  <td className="px-4 py-2.5 text-right font-semibold text-[#0B3B60] tabular-nums">
+                  <td className="px-4 py-2.5 text-right font-semibold text-slate-900 tabular-nums">
                     {row.endingCredit > 0 ? formatIDR(row.endingCredit) : "-"}
                   </td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr className="bg-[#F4F8FB] border-t-2 border-[#0B3B60]/20 font-extrabold text-[#0B3B60] tabular-nums">
+              <tr className="bg-[#F8FAFC] border-t-2 border-[#0B57D0]/20 font-extrabold text-slate-900 tabular-nums">
                 <td colSpan={3} className="px-4 py-3 text-right">
                   TOTAL NERACA SALDO
                 </td>
                 <td className="px-4 py-3 text-right">{formatIDR(data.totals.totalDebit)}</td>
                 <td className="px-4 py-3 text-right">{formatIDR(data.totals.totalCredit)}</td>
-                <td className="px-4 py-3 text-right text-[#0A4D7C]">
+                <td className="px-4 py-3 text-right text-[#0B57D0]">
                   {formatIDR(data.totals.endingDebit)}
                 </td>
-                <td className="px-4 py-3 text-right text-[#0A4D7C]">
+                <td className="px-4 py-3 text-right text-[#0B57D0]">
                   {formatIDR(data.totals.endingCredit)}
                 </td>
               </tr>
@@ -434,11 +434,11 @@ export function IncomeStatementView({
     <div className="space-y-4">
       <div className="bg-white rounded-2xl p-5 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-[#00A8C6]/15 text-[#0A4D7C] flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-[#EBF2FF] text-[#0B57D0] flex items-center justify-center">
             <TrendingUp className="w-5 h-5" />
           </div>
           <div>
-            <h4 className="font-bold text-[#0B3B60] text-sm">
+            <h4 className="font-bold text-slate-900 text-sm">
               Laporan Laba Rugi Multi-Step (Apotek Dagang)
             </h4>
             <p className="text-[11px] text-slate-500 tabular-nums">
@@ -451,7 +451,7 @@ export function IncomeStatementView({
         <button
           type="button"
           onClick={onOpenExpenseModal}
-          className="px-4 py-2 rounded-xl bg-[#00A8C6] hover:bg-[#0A4D7C] text-white text-xs font-bold inline-flex items-center gap-1.5 print-hidden"
+          className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white text-xs font-bold inline-flex items-center gap-1.5 print-hidden"
         >
           <Plus className="w-4 h-4" />
           <span>Catat Beban Operasional</span>
@@ -461,40 +461,40 @@ export function IncomeStatementView({
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
         <table className="w-full text-xs">
           <thead>
-            <tr className="bg-[#0B3B60] text-white">
+            <tr className="bg-[#0B57D0] text-white">
               <th className="text-left px-5 py-3 font-semibold">Pos Akun &amp; Komponen</th>
               <th className="text-left px-5 py-3 font-semibold">Kode COA</th>
               <th className="text-right px-5 py-3 font-semibold">Nilai (IDR)</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 tabular-nums">
-            <tr className="bg-[#F4F8FB]/70 font-bold text-[#0B3B60]">
+            <tr className="bg-[#F8FAFC]/70 font-bold text-slate-900">
               <td colSpan={3} className="px-5 py-2.5">
                 PENDAPATAN USAHA
               </td>
             </tr>
             <tr>
               <td className="px-5 py-2.5 pl-8">Pendapatan Penjualan Bruto</td>
-              <td className="px-5 py-2.5 font-mono text-[#0A4D7C]">4-101</td>
-              <td className="px-5 py-2.5 text-right font-semibold text-[#0B3B60]">
+              <td className="px-5 py-2.5 font-mono text-[#0B57D0]">4-101</td>
+              <td className="px-5 py-2.5 text-right font-semibold text-slate-900">
                 {formatIDR(st.salesRevenue)}
               </td>
             </tr>
             <tr>
               <td className="px-5 py-2.5 pl-8 text-rose-700">(-) Diskon Penjualan</td>
-              <td className="px-5 py-2.5 font-mono text-[#0A4D7C]">4-102</td>
+              <td className="px-5 py-2.5 font-mono text-[#0B57D0]">4-102</td>
               <td className="px-5 py-2.5 text-right font-semibold text-rose-600">
                 ({formatIDR(st.salesDiscount)})
               </td>
             </tr>
             <tr>
               <td className="px-5 py-2.5 pl-8 text-rose-700">(-) Retur Penjualan</td>
-              <td className="px-5 py-2.5 font-mono text-[#0A4D7C]">4-103</td>
+              <td className="px-5 py-2.5 font-mono text-[#0B57D0]">4-103</td>
               <td className="px-5 py-2.5 text-right font-semibold text-rose-600">
                 ({formatIDR(st.salesReturn)})
               </td>
             </tr>
-            <tr className="bg-[#F4F8FB] font-extrabold text-[#0B3B60]">
+            <tr className="bg-[#F8FAFC] font-extrabold text-slate-900">
               <td className="px-5 py-3">PENJUALAN BERSIH (NET SALES)</td>
               <td className="px-5 py-3" />
               <td className="px-5 py-3 text-right">{formatIDR(st.netSales)}</td>
@@ -504,25 +504,25 @@ export function IncomeStatementView({
               <td className="px-5 py-2.5 pl-8 text-rose-700">
                 (-) Beban Pokok Penjualan / HPP Obat
               </td>
-              <td className="px-5 py-2.5 font-mono text-[#0A4D7C]">5-101</td>
+              <td className="px-5 py-2.5 font-mono text-[#0B57D0]">5-101</td>
               <td className="px-5 py-2.5 text-right font-semibold text-rose-600">
                 ({formatIDR(st.cogs)})
               </td>
             </tr>
-            <tr className="bg-[#0A4D7C]/5 font-extrabold text-[#0A4D7C]">
+            <tr className="bg-[#F4F8FF] font-extrabold text-[#0B57D0]">
               <td className="px-5 py-3">LABA KOTOR (GROSS PROFIT)</td>
               <td className="px-5 py-3" />
               <td className="px-5 py-3 text-right">{formatIDR(st.grossProfit)}</td>
             </tr>
 
-            <tr className="bg-[#F4F8FB]/70 font-bold text-[#0B3B60]">
+            <tr className="bg-[#F8FAFC]/70 font-bold text-slate-900">
               <td colSpan={3} className="px-5 py-2.5">
                 BEBAN OPERASIONAL &amp; PENYESUAIAN KAS
               </td>
             </tr>
             <tr>
               <td className="px-5 py-2.5 pl-8">(-) Beban Operasional Toko</td>
-              <td className="px-5 py-2.5 font-mono text-[#0A4D7C]">5-201</td>
+              <td className="px-5 py-2.5 font-mono text-[#0B57D0]">5-201</td>
               <td className="px-5 py-2.5 text-right font-semibold text-rose-600">
                 ({formatIDR(st.operatingExpenses)})
               </td>
@@ -534,7 +534,7 @@ export function IncomeStatementView({
                   ({st.cashVariance < 0 ? "Lebih kas / pendapatan lain" : "Kurang kas"})
                 </span>
               </td>
-              <td className="px-5 py-2.5 font-mono text-[#0A4D7C]">5-209</td>
+              <td className="px-5 py-2.5 font-mono text-[#0B57D0]">5-209</td>
               <td className="px-5 py-2.5 text-right font-semibold text-slate-700">
                 {st.cashVariance >= 0
                   ? `(${formatIDR(st.cashVariance)})`
@@ -542,7 +542,7 @@ export function IncomeStatementView({
               </td>
             </tr>
             <tr
-              className={`border-t-2 border-[#0B3B60]/20 font-extrabold text-sm ${
+              className={`border-t-2 border-[#0B57D0]/20 font-extrabold text-sm ${
                 st.netProfit >= 0
                   ? "bg-emerald-50 text-emerald-800"
                   : "bg-rose-50 text-rose-800"
@@ -601,29 +601,29 @@ export function BalanceSheetView({ data }: { data: BalanceSheetResponse | null }
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* LEFT: ASSETS */}
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-          <div className="px-5 py-3.5 bg-[#0B3B60] text-white font-bold text-sm">
+          <div className="px-5 py-3.5 bg-[#0B57D0] text-white font-bold text-sm">
             ASET (AKTIVA)
           </div>
           <table className="w-full text-xs">
             <tbody className="divide-y divide-slate-100 tabular-nums">
               {data.assets.map((a) => (
                 <tr key={a.code} className="hover:bg-slate-50/70">
-                  <td className="px-5 py-3 font-mono font-semibold text-[#0A4D7C] w-24">
+                  <td className="px-5 py-3 font-mono font-semibold text-[#0B57D0] w-24">
                     {a.code}
                   </td>
-                  <td className="px-5 py-3 font-semibold text-[#0B3B60]">{a.name}</td>
-                  <td className="px-5 py-3 text-right font-bold text-[#0B3B60]">
+                  <td className="px-5 py-3 font-semibold text-slate-900">{a.name}</td>
+                  <td className="px-5 py-3 text-right font-bold text-slate-900">
                     {formatIDR(a.balance)}
                   </td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr className="bg-[#F4F8FB] border-t-2 border-[#0B3B60]/20 font-extrabold text-[#0B3B60] tabular-nums">
+              <tr className="bg-[#F8FAFC] border-t-2 border-[#0B57D0]/20 font-extrabold text-slate-900 tabular-nums">
                 <td colSpan={2} className="px-5 py-3.5">
                   TOTAL ASET
                 </td>
-                <td className="px-5 py-3.5 text-right text-sm text-[#0A4D7C]">
+                <td className="px-5 py-3.5 text-right text-sm text-[#0B57D0]">
                   {formatIDR(data.totals.totalAssets)}
                 </td>
               </tr>
@@ -634,28 +634,28 @@ export function BalanceSheetView({ data }: { data: BalanceSheetResponse | null }
         {/* RIGHT: LIABILITIES + EQUITY */}
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs flex flex-col justify-between">
           <div>
-            <div className="px-5 py-3.5 bg-[#0A4D7C] text-white font-bold text-sm">
+            <div className="px-5 py-3.5 bg-[#0B57D0] text-white font-bold text-sm">
               KEWAJIBAN &amp; EKUITAS (PASIVA)
             </div>
             <table className="w-full text-xs">
               <tbody className="divide-y divide-slate-100 tabular-nums">
-                <tr className="bg-[#F4F8FB]/80 font-bold text-[#0B3B60]">
+                <tr className="bg-[#F8FAFC]/80 font-bold text-slate-900">
                   <td colSpan={3} className="px-5 py-2">
                     KEWAJIBAN (LIABILITIES)
                   </td>
                 </tr>
                 {data.liabilities.map((l) => (
                   <tr key={l.code} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-2.5 font-mono font-semibold text-[#0A4D7C] w-24">
+                    <td className="px-5 py-2.5 font-mono font-semibold text-[#0B57D0] w-24">
                       {l.code}
                     </td>
-                    <td className="px-5 py-2.5 font-semibold text-[#0B3B60]">{l.name}</td>
-                    <td className="px-5 py-2.5 text-right font-bold text-[#0B3B60]">
+                    <td className="px-5 py-2.5 font-semibold text-slate-900">{l.name}</td>
+                    <td className="px-5 py-2.5 text-right font-bold text-slate-900">
                       {formatIDR(l.balance)}
                     </td>
                   </tr>
                 ))}
-                <tr className="bg-slate-50 font-bold text-[#0B3B60]">
+                <tr className="bg-slate-50 font-bold text-slate-900">
                   <td colSpan={2} className="px-5 py-2.5">
                     Total Kewajiban
                   </td>
@@ -664,32 +664,32 @@ export function BalanceSheetView({ data }: { data: BalanceSheetResponse | null }
                   </td>
                 </tr>
 
-                <tr className="bg-[#F4F8FB]/80 font-bold text-[#0B3B60]">
+                <tr className="bg-[#F8FAFC]/80 font-bold text-slate-900">
                   <td colSpan={3} className="px-5 py-2">
                     EKUITAS (EQUITY)
                   </td>
                 </tr>
                 {data.equityAccounts.map((e) => (
                   <tr key={e.code} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-2.5 font-mono font-semibold text-[#0A4D7C] w-24">
+                    <td className="px-5 py-2.5 font-mono font-semibold text-[#0B57D0] w-24">
                       {e.code}
                     </td>
-                    <td className="px-5 py-2.5 font-semibold text-[#0B3B60]">{e.name}</td>
-                    <td className="px-5 py-2.5 text-right font-bold text-[#0B3B60]">
+                    <td className="px-5 py-2.5 font-semibold text-slate-900">{e.name}</td>
+                    <td className="px-5 py-2.5 text-right font-bold text-slate-900">
                       {formatIDR(e.balance)}
                     </td>
                   </tr>
                 ))}
                 <tr>
-                  <td className="px-5 py-2.5 font-mono font-semibold text-[#00A8C6]">LR</td>
-                  <td className="px-5 py-2.5 font-semibold text-[#0B3B60]">
+                  <td className="px-5 py-2.5 font-mono font-semibold text-[#0B57D0]">LR</td>
+                  <td className="px-5 py-2.5 font-semibold text-slate-900">
                     Laba / (Rugi) Periode Berjalan
                   </td>
-                  <td className="px-5 py-2.5 text-right font-bold text-[#0A4D7C]">
+                  <td className="px-5 py-2.5 text-right font-bold text-[#0B57D0]">
                     {formatIDR(data.currentPeriodEarnings)}
                   </td>
                 </tr>
-                <tr className="bg-slate-50 font-bold text-[#0B3B60]">
+                <tr className="bg-slate-50 font-bold text-slate-900">
                   <td colSpan={2} className="px-5 py-2.5">
                     Total Ekuitas
                   </td>
@@ -701,9 +701,9 @@ export function BalanceSheetView({ data }: { data: BalanceSheetResponse | null }
             </table>
           </div>
 
-          <div className="bg-[#F4F8FB] border-t-2 border-[#0B3B60]/20 px-5 py-3.5 flex justify-between items-center font-extrabold text-[#0B3B60] tabular-nums">
+          <div className="bg-[#F8FAFC] border-t-2 border-[#0B57D0]/20 px-5 py-3.5 flex justify-between items-center font-extrabold text-slate-900 tabular-nums">
             <span className="text-xs">TOTAL KEWAJIBAN + EKUITAS</span>
-            <span className="text-sm text-[#0A4D7C]">
+            <span className="text-sm text-[#0B57D0]">
               {formatIDR(data.totals.totalLiabilitiesAndEquity)}
             </span>
           </div>

@@ -385,73 +385,55 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   }, [rows, stockStatusFilter]);
 
   return (
-    <div className="space-y-6">
-      {/* Top Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-cleanwhite p-5 rounded-2xl shadow-sm border border-slate-200">
-        <div>
-          <h3 className="font-black text-navy text-lg">
-            Inventori Multi-Cabang &amp; Pembelian Stok (Restock PBF)
-          </h3>
-          <p className="text-xs text-slate-500">
-            Pantau Batch No, Expired Date, Harga Beli (HPP), Low Stock Alert, dan
-            auto-jurnal pembelian stok
-          </p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
+    <div className="space-y-5">
+      {/* Compact Toolbar + KPI Cards */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
           {isSuperAdmin && (
             <select
               value={scopeBranch}
               onChange={(e) => setScopeBranch(e.target.value)}
-              className="text-xs px-3 py-2.5 rounded-xl bg-softblue border border-slate-200 text-navy font-bold focus:outline-none"
+              className="text-xs px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 font-semibold focus:outline-none focus:border-[#0B57D0]"
             >
-              <option value="active">Cabang Aktif ({activeBranch?.shortName})</option>
-              <option value="all">Semua Cabang (Konsolidasi)</option>
+              <option value="active">Cabang {activeBranch?.shortName}</option>
+              <option value="all">Semua Cabang</option>
             </select>
           )}
-
-          {canRestock && (
-            <button
-              type="button"
-              onClick={() => openRestockForRow()}
-              className="px-4 py-2.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-xs shadow-sm transition flex items-center gap-2"
-            >
-              <PackagePlus className="w-4 h-4" />
-              <span>+ Input Pembelian Stok (Restock PBF)</span>
-            </button>
-          )}
         </div>
+
+        {canRestock && (
+          <button
+            type="button"
+            onClick={() => openRestockForRow()}
+            className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold text-xs transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <PackagePlus className="w-4 h-4" />
+            <span>Restock Stok</span>
+          </button>
+        )}
       </div>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 bg-cleanwhite rounded-2xl shadow-sm border border-slate-200">
-          <span className="text-xs text-slate-500">Total Valuasi Persediaan (1-104)</span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-xl font-black text-navy tabular-nums">
-              {formatIDR(kpi.totalValuation)}
-            </span>
-            <span className="text-[10px] text-royal font-bold">HPP Aktual</span>
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/80">
+          <span className="text-xs text-slate-500">Valuasi Persediaan</span>
+          <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
+            {formatIDR(kpi.totalValuation)}
           </div>
         </div>
-        <div className="p-4 bg-cleanwhite rounded-2xl shadow-sm border border-slate-200">
-          <span className="text-xs text-slate-500">Total Baris SKU Terdaftar</span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-xl font-black text-navy tabular-nums">
-              {kpi.totalSku} SKU
-            </span>
-            <span className="text-[10px] text-emerald-600 font-bold">Tersinkron</span>
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/80">
+          <span className="text-xs text-slate-500">Total SKU</span>
+          <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
+            {kpi.totalSku}
           </div>
         </div>
-        <div className="p-4 bg-cleanwhite rounded-2xl shadow-sm border border-slate-200">
+        <div className="p-4 bg-white rounded-2xl border border-slate-200/80">
           <span className="text-xs text-slate-500 flex items-center gap-1">
             <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
-            Low Stock Alert (&lt; 15 Unit)
+            Stok Menipis
           </span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-xl font-black text-rose-600 tabular-nums">
-              {kpi.lowStockCount} Produk
-            </span>
-            <span className="text-[10px] text-rose-600 font-bold">Perlu Kulakan PBF</span>
+          <div className="mt-1 text-xl font-bold text-rose-600 tabular-nums">
+            {kpi.lowStockCount} Produk
           </div>
         </div>
       </div>
@@ -463,7 +445,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
           onClick={() => setActiveTab("inventory")}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
             activeTab === "inventory"
-              ? "bg-[#0B2545] text-white"
+              ? "bg-[#0B57D0] text-white"
               : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
           }`}
         >
@@ -474,7 +456,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
           onClick={() => setActiveTab("purchases")}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${
             activeTab === "purchases"
-              ? "bg-[#0B2545] text-white"
+              ? "bg-[#0B57D0] text-white"
               : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
           }`}
         >
@@ -490,7 +472,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       {activeTab === "inventory" ? (
       <>
       {/* Inventory Table */}
-      <div className="bg-cleanwhite rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div className="relative flex-1 min-w-[220px] max-w-sm">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -499,12 +481,12 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nama obat, SKU, atau nomor batch..."
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-softblue focus:outline-none focus:ring-1 focus:ring-cyan border border-slate-200 text-navy"
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-[#F8FAFC] focus:outline-none focus:ring-1 focus:ring-[#0B57D0]/30 border border-slate-200 text-slate-900"
             />
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="inline-flex items-center gap-1 p-1 bg-[#F4F8FB] rounded-xl border border-slate-200 text-[11px]">
+            <div className="inline-flex items-center gap-1 p-1 bg-[#F8FAFC] rounded-xl border border-slate-200 text-[11px]">
               {[
                 { key: "all", label: "Semua" },
                 { key: "low", label: "Stok Menipis" },
@@ -518,8 +500,8 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   }
                   className={`px-2.5 py-1 rounded-lg font-semibold transition ${
                     stockStatusFilter === opt.key
-                      ? "bg-[#0B2545] text-white"
-                      : "text-slate-600 hover:text-[#0B2545]"
+                      ? "bg-[#0B57D0] text-white"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   {opt.label}
@@ -530,7 +512,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
             <button
               type="button"
               onClick={loadInventories}
-              className="p-2 rounded-xl bg-softblue hover:bg-royal/10 text-royal transition"
+              className="p-2 rounded-xl bg-[#F8FAFC] hover:bg-[#EBF2FF] text-[#0B57D0] transition"
               title="Refresh stok"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -540,7 +522,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-softblue text-navy font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
+            <thead className="bg-[#F8FAFC] text-slate-900 font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
               <tr>
                 <th className="p-3.5">SKU &amp; Nama Obat</th>
                 {scopeBranch === "all" && <th className="p-3.5">Cabang</th>}
@@ -556,15 +538,15 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
             </thead>
             <tbody className="divide-y divide-slate-100">
               {displayedRows.map((r) => (
-                <tr key={r.id} className="hover:bg-softblue/60 transition">
+                <tr key={r.id} className="hover:bg-[#F8FAFC] transition">
                   <td className="p-3.5">
-                    <span className="font-extrabold text-navy block">{r.name}</span>
+                    <span className="font-extrabold text-slate-900 block">{r.name}</span>
                     <span className="text-[10px] text-slate-400 font-mono">
                       {r.sku} &bull; {r.brand}
                     </span>
                   </td>
                   {scopeBranch === "all" && (
-                    <td className="p-3.5 font-semibold text-royal">{r.branchShortName}</td>
+                    <td className="p-3.5 font-semibold text-[#0B57D0]">{r.branchShortName}</td>
                   )}
                   <td className="p-3.5">
                     <span
@@ -589,7 +571,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   </td>
                   <td
                     className={`p-3.5 text-center font-black tabular-nums ${
-                      r.isLowStock ? "text-rose-600" : "text-navy"
+                      r.isLowStock ? "text-rose-600" : "text-slate-900"
                     }`}
                   >
                     {r.stockQty}
@@ -597,7 +579,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   <td className="p-3.5 text-right font-mono text-slate-700 tabular-nums">
                     {formatIDR(r.buyPriceHpp)}
                   </td>
-                  <td className="p-3.5 text-right font-mono font-bold text-royal tabular-nums">
+                  <td className="p-3.5 text-right font-mono font-bold text-[#0B57D0] tabular-nums">
                     {formatIDR(r.sellPrice)}
                   </td>
                   <td className="p-3.5 text-center">
@@ -622,7 +604,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                           type="button"
                           disabled={submitting}
                           onClick={() => handleQuickRestock(r)}
-                          className="px-2 py-1 rounded-lg bg-softblue hover:bg-cyan/25 text-navy font-bold text-[10px] border border-slate-200 transition"
+                          className="px-2 py-1 rounded-lg bg-[#F8FAFC] hover:bg-[#EBF2FF] text-slate-900 font-bold text-[10px] border border-slate-200 transition"
                           title="Quick Restock +10 unit tunai"
                         >
                           +10 Tunai
@@ -630,7 +612,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                         <button
                           type="button"
                           onClick={() => openRestockForRow(r)}
-                          className="px-2 py-1 rounded-lg bg-navy hover:bg-navy-light text-cyan font-bold text-[10px] transition"
+                          className="px-2 py-1 rounded-lg bg-[#0B57D0] hover:bg-[#0947AD] text-white font-bold text-[10px] transition"
                         >
                           Faktur PBF
                         </button>
@@ -652,7 +634,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/70">
           <div>
-            <h4 className="text-sm font-bold text-[#0B2545]">
+            <h4 className="text-sm font-bold text-slate-900">
               Riwayat Pembelian dari Vendor (PBF) & Pengajuan Refund
             </h4>
             <p className="text-xs text-slate-500">
@@ -672,7 +654,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#F4F9FC] border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500 tracking-wider">
+              <tr className="bg-[#F8FAFC] border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500 tracking-wider">
                 <th className="py-3 px-4">Ref / Tanggal</th>
                 <th className="py-3 px-4">Produk & Vendor</th>
                 <th className="py-3 px-4">Cabang</th>
@@ -686,7 +668,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               {loadingPurchases && vendorPurchases.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-500">
-                    <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#0077B6]" />
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#0B57D0]" />
                     Memuat data pembelian vendor...
                   </td>
                 </tr>
@@ -705,9 +687,9 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   const remainingQty = p.qty - p.refundedQty;
 
                   return (
-                    <tr key={p.id} className="hover:bg-[#F4F9FC]/60 transition-colors">
+                    <tr key={p.id} className="hover:bg-[#F8FAFC]/80 transition-colors">
                       <td className="py-3 px-4 align-top">
-                        <p className="font-mono font-bold text-[#0B2545]">{p.purchaseRef}</p>
+                        <p className="font-mono font-bold text-slate-900">{p.purchaseRef}</p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           {new Date(p.createdAt).toLocaleDateString("id-ID", {
                             day: "2-digit",
@@ -717,7 +699,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                         </p>
                       </td>
                       <td className="py-3 px-4 align-top">
-                        <p className="font-bold text-[#0B2545]">{p.product.name}</p>
+                        <p className="font-bold text-slate-900">{p.product.name}</p>
                         <p className="text-[11px] text-slate-500">
                           Supplier: <span className="font-semibold text-slate-700">{p.supplierName}</span>
                           {p.batchNo ? ` • Batch ${p.batchNo}` : ""}
@@ -742,7 +724,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                         <p className="text-[10px] text-slate-400 mt-1 uppercase">{p.paymentMethod}</p>
                       </td>
                       <td className="py-3 px-4 text-right align-top tabular-nums">
-                        <p className="font-bold text-[#0B2545]">
+                        <p className="font-bold text-slate-900">
                           {p.qty} {p.product.unit}
                         </p>
                         {p.refundedQty > 0 && (
@@ -752,7 +734,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                         )}
                       </td>
                       <td className="py-3 px-4 text-right align-top tabular-nums">
-                        <p className="font-bold text-[#0B2545]">{formatIDR(p.totalCost)}</p>
+                        <p className="font-bold text-slate-900">{formatIDR(p.totalCost)}</p>
                         <p className="text-[11px] text-slate-400">@ {formatIDR(p.unitCost)}</p>
                       </td>
                       <td className="py-3 px-4 align-top">
@@ -811,9 +793,9 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                             <button
                               type="button"
                               onClick={() => openRefundModal(p)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F4F9FC] hover:bg-sky-100 border border-[#0077B6]/30 text-[#0B2545] text-[11px] font-bold"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F8FAFC] hover:bg-sky-100 border border-[#0B57D0]/25 text-slate-900 text-[11px] font-bold"
                             >
-                              <RotateCcw className="w-3.5 h-3.5 text-[#0077B6]" />
+                              <RotateCcw className="w-3.5 h-3.5 text-[#0B57D0]" />
                               Ajukan Refund
                             </button>
                           )}
@@ -831,15 +813,15 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
 
       {/* RESTOCK PBF MODAL */}
       {modalOpen && (
-        <div className="fixed inset-0 z-[70] bg-navy/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-cleanwhite rounded-3xl shadow-2xl max-w-lg w-full border border-royal/20 p-6 space-y-4">
+        <div className="fixed inset-0 z-[70] bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full border border-[#0B57D0]/20 p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-cyan text-navy flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-[#0B57D0] text-white flex items-center justify-center">
                   <PackagePlus className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-black text-navy text-base">
+                  <h3 className="font-black text-slate-900 text-base">
                     Input Pembelian Stok (Restock PBF / Supplier)
                   </h3>
                   <p className="text-xs text-slate-500">
@@ -850,7 +832,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-navy"
+                className="p-1 text-slate-400 hover:text-slate-900"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -859,12 +841,12 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
             <form onSubmit={handleSubmitRestock} className="space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-navy block mb-1">Cabang Tujuan *</label>
+                  <label className="font-bold text-slate-900 block mb-1">Cabang Tujuan *</label>
                   <select
                     value={targetBranchId}
                     disabled={!isSuperAdmin}
                     onChange={(e) => handleTargetBranchChange(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold disabled:opacity-70"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold disabled:opacity-70"
                   >
                     {branches.map((b) => (
                       <option key={b.id} value={b.id}>
@@ -874,7 +856,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   </select>
                 </div>
                 <div>
-                  <label className="font-bold text-navy block mb-1">
+                  <label className="font-bold text-slate-900 block mb-1">
                     Nama PBF / Supplier *
                   </label>
                   <input
@@ -882,17 +864,17 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                     required
                     value={supplierName}
                     onChange={(e) => setSupplierName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="font-bold text-navy block mb-1">Pilih Produk Obat *</label>
+                <label className="font-bold text-slate-900 block mb-1">Pilih Produk Obat *</label>
                 <select
                   value={selectedProductId}
                   onChange={(e) => handleProductSelectChange(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold"
                 >
                   {uniqueProducts.map((p) => (
                     <option key={p.productId} value={p.productId}>
@@ -904,63 +886,63 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="font-bold text-navy block mb-1">Qty Beli *</label>
+                  <label className="font-bold text-slate-900 block mb-1">Qty Beli *</label>
                   <input
                     type="number"
                     min={1}
                     required
                     value={qty}
                     onChange={(e) => setQty(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-bold tabular-nums"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-bold tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-navy block mb-1">HPP / Unit *</label>
+                  <label className="font-bold text-slate-900 block mb-1">HPP / Unit *</label>
                   <input
                     type="number"
                     min={100}
                     required
                     value={buyPriceHpp}
                     onChange={(e) => setBuyPriceHpp(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-bold tabular-nums"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-bold tabular-nums"
                   />
                 </div>
                 <div className="col-span-2 sm:col-span-1">
-                  <label className="font-bold text-navy block mb-1">Harga Jual</label>
+                  <label className="font-bold text-slate-900 block mb-1">Harga Jual</label>
                   <input
                     type="number"
                     min={100}
                     value={sellPrice}
                     onChange={(e) => setSellPrice(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold tabular-nums"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold tabular-nums"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-navy block mb-1">No. Batch Baru</label>
+                  <label className="font-bold text-slate-900 block mb-1">No. Batch Baru</label>
                   <input
                     type="text"
                     value={batchNo}
                     onChange={(e) => setBatchNo(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-mono"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-navy block mb-1">Expired Date</label>
+                  <label className="font-bold text-slate-900 block mb-1">Expired Date</label>
                   <input
                     type="text"
                     value={expiredDate}
                     onChange={(e) => setExpiredDate(e.target.value)}
                     placeholder="YYYY-MM"
-                    className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-mono"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-mono"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="font-bold text-navy block mb-1">
+                <label className="font-bold text-slate-900 block mb-1">
                   Metode Pembayaran Kulakan PBF *
                 </label>
                 <select
@@ -968,7 +950,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   onChange={(e) =>
                     setPaymentMethod(e.target.value as "kas" | "bank" | "utang")
                   }
-                  className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-bold"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-bold"
                 >
                   <option value="kas">Tunai Laci Kasir (Cr 1-101 Kas Tunai)</option>
                   <option value="bank">Transfer Bank (Cr 1-102 Bank / Kas Digital)</option>
@@ -978,11 +960,11 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                 </select>
               </div>
 
-              <div className="p-3.5 bg-softblue rounded-xl flex items-center justify-between border border-royal/15">
+              <div className="p-3.5 bg-[#F8FAFC] rounded-xl flex items-center justify-between border border-slate-200/80">
                 <span className="text-slate-600 font-semibold">
                   Total Nilai Faktur Pembelian:
                 </span>
-                <span className="font-black text-royal text-base tabular-nums">
+                <span className="font-black text-[#0B57D0] text-base tabular-nums">
                   {formatIDR(totalInvoicePreview)}
                 </span>
               </div>
@@ -990,7 +972,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full py-3.5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {submitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1005,14 +987,14 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       )}
       {/* AJUKAN REFUND VENDOR MODAL */}
       {refundTarget && (
-        <div className="fixed inset-0 z-50 bg-[#0B2545]/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleSubmitRefund}
             className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
           >
-            <div className="bg-[#0B2545] text-white px-6 py-4 flex items-center justify-between">
+            <div className="bg-[#0B57D0] text-white px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <RotateCcw className="w-5 h-5 text-[#00B4D8]" />
+                <RotateCcw className="w-5 h-5 text-[#0B57D0]" />
                 <div>
                   <h3 className="font-bold text-sm">Ajukan Refund Pembelian Vendor</h3>
                   <p className="text-[11px] text-sky-200">{refundTarget.purchaseRef}</p>
@@ -1028,8 +1010,8 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
             </div>
 
             <div className="p-6 space-y-4">
-              <div className="bg-[#F4F9FC] rounded-xl p-3 border border-slate-200 text-xs space-y-1">
-                <p className="font-bold text-[#0B2545]">{refundTarget.product.name}</p>
+              <div className="bg-[#F8FAFC] rounded-xl p-3 border border-slate-200 text-xs space-y-1">
+                <p className="font-bold text-slate-900">{refundTarget.product.name}</p>
                 <p className="text-slate-600">
                   Vendor: <span className="font-semibold">{refundTarget.supplierName}</span> • Cabang:{" "}
                   <span className="font-semibold">{refundTarget.branch.name}</span>
@@ -1041,7 +1023,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-[#0B2545] block mb-1">
+                  <label className="text-xs font-bold text-slate-900 block mb-1">
                     Kuantitas Retur *
                   </label>
                   <input
@@ -1051,11 +1033,11 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                     required
                     value={refundQty}
                     onChange={(e) => setRefundQty(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-[#0B2545] tabular-nums"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-[#0B2545] block mb-1">
+                  <label className="text-xs font-bold text-slate-900 block mb-1">
                     Tanggal Retur *
                   </label>
                   <input
@@ -1063,13 +1045,13 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                     required
                     value={refundDate}
                     onChange={(e) => setRefundDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-[#0B2545]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-[#0B2545] block mb-1">
+                <label className="text-xs font-bold text-slate-900 block mb-1">
                   Alasan Refund / Retur ke Vendor *
                 </label>
                 <textarea
@@ -1078,12 +1060,12 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   value={refundReason}
                   onChange={(e) => setRefundReason(e.target.value)}
                   placeholder="Contoh: Kemasan rusak saat penerimaan / mendekati expired date"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-[#0B2545]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-900"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-bold text-[#0B2545] block mb-1">
+                <label className="text-xs font-bold text-slate-900 block mb-1">
                   Catatan Referensi Retur (Opsional)
                 </label>
                 <input
@@ -1091,13 +1073,13 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   value={refundNotes}
                   onChange={(e) => setRefundNotes(e.target.value)}
                   placeholder="No. Nota Retur / Surat Jalan PBF"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-[#0B2545]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-900"
                 />
               </div>
 
               <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between">
                 <span className="text-amber-900 font-medium">Estimasi Dana Refund:</span>
-                <span className="font-extrabold text-[#0B2545] tabular-nums">
+                <span className="font-extrabold text-slate-900 tabular-nums">
                   {formatIDR((Number(refundQty) || 0) * refundTarget.unitCost)}
                 </span>
               </div>
@@ -1105,7 +1087,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               <button
                 type="submit"
                 disabled={submittingRefund}
-                className="w-full py-3 rounded-xl bg-[#0077B6] hover:bg-[#0B2545] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                className="w-full py-3 rounded-xl bg-[#0B57D0] hover:bg-[#0B57D0] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 {submittingRefund ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -1121,7 +1103,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
 
       {/* TOLAK REFUND VENDOR MODAL */}
       {rejectTarget && (
-        <div className="fixed inset-0 z-50 bg-[#0B2545]/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1152,7 +1134,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                 Menolak pengajuan ini tidak akan mengubah stok inventori maupun jurnal laporan keuangan.
               </p>
               <div>
-                <label className="text-xs font-bold text-[#0B2545] block mb-1">
+                <label className="text-xs font-bold text-slate-900 block mb-1">
                   Catatan Penolakan Admin *
                 </label>
                 <textarea
@@ -1161,7 +1143,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   value={rejectNote}
                   onChange={(e) => setRejectNote(e.target.value)}
                   placeholder="Jelaskan alasan penolakan refund vendor..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-[#0B2545]"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-900"
                 />
               </div>
               <div className="flex items-center gap-2">

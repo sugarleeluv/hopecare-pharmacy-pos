@@ -4,23 +4,23 @@ import { Slot } from "radix-ui";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-transparent text-xs font-semibold whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-[#0077B6] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-transparent text-xs font-semibold whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]/30 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 cursor-pointer",
   {
     variants: {
       variant: {
-        default: "bg-[#0B2545] text-white hover:bg-[#0A4D7C]",
-        cta: "bg-[#00B4D8] text-[#0B2545] font-bold hover:bg-[#22C6E5]",
-        royal: "bg-[#0077B6] text-white hover:bg-[#005F94]",
+        default: "bg-[#0B57D0] text-white hover:bg-[#0947AD]",
+        cta: "bg-[#0B57D0] text-white font-semibold hover:bg-[#0947AD]",
+        royal: "bg-[#0B57D0] text-white hover:bg-[#0947AD]",
         outline:
-          "border-[#CBD5E1] bg-white text-[#0B2545] hover:bg-[#F4F9FC] hover:border-[#0077B6]",
+          "border-slate-200 bg-white text-slate-700 hover:bg-[#F8FAFC] hover:border-[#0B57D0]/40 hover:text-[#0B57D0]",
         secondary:
-          "bg-[#F4F9FC] text-[#0B2545] border-[#E2E8F0] hover:bg-[#E8F2F8]",
-        ghost: "text-[#0B2545] hover:bg-[#F4F9FC]",
+          "bg-[#F8FAFC] text-slate-700 border-slate-200 hover:bg-[#EBF2FF] hover:text-[#0B57D0]",
+        ghost: "text-slate-700 hover:bg-slate-100",
         destructive:
-          "bg-[#B91C1C] text-white hover:bg-[#991B1B]",
+          "bg-rose-600 text-white hover:bg-rose-700",
         destructiveSoft:
-          "border-[#FECACA] bg-[#FEE2E2] text-[#B91C1C] hover:bg-[#FECACA]/70",
-        link: "text-[#0077B6] underline-offset-4 hover:underline hover:text-[#005F94]",
+          "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100/80",
+        link: "text-[#0B57D0] underline-offset-4 hover:underline hover:text-[#0947AD]",
       },
       size: {
         default: "h-9 px-3.5 py-2",

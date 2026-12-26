@@ -21,7 +21,7 @@ const ROLE_META: Record<
 > = {
   super_admin: {
     label: "Super Admin / Owner",
-    badge: "bg-navy text-cyan",
+    badge: "bg-[#0B57D0] text-white",
     duties: "Konsolidasi Akuntansi, Audit Lintas Cabang, & Provisioning Akun Staff",
   },
   pharmacist: {
@@ -110,20 +110,16 @@ export function StaffManagementPanel() {
 
   return (
     <div className="space-y-6">
-      <div className="bg-cleanwhite p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white px-5 py-4 rounded-2xl border border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-black text-navy text-lg">
-            Direktori &amp; Provisioning Akun Perusahaan (Segregation of Duties)
+          <h3 className="font-bold text-slate-900 text-sm">
+            Daftar Akun Staf
           </h3>
-          <p className="text-xs text-slate-500">
-            Hanya Super Admin / Owner yang berwenang menerbitkan akun &amp; password resmi
-            karyawan (Apoteker SIPA &amp; Kasir Cabang).
-          </p>
         </div>
         <button
           type="button"
           onClick={loadStaff}
-          className="p-2.5 rounded-xl bg-softblue hover:bg-royal/10 text-royal transition"
+          className="p-2.5 rounded-xl bg-[#F8FAFC] hover:bg-[#EBF2FF] text-[#0B57D0] transition"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
         </button>
@@ -131,17 +127,17 @@ export function StaffManagementPanel() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Staff Accounts Table */}
-        <div className="lg:col-span-8 bg-cleanwhite rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div className="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
           <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <span className="font-extrabold text-navy text-sm flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-royal" />
+            <span className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#0B57D0]" />
               Daftar Akun Resmi Perusahaan ({staffList.length} Akun)
             </span>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-softblue text-navy font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
+              <thead className="bg-[#F8FAFC] text-slate-900 font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
                 <tr>
                   <th className="p-3.5">Nama &amp; Email Perusahaan</th>
                   <th className="p-3.5">Role &amp; Kewenangan (SoD)</th>
@@ -152,10 +148,10 @@ export function StaffManagementPanel() {
                 {staffList.map((u) => {
                   const meta = ROLE_META[u.role];
                   return (
-                    <tr key={u.id} className="hover:bg-softblue/60 transition">
+                    <tr key={u.id} className="hover:bg-[#F8FAFC] transition">
                       <td className="p-3.5">
-                        <span className="font-extrabold text-navy block">{u.name}</span>
-                        <span className="font-mono text-[11px] text-royal">{u.email}</span>
+                        <span className="font-extrabold text-slate-900 block">{u.name}</span>
+                        <span className="font-mono text-[11px] text-[#0B57D0]">{u.email}</span>
                       </td>
                       <td className="p-3.5 space-y-1">
                         <span
@@ -167,7 +163,7 @@ export function StaffManagementPanel() {
                           {meta.duties}
                         </p>
                       </td>
-                      <td className="p-3.5 font-bold text-navy">
+                      <td className="p-3.5 font-bold text-slate-900">
                         {u.branch ? `${u.branch.shortName} (${u.branch.code})` : "Semua Cabang (Pusat)"}
                       </td>
                     </tr>
@@ -179,13 +175,13 @@ export function StaffManagementPanel() {
         </div>
 
         {/* Right: Provision New Staff Account Form */}
-        <div className="lg:col-span-4 bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+        <div className="lg:col-span-4 bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
           <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
-            <div className="w-9 h-9 rounded-xl bg-cyan text-navy flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[#0B57D0] text-white flex items-center justify-center">
               <UserPlus className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-black text-navy text-sm">
+              <h4 className="font-black text-slate-900 text-sm">
                 Terbitkan Akun Staff Baru
               </h4>
               <p className="text-[11px] text-slate-500">
@@ -196,31 +192,31 @@ export function StaffManagementPanel() {
 
           <form onSubmit={handleCreateStaff} className="space-y-3 text-xs">
             <div>
-              <label className="font-bold text-navy block mb-1">Nama Lengkap &amp; Gelar *</label>
+              <label className="font-bold text-slate-900 block mb-1">Nama Lengkap &amp; Gelar *</label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Misal: apt. Budi Santoso, S.Farm."
-                className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-medium"
+                className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-medium"
               />
             </div>
 
             <div>
-              <label className="font-bold text-navy block mb-1">Email Perusahaan *</label>
+              <label className="font-bold text-slate-900 block mb-1">Email Perusahaan *</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="nama@hopecare.id"
-                className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-mono"
+                className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-mono"
               />
             </div>
 
             <div>
-              <label className="font-bold text-navy block mb-1">Password Awal (min. 8 karakter) *</label>
+              <label className="font-bold text-slate-900 block mb-1">Password Awal (min. 8 karakter) *</label>
               <input
                 type="password"
                 required
@@ -228,23 +224,23 @@ export function StaffManagementPanel() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Contoh: StaffCabang#2026"
-                className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy"
+                className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900"
               />
             </div>
 
             <div>
-              <label className="font-bold text-navy block mb-1">Nomor HP / WhatsApp</label>
+              <label className="font-bold text-slate-900 block mb-1">Nomor HP / WhatsApp</label>
               <input
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="08xxxxxxxxxx"
-                className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy"
+                className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900"
               />
             </div>
 
             <div>
-              <label className="font-bold text-navy block mb-1">Role / Wewenang *</label>
+              <label className="font-bold text-slate-900 block mb-1">Role / Wewenang *</label>
               <select
                 value={role}
                 onChange={(e) =>
@@ -252,7 +248,7 @@ export function StaffManagementPanel() {
                     e.target.value as "pharmacist" | "cashier_admin" | "super_admin"
                   )
                 }
-                className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-bold"
+                className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-bold"
               >
                 <option value="pharmacist">Apoteker Cabang (SIPA - Chat &amp; Resep Rx)</option>
                 <option value="cashier_admin">Kasir / Admin Toko (POS, Restock, Kas Cabang)</option>
@@ -262,11 +258,11 @@ export function StaffManagementPanel() {
 
             {role !== "super_admin" && (
               <div>
-                <label className="font-bold text-navy block mb-1">Cabang Penugasan *</label>
+                <label className="font-bold text-slate-900 block mb-1">Cabang Penugasan *</label>
                 <select
                   value={branchId}
                   onChange={(e) => setBranchId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold"
                 >
                   {branches.map((b) => (
                     <option key={b.id} value={b.id}>
@@ -280,7 +276,7 @@ export function StaffManagementPanel() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-extrabold text-xs shadow-sm transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+              className="w-full py-3 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-extrabold text-xs shadow-sm transition flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               {submitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

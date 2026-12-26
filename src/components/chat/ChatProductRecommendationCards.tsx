@@ -22,6 +22,7 @@ interface ChatProductRecommendationCardsProps {
   items: ChatRecommendationItemDTO[];
   isStaffView?: boolean;
   isRxApproved?: boolean;
+  variant?: "default" | "hopy";
   onBeforeNavigate?: () => void;
 }
 
@@ -49,6 +50,7 @@ export function ChatProductRecommendationCards({
   items,
   isStaffView = false,
   isRxApproved = false,
+  variant = "default",
   onBeforeNavigate,
 }: ChatProductRecommendationCardsProps) {
   const router = useRouter();
@@ -143,6 +145,88 @@ export function ChatProductRecommendationCards({
       setBusyId(null);
     }
   };
+
+  if (variant === "hopy") {
+    return (
+      <div className="mt-2.5 space-y-2.5">
+        {items.map((item) => {
+          const isOutOfStock = item.stockQty <= 0;
+          const requiresRx = item.drugClassification === "keras" && !isRxApproved;
+          const isBusy = busyId === item.productId;
+          const isAdded = Boolean(addedIds[item.productId]);
+
+          return (
+            <div
+              key={item.id}
+              className="rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#11192B] p-3 flex items-center gap-3.5"
+            >
+              <div className="w-16 h-16 rounded-xl bg-slate-50 dark:bg-white/5 p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
+                {item.imageUrl ? (
+                  <img
+                    src={item.imageUrl}
+                    alt={item.name}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <Pill
+                    className="w-6 h-6 text-[#0B57D0] dark:text-blue-400"
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <h5 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-1">
+                  {item.name}
+                </h5>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  {item.brand} · {item.category}
+                </p>
+                <p className="text-sm font-bold text-[#0B57D0] dark:text-blue-400 tabular-nums mt-1">
+                  {formatIDR(item.sellPrice)}
+                </p>
+
+                <div className="mt-2 flex items-center gap-2 flex-wrap">
+                  {requiresRx ? (
+                    <Link
+                      href="/unggah-resep"
+                      onClick={() => onBeforeNavigate?.()}
+                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 text-xs font-medium rounded-full px-3.5 py-1.5 transition-colors"
+                    >
+                      <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Unggah Resep</span>
+                    </Link>
+                  ) : isOutOfStock ? (
+                    <span className="inline-flex items-center bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-400 text-xs font-medium rounded-full px-3.5 py-1.5">
+                      Stok Habis
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isBusy || isAdded}
+                      onClick={() => handleAction(item, "cart")}
+                      className={`inline-flex items-center gap-1.5 text-xs font-medium rounded-full px-4 py-1.5 transition-colors disabled:opacity-70 ${
+                        isAdded
+                          ? "bg-emerald-600 text-white"
+                          : "bg-[#0B57D0] hover:bg-[#0947AD] text-white"
+                      }`}
+                    >
+                      {isBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : isAdded ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : null}
+                      <span>{isAdded ? "Ditambahkan" : "+ Keranjang"}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div className="mt-2.5 space-y-2">

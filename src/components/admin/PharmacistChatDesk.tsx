@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   MessageSquareText,
   Send,
   CheckCircle2,
   XCircle,
-  PlusCircle,
   FileText,
   RefreshCw,
   Loader2,
@@ -15,9 +14,14 @@ import {
   MessageCircle,
   ExternalLink,
   Plus,
+  X,
+  ZoomIn,
+  ZoomOut,
+  RotateCw,
+  Check,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
-import { formatIDR, formatTimeWIB } from "@/lib/format";
+import { formatIDR, formatFullDateTimeWIB } from "@/lib/format";
 import {
   getPrescriptionStatusMeta,
   isPdfAttachmentUrl,
@@ -67,10 +71,120 @@ interface ConsultationDTO {
 }
 
 interface PharmacistChatDeskProps {
+  mode?: "consultation" | "prescriptions";
   onPendingCountChange?: (count: number) => void;
+  onCountsChange?: (counts: { consultation: number; prescription: number }) => void;
 }
 
-export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskProps) {
+const READ_COUNTS_STORAGE_KEY = "hopecare_pharmacist_read_counts_v1";
+
+function isPrescriptionSession(c: ConsultationDTO): boolean {
+  const status = (c.prescriptionStatus || "").toUpperCase();
+  return Boolean(
+    c.rxCode ||
+      c.prescriptionImageUrl ||
+      (status && status !== "NONE")
+  );
+}
+
+function stripSipa(name?: string | null): string {
+  return (name || "Apoteker").replace(/\s*\(SIPA[^)]*\)/gi, "").trim();
+}
+
+function formatCompactTimeWIB(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+
+  const time = new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+
+  if (sameDay) return time;
+
+  const dayMonth = new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+  return `${dayMonth}, ${time}`;
+}
+
+function formatDateDividerWIB(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+}
+
+function getDateKeyWIB(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function getQueueStatusBadge(
+  c: ConsultationDTO,
+  mode: "consultation" | "prescriptions"
+): { label: string; className: string } {
+  if (mode === "consultation") {
+    return { label: "Konsultasi", className: "bg-slate-100 text-slate-700" };
+  }
+  const rxMeta = getPrescriptionStatusMeta(c.prescriptionStatus);
+  switch (rxMeta.status) {
+    case "APPROVED":
+      return { label: "Disetujui", className: "bg-emerald-50 text-emerald-700" };
+    case "PENDING_APPROVAL":
+      return { label: "Menunggu", className: "bg-amber-50 text-amber-700" };
+    case "NEED_DISCUSSION":
+      return { label: "Perlu Diskusi", className: "bg-amber-50 text-amber-700" };
+    case "REJECTED":
+      return { label: "Ditolak", className: "bg-rose-50 text-rose-700" };
+    default:
+      return { label: "Menunggu", className: "bg-amber-50 text-amber-700" };
+  }
+}
+
+function countIncomingMessages(c: ConsultationDTO): number {
+  return c.messages.filter((m) => m.sender === "user").length;
+}
+
+function getDefaultUnreadCount(c: ConsultationDTO): number {
+  let lastPharmacistIdx = -1;
+  for (let i = c.messages.length - 1; i >= 0; i--) {
+    if (c.messages[i].sender === "pharmacist") {
+      lastPharmacistIdx = i;
+      break;
+    }
+  }
+  const trailingUserMsgs = c.messages
+    .slice(lastPharmacistIdx + 1)
+    .filter((m) => m.sender === "user").length;
+  return trailingUserMsgs;
+}
+
+export function PharmacistChatDesk({
+  mode = "consultation",
+  onPendingCountChange,
+  onCountsChange,
+}: PharmacistChatDeskProps) {
   const { activeBranch, products, showToast } = useHopeCare();
 
   const [consultations, setConsultations] = useState<ConsultationDTO[]>([]);
@@ -80,12 +194,73 @@ export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskP
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [rxModalMode, setRxModalMode] = useState<"all" | "approve" | "discuss" | "reject" | null>(
+    null
+  );
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [imageZoom, setImageZoom] = useState(1);
+  const [imageRotation, setImageRotation] = useState(0);
 
-  // Rx Injection Form
+  const openDetailModal = useCallback(() => {
+    setImageZoom(1);
+    setImageRotation(0);
+    setDetailModalOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!detailModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDetailModalOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [detailModalOpen]);
+
+  // WhatsApp-style unread counter tracking (persisted in localStorage)
+  const [readCountsById, setReadCountsById] = useState<Record<string, number>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem(READ_COUNTS_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  // Rx Verification Form
   const [rxProductId, setRxProductId] = useState<string>("");
   const [signaNote, setSignaNote] = useState("3 x sehari 1 kaplet sesudah makan (dihabiskan)");
   const [pharmacistNote, setPharmacistNote] = useState("");
   const [imageLoadError, setImageLoadError] = useState(false);
+
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  const markSessionRead = useCallback((session: ConsultationDTO) => {
+    const totalIncoming = countIncomingMessages(session);
+    setReadCountsById((prev) => {
+      if (prev[session.id] === totalIncoming) return prev;
+      const next = { ...prev, [session.id]: totalIncoming };
+      try {
+        window.localStorage.setItem(READ_COUNTS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const getUnreadCount = useCallback(
+    (c: ConsultationDTO): number => {
+      const stored = readCountsById[c.id];
+      if (typeof stored === "number") {
+        const diff = countIncomingMessages(c) - stored;
+        return diff > 0 ? diff : 0;
+      }
+      return getDefaultUnreadCount(c);
+    },
+    [readCountsById]
+  );
 
   const loadConsultations = useCallback(async (silent = false) => {
     if (!activeBranch) return;
@@ -100,6 +275,13 @@ export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskP
       const list: ConsultationDTO[] = data.consultations || [];
       setConsultations(list);
 
+      const rxList = list.filter(isPrescriptionSession);
+      const consultList = list.filter((c) => !isPrescriptionSession(c));
+      onCountsChange?.({
+        consultation: consultList.length,
+        prescription: rxList.length,
+      });
+
       const pendingCount = list.filter(
         (c) =>
           c.mode === "pharmacist_live" ||
@@ -108,17 +290,12 @@ export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskP
           c.prescriptionStatus === "NEED_DISCUSSION"
       ).length;
       onPendingCountChange?.(pendingCount);
-
-      setSelectedId((prev) => {
-        if (prev && list.some((c) => c.id === prev)) return prev;
-        return list[0]?.id ?? null;
-      });
     } catch {
       // Abaikan error jaringan/HMR sementara agar polling 10 detik tidak memicu runtime error
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [activeBranch, onPendingCountChange]);
+  }, [activeBranch, onPendingCountChange, onCountsChange]);
 
   useEffect(() => {
     loadConsultations();
@@ -141,11 +318,31 @@ export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskP
     }
   }, [products, rxProductId]);
 
-  const activeSession = consultations.find((c) => c.id === selectedId) || null;
+  const visibleConsultations = consultations.filter((c) =>
+    mode === "prescriptions" ? isPrescriptionSession(c) : !isPrescriptionSession(c)
+  );
+
+  useEffect(() => {
+    setSelectedId((prev) => {
+      if (prev && visibleConsultations.some((c) => c.id === prev)) return prev;
+      return visibleConsultations[0]?.id ?? null;
+    });
+  }, [mode, consultations]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const activeSession = visibleConsultations.find((c) => c.id === selectedId) || null;
 
   useEffect(() => {
     setImageLoadError(false);
   }, [activeSession?.id, activeSession?.prescriptionImageUrl]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [activeSession?.id, activeSession?.messages.length]);
+
+  const handleSelectSession = (session: ConsultationDTO) => {
+    setSelectedId(session.id);
+    markSessionRead(session);
+  };
 
   const handleSendReply = async () => {
     if (!activeSession || !replyText.trim() || sending) return;
@@ -161,8 +358,9 @@ export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskP
       });
       if (res.ok) {
         setReplyText("");
-        await loadConsultations();
-        showToast("Balasan edukasi farmasi terkirim ke pasien", "success");
+        markSessionRead(activeSession);
+        await loadConsultations(true);
+        showToast("Balasan terkirim ke pasien", "success");
       }
     } finally {
       setSending(false);
@@ -189,7 +387,8 @@ export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskP
       showToast(data.error || "Gagal mengirim rekomendasi obat", "error");
       return false;
     }
-    await loadConsultations();
+    markSessionRead(activeSession);
+    await loadConsultations(true);
     showToast(`${items.length} rekomendasi obat terkirim ke chat pasien`, "success");
     return true;
   };
@@ -211,11 +410,13 @@ export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskP
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setPharmacistNote("");
-        await loadConsultations();
+        setRxModalMode(null);
+        markSessionRead(activeSession);
+        await loadConsultations(true);
         showToast(
           data.transaction?.invoiceNumber
-            ? `Resep disetujui! Pesanan ${data.transaction.invoiceNumber} otomatis masuk ke Antrean Obat.`
-            : "Resep disetujui (APPROVED) dan masuk ke antrean apotek!",
+            ? `Resep disetujui! Pesanan ${data.transaction.invoiceNumber} masuk ke Antrean Obat.`
+            : "Resep disetujui dan masuk ke antrean apotek.",
           "success"
         );
       } else {
@@ -240,11 +441,10 @@ export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskP
       });
       if (res.ok) {
         setPharmacistNote("");
-        await loadConsultations();
-        showToast(
-          "Status diubah ke Perlu Diskusi (NEED_DISCUSSION) dan pesan klarifikasi terkirim.",
-          "info"
-        );
+        setRxModalMode(null);
+        markSessionRead(activeSession);
+        await loadConsultations(true);
+        showToast("Status diubah ke Perlu Diskusi dan pesan klarifikasi terkirim.", "info");
       }
     } finally {
       setSending(false);
@@ -265,402 +465,476 @@ export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskP
       });
       if (res.ok) {
         setPharmacistNote("");
-        await loadConsultations();
-        showToast("Resep ditolak (REJECTED) dan notifikasi dikirim ke pasien.", "info");
+        setRxModalMode(null);
+        markSessionRead(activeSession);
+        await loadConsultations(true);
+        showToast("Resep ditolak dan notifikasi dikirim ke pasien.", "info");
       }
     } finally {
       setSending(false);
     }
   };
 
+  const activeBadge = activeSession ? getQueueStatusBadge(activeSession, mode) : null;
+  const selectedRxProduct =
+    products.find((p) => p.id === rxProductId) ||
+    products.find((p) => p.drugClassification === "keras") ||
+    products[0] ||
+    null;
+
+  // Deduplicate consecutive identical system handover messages
+  const dedupedMessages = activeSession
+    ? activeSession.messages.filter((m, idx, arr) => {
+        if (m.sender !== "system") return true;
+        const prev = idx > 0 ? arr[idx - 1] : null;
+        if (prev && prev.sender === "system" && prev.content.trim() === m.content.trim()) {
+          return false;
+        }
+        return true;
+      })
+    : [];
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* LEFT: CONSULTATION QUEUE & PENDING RX */}
-      <div className="lg:col-span-5 bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
-        <div className="flex items-center justify-between">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* LEFT: CLEAN PATIENT QUEUE WITH CIRCULAR UNREAD COUNTER */}
+      <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col h-[720px] overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
-            <h3 className="font-black text-navy text-base">
-              Antrean Konsultasi &amp; Resep Web
+            <h3 className="font-bold text-slate-900 text-base flex items-center">
+              <span>Antrean</span>
+              <span className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#0B57D0] text-white text-xs font-bold tabular-nums">
+                {visibleConsultations.length}
+              </span>
             </h3>
-            <p className="text-xs text-slate-500">
-              Cabang {activeBranch?.shortName} &bull; {consultations.length} sesi tercatat
+            <p className="text-xs text-slate-500 mt-0.5">
+              {activeBranch?.shortName || "Cabang"} &middot; {visibleConsultations.length} sesi
             </p>
           </div>
           <button
             type="button"
             onClick={() => loadConsultations(false)}
-            className="p-2 rounded-xl bg-softblue hover:bg-royal/10 text-royal transition"
-            title="Refresh sesi"
+            className="w-8 h-8 rounded-full border border-slate-200 bg-[#F8FAFC] hover:bg-blue-50 text-slate-600 hover:text-[#0B57D0] flex items-center justify-center transition-colors cursor-pointer"
+            title="Refresh antrean"
+            aria-label="Refresh antrean"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
 
-        <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-          {consultations.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-400 bg-softblue/60 rounded-2xl">
-              Belum ada antrean konsultasi di cabang ini.
+        <div className="flex-1 overflow-y-auto p-3 space-y-2.5 bg-[#F8FAFC]/50">
+          {visibleConsultations.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center px-4 text-xs text-slate-400">
+              <MessageSquareText className="w-8 h-8 text-slate-300 mb-2" />
+              <span>
+                {mode === "prescriptions"
+                  ? "Belum ada resep yang perlu ditinjau di cabang ini."
+                  : "Belum ada antrean konsultasi di cabang ini."}
+              </span>
             </div>
           ) : (
-            consultations.map((c) => {
+            visibleConsultations.map((c) => {
               const lastMsg = c.messages[c.messages.length - 1];
               const isSelected = c.id === selectedId;
+              const unreadCount = getUnreadCount(c);
+              const badge = getQueueStatusBadge(c, mode);
+              const summaryText =
+                mode === "prescriptions"
+                  ? c.prescriptionNotes || lastMsg?.content || "Menunggu tinjauan resep dokter"
+                  : lastMsg?.content || "Sesi konsultasi baru";
+
               return (
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => setSelectedId(c.id)}
-                  className={`w-full text-left p-3.5 rounded-2xl border transition space-y-1.5 ${
+                  onClick={() => handleSelectSession(c)}
+                  className={`w-full text-left rounded-xl p-4 transition-colors cursor-pointer ${
                     isSelected
-                      ? "bg-royal/10 border-royal shadow-sm"
-                      : "bg-softblue/60 border-slate-200 hover:border-royal/40"
+                      ? "border-2 border-[#0B57D0] bg-[#0B57D0]/[0.04]"
+                      : "border border-slate-200 bg-white hover:bg-slate-50"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-extrabold text-navy text-xs truncate">
+                    <span className="font-semibold text-sm text-slate-900 truncate">
                       {c.customerName}
                     </span>
-                    <span className="text-[10px] text-slate-400 shrink-0">
-                      {formatTimeWIB(c.updatedAt)}
+                    <span className="text-xs text-slate-500 shrink-0 tabular-nums">
+                      {formatCompactTimeWIB(c.updatedAt)}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-600 line-clamp-2">
-                    {lastMsg?.content || "Sesi konsultasi baru"}
-                  </p>
-                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <p className="text-xs text-slate-600 truncate">{summaryText}</p>
+                    {unreadCount > 0 && (
+                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#0B57D0] text-white text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                        {unreadCount > 99 ? "99+" : unreadCount}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-2.5 flex items-center gap-1.5">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        c.mode === "pharmacist_live"
-                          ? "bg-cyan/25 text-navy"
-                          : "bg-slate-200 text-slate-700"
-                      }`}
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badge.className}`}
                     >
-                      {c.mode === "pharmacist_live" ? "Eskalasi Lapis 2" : "Chatbot Lapis 1"}
+                      {badge.label}
                     </span>
-                    {(() => {
-                      const rxMeta = getPrescriptionStatusMeta(c.prescriptionStatus);
-                      if (rxMeta.status === "NONE") return null;
-                      return (
-                        <span
-                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold inline-flex items-center gap-1 ${rxMeta.badgeClass}`}
-                        >
-                          {rxMeta.status === "APPROVED" && (
-                            <CheckCircle2 className="w-3 h-3" />
-                          )}
-                          <span>{rxMeta.label}</span>
-                        </span>
-                      );
-                    })()}
                   </div>
                 </button>
               );
             })
           )}
         </div>
-
-        {/* VERIFIKASI RESEP & INJEKSI OBAT RX */}
-        {activeSession && (
-          <div className="pt-4 border-t border-slate-200 space-y-3 text-xs">
-            <div className="flex items-center justify-between">
-              <h4 className="font-extrabold text-navy flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-royal" />
-                <span>Verifikasi &amp; Injeksi Kartu Obat Rx</span>
-              </h4>
-              {activeSession.rxCode && (
-                <span className="font-mono text-[10px] font-bold text-royal bg-softblue px-2 py-0.5 rounded">
-                  {activeSession.rxCode}
-                </span>
-              )}
-            </div>
-
-            {(activeSession.prescriptionImageUrl || activeSession.prescriptionNotes) && (
-              <div className="p-3 rounded-xl bg-softblue border border-royal/15 text-[11px] text-slate-700 space-y-2.5">
-                {activeSession.prescriptionNotes && (
-                  <div>
-                    <span className="font-bold text-navy block">Catatan / Isi Resep:</span>
-                    <p>{activeSession.prescriptionNotes}</p>
-                  </div>
-                )}
-
-                {activeSession.prescriptionImageUrl && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-navy">Lampiran Resep Dokter:</span>
-                      <a
-                        href={activeSession.prescriptionImageUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-royal font-bold hover:underline"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>Buka Dokumen</span>
-                      </a>
-                    </div>
-
-                    {isPdfAttachmentUrl(activeSession.prescriptionImageUrl) ? (
-                      <iframe
-                        src={activeSession.prescriptionImageUrl}
-                        title="Pratinjau Resep PDF"
-                        className="w-full h-52 rounded-xl border border-slate-200 bg-white"
-                      />
-                    ) : !imageLoadError ? (
-                      <a
-                        href={activeSession.prescriptionImageUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="block rounded-xl overflow-hidden border border-slate-200 bg-white"
-                      >
-                        <img
-                          src={activeSession.prescriptionImageUrl}
-                          alt="Lampiran Resep Dokter"
-                          onError={() => setImageLoadError(true)}
-                          className="w-full max-h-56 object-contain bg-white"
-                        />
-                      </a>
-                    ) : (
-                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center gap-2">
-                        <FileText className="w-4 h-4 shrink-0" />
-                        <span>
-                          Pratinjau gambar tidak dapat dimuat. Klik &ldquo;Buka Dokumen&rdquo; di atas.
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="pt-2 border-t border-royal/10 flex flex-wrap items-center gap-2 text-[11px]">
-                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-bold text-navy">
-                    {activeSession.deliveryMethod === "GOSEND"
-                      ? `GoSend (${formatIDR(activeSession.shippingFee ?? 10000)})`
-                      : "Pick Up (Rp 0)"}
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-bold text-navy">
-                    {activeSession.paymentMethod === "CASH" ? "Cash / Tunai" : "QRIS"}
-                  </span>
-                  {activeSession.deliveryMethod === "GOSEND" &&
-                    activeSession.shippingAddress && (
-                      <span className="text-slate-600 block w-full">
-                        Alamat GoSend: <strong>{activeSession.shippingAddress}</strong>
-                      </span>
-                    )}
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="font-bold text-navy block mb-1">
-                Pilih Obat untuk Di-Inject ke Chat Pasien:
-              </label>
-              <select
-                value={rxProductId}
-                onChange={(e) => setRxProductId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy font-semibold focus:outline-none focus:ring-1 focus:ring-cyan"
-              >
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    [{p.drugClassification === "keras" ? "Rx" : "OTC"}] {p.name} —{" "}
-                    {formatIDR(p.sellPrice)} (Stok: {p.stockQty})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="font-bold text-navy block mb-1">
-                Aturan Pakai (Signa Etiket):
-              </label>
-              <input
-                type="text"
-                value={signaNote}
-                onChange={(e) => setSignaNote(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy focus:outline-none focus:ring-1 focus:ring-cyan"
-              />
-            </div>
-
-            <div>
-              <label className="font-bold text-navy block mb-1">
-                Catatan Apoteker (Wajib untuk Penolakan / Diskusi):
-              </label>
-              <div className="flex flex-wrap gap-1.5 mb-2">
-                {[
-                  "Foto buram / tidak terbaca",
-                  "Foto resep terpotong",
-                  "Tulisan / dosis kurang jelas",
-                ].map((tpl) => (
-                  <button
-                    key={tpl}
-                    type="button"
-                    onClick={() => setPharmacistNote(tpl)}
-                    className="px-2 py-1 rounded-lg bg-softblue hover:bg-sky-100 border border-slate-200 text-[10px] font-semibold text-navy transition"
-                  >
-                    + {tpl}
-                  </button>
-                ))}
-              </div>
-              <input
-                type="text"
-                value={pharmacistNote}
-                onChange={(e) => setPharmacistNote(e.target.value)}
-                placeholder="Catatan persetujuan, permintaan klarifikasi, atau alasan penolakan..."
-                className="w-full px-3 py-2 rounded-xl bg-softblue border border-slate-200 text-navy focus:outline-none focus:ring-1 focus:ring-cyan"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                disabled={sending}
-                onClick={handleApproveAndInjectRx}
-                className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-1.5 shadow-sm transition disabled:opacity-50"
-              >
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Approve</span>
-              </button>
-              <button
-                type="button"
-                disabled={sending}
-                onClick={handleRequestDiscussion}
-                className="py-2.5 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0077B6] font-bold border border-sky-200 flex items-center justify-center gap-1.5 transition disabled:opacity-50"
-              >
-                <MessageCircle className="w-4 h-4 shrink-0" />
-                <span>Perlu Diskusi</span>
-              </button>
-              <button
-                type="button"
-                disabled={sending}
-                onClick={handleRejectRx}
-                className="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold border border-rose-200 flex items-center justify-center gap-1.5 transition disabled:opacity-50"
-                title="Tolak resep"
-              >
-                <XCircle className="w-4 h-4 shrink-0" />
-                <span>Tolak</span>
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* RIGHT: LIVE PHARMACIST CHAT WORKSPACE */}
-      <div className="lg:col-span-7 bg-cleanwhite rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col h-[640px]">
+      {/* RIGHT: WORKSPACE (Chat Murni for Konsultasi | Verifikasi + Chat for Persetujuan Resep) */}
+      <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col h-[720px] overflow-hidden">
         {!activeSession ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-slate-400 gap-2 text-xs">
+          <div className="flex-1 flex flex-col items-center justify-center text-slate-400 gap-2 text-xs bg-[#F8FAFC]">
             <MessageSquareText className="w-10 h-10 text-slate-300" />
-            <span>Pilih sesi konsultasi di sebelah kiri untuk mulai membalas.</span>
+            <span>
+              {mode === "prescriptions"
+                ? "Pilih sesi resep di sebelah kiri untuk mulai meninjau."
+                : "Pilih sesi konsultasi di sebelah kiri untuk mulai membalas."}
+            </span>
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-navy text-cyan flex items-center justify-center font-black text-sm">
+            {mode === "prescriptions" && (
+              <>
+                {/* Top Workspace Header */}
+                <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-white">
+                  <h3 className="text-base font-bold text-slate-900 truncate">
+                    Sesi {activeSession.customerName} - Verifikasi &amp; Chat
+                  </h3>
+                  {activeBadge && (
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${activeBadge.className}`}
+                    >
+                      {activeBadge.label}
+                    </span>
+                  )}
+                </div>
+
+                {/* PANEL ATAS — TINJAU RESEP DOKTER (Adaptif terhadap foto resep) */}
+                <div className="px-5 py-3.5 border-b border-slate-100 bg-[#F8FAFC]/60">
+                  <p className="text-[11px] font-bold tracking-wider text-slate-500 uppercase mb-2">
+                    Tinjau Resep Dokter
+                  </p>
+                  <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row gap-4">
+                    {/* Only show photo thumbnail container if patient actually uploaded a prescription file */}
+                    {activeSession.prescriptionImageUrl && (
+                      <div className="w-full sm:w-32 shrink-0 flex flex-col">
+                        <div className="relative w-full h-36 sm:h-32 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 group">
+                          {isPdfAttachmentUrl(activeSession.prescriptionImageUrl) ? (
+                            <button
+                              type="button"
+                              onClick={openDetailModal}
+                              className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-600 hover:bg-slate-200/60 transition-colors cursor-pointer p-2 text-center"
+                            >
+                              <FileText className="w-7 h-7 text-[#0B57D0]" />
+                              <span className="text-[11px] font-semibold text-slate-800">
+                                Dokumen PDF
+                              </span>
+                            </button>
+                          ) : !imageLoadError ? (
+                            <>
+                              <img
+                                src={activeSession.prescriptionImageUrl}
+                                alt="Foto Resep Pasien"
+                                onError={() => setImageLoadError(true)}
+                                onClick={openDetailModal}
+                                className="w-full h-full object-cover cursor-pointer group-hover:scale-[1.03] transition-transform duration-200"
+                              />
+                              <button
+                                type="button"
+                                onClick={openDetailModal}
+                                title="Lihat Detail Resep"
+                                className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/95 shadow-xs border border-slate-200 text-slate-700 hover:text-[#0B57D0] flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <ZoomIn className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center text-center p-2 text-[11px] text-rose-600 bg-rose-50/50">
+                              <FileText className="w-5 h-5 mb-1" />
+                              <span>Gagal memuat foto</span>
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={openDetailModal}
+                          className="mt-1.5 w-full py-1.5 px-2 rounded-lg border border-slate-200 bg-[#F8FAFC] hover:bg-blue-50 text-[11px] font-semibold text-[#0B57D0] transition-colors cursor-pointer text-center"
+                        >
+                          Lihat Detail Resep
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Right / Full-width: Data Sesi, Obat & Stok (tanpa harga), Signa, dan 3 Tombol Aksi */}
+                    <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-xs font-bold text-slate-900 truncate">
+                              {activeSession.rxCode
+                                ? `Resep #${activeSession.rxCode}`
+                                : `Sesi #${activeSession.id.slice(0, 8).toUpperCase()}`}
+                            </p>
+                            <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-700">
+                              {activeSession.deliveryMethod === "GOSEND" ? "GoSend" : "Pick Up"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-700">
+                              {activeSession.paymentMethod === "CASH" ? "Cash / Tunai" : "QRIS"}
+                            </span>
+                          </div>
+                          {activeSession.prescriptionNotes && (
+                            <p className="text-xs text-slate-500 mt-1 truncate">
+                              {activeSession.prescriptionNotes}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          {!activeSession.prescriptionImageUrl && (
+                            <button
+                              type="button"
+                              onClick={openDetailModal}
+                              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0B57D0] transition-colors cursor-pointer"
+                            >
+                              Lihat Detail Resep
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setRxModalMode("approve")}
+                            className="text-xs font-semibold text-[#0B57D0] hover:underline cursor-pointer"
+                          >
+                            Ubah Obat
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Drug & Stock (TANPA rincian harga) */}
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 min-w-0">
+                        <Pill className="w-3.5 h-3.5 text-[#0B57D0] shrink-0" />
+                        <span className="truncate">
+                          {selectedRxProduct
+                            ? `${selectedRxProduct.name}, Stok: ${selectedRxProduct.stockQty}`
+                            : "Pilih obat untuk persetujuan resep"}
+                        </span>
+                      </div>
+
+                      {/* Aturan Pakai (Signa) */}
+                      <div>
+                        <span className="inline-block bg-slate-50 border border-slate-200/70 px-2.5 py-1 rounded-md text-xs text-slate-700 max-w-full truncate">
+                          Aturan: {signaNote}
+                        </span>
+                      </div>
+
+                      {/* 3 Action Buttons: Setujui (#0B57D0), Perlu Diskusi (amber), Tolak (red) */}
+                      <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                        <button
+                          type="button"
+                          disabled={sending}
+                          onClick={() => setRxModalMode("approve")}
+                          className="bg-[#0B57D0] hover:bg-[#0947AD] text-white px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Setujui (Approve)</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sending}
+                          onClick={() => setRxModalMode("discuss")}
+                          className="border border-amber-200 text-amber-700 bg-amber-50/40 hover:bg-amber-100/70 px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>Perlu Diskusi</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sending}
+                          onClick={() => setRxModalMode("reject")}
+                          className="border border-red-200 text-red-600 bg-red-50/40 hover:bg-red-100/70 px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Tolak</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* HEADER SESI PASIEN */}
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-white">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-full bg-[#0B57D0] text-white flex items-center justify-center font-bold text-xs shrink-0">
                   {activeSession.customerName.slice(0, 2).toUpperCase()}
                 </div>
-                <div>
-                  <h4 className="font-extrabold text-navy text-sm">
+                <div className="min-w-0">
+                  <h4 className="font-semibold text-slate-900 text-sm truncate">
                     {activeSession.customerName}
                   </h4>
-                  <span className="text-[11px] text-emerald-600 font-semibold">
-                    Konsultasi Pasien &bull; Sesi Aktif
-                  </span>
+                  <p className="text-xs text-emerald-600 font-medium flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                    <span>Sesi Aktif</span>
+                  </p>
                 </div>
               </div>
+
               <button
                 type="button"
-                disabled={sending}
-                onClick={handleApproveAndInjectRx}
-                className="px-3 py-1.5 rounded-xl bg-cyan hover:bg-cyan-hover text-navy font-bold text-xs flex items-center gap-1 shadow-sm transition"
+                onClick={() => setPickerOpen(true)}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0B57D0] font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
               >
-                <PlusCircle className="w-3.5 h-3.5" />
-                <span>Inject Obat ke Chat</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Rekomendasi Obat</span>
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-softblue/50 rounded-xl my-3 text-xs">
-              {activeSession.messages.map((m) => {
+            {/* RIWAYAT CHAT (Scrollable, Deduplicated, Short Pharmacist Name without SIPA) */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3 bg-white">
+              {dedupedMessages.map((m, idx) => {
+                const prevMsg = idx > 0 ? dedupedMessages[idx - 1] : null;
+                const showDateDivider =
+                  !prevMsg || getDateKeyWIB(m.createdAt) !== getDateKeyWIB(prevMsg.createdAt);
+
+                const dateDividerEl = showDateDivider ? (
+                  <div className="flex items-center justify-center py-1">
+                    <span className="text-[11px] font-medium text-slate-400">
+                      {formatDateDividerWIB(m.createdAt)}
+                    </span>
+                  </div>
+                ) : null;
+
                 if (m.sender === "system") {
                   return (
-                    <div
-                      key={m.id}
-                      className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-center text-[11px]"
-                    >
-                      {m.content}
-                    </div>
+                    <React.Fragment key={m.id}>
+                      {dateDividerEl}
+                      <div className="flex items-center justify-center py-0.5">
+                        <span className="px-3.5 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-medium text-center">
+                          {stripSipa(m.content)}
+                        </span>
+                      </div>
+                    </React.Fragment>
                   );
                 }
 
                 const isPharmacist = m.sender === "pharmacist";
+                const senderLabel = isPharmacist
+                  ? stripSipa(activeBranch?.pharmacistName)
+                  : m.sender === "ai"
+                  ? "HopeCare AI"
+                  : activeSession.customerName;
+
                 return (
-                  <div
-                    key={m.id}
-                    className={`p-3 rounded-2xl shadow-sm max-w-[82%] space-y-1 ${
-                      isPharmacist
-                        ? "bg-royal text-white ml-auto rounded-tr-none"
-                        : "bg-cleanwhite text-slate-800 border border-slate-200 rounded-tl-none"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-3 text-[10px] opacity-80 font-bold">
-                      <span>
-                        {isPharmacist
-                          ? `${activeBranch?.pharmacistName} (Anda)`
-                          : m.sender === "ai"
-                          ? "HopeCare AI (Riwayat Lapis 1)"
-                          : `${activeSession.customerName} (Pasien)`}
-                      </span>
-                      <span>{formatTimeWIB(m.createdAt)}</span>
-                    </div>
-                    <p className="leading-relaxed">{m.content}</p>
-                    {m.recommendationItems && m.recommendationItems.length > 0 ? (
-                      <ChatProductRecommendationCards
-                        branchId={activeSession.branchId || activeBranch?.id || ""}
-                        items={m.recommendationItems}
-                        isStaffView
-                        isRxApproved={m.isRxApproved}
-                      />
-                    ) : (
-                      m.recommendedProduct && (
+                  <React.Fragment key={m.id}>
+                    {dateDividerEl}
+                    <div
+                      className={`flex flex-col ${isPharmacist ? "items-end" : "items-start"}`}
+                    >
+                      <div
+                        className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-xs space-y-1.5 ${
+                          isPharmacist
+                            ? "bg-[#0B57D0] text-white rounded-tr-sm"
+                            : "bg-slate-100 text-slate-800 rounded-tl-sm"
+                        }`}
+                      >
                         <div
-                          className={`mt-1.5 p-2 rounded-lg text-[11px] font-bold flex items-center gap-1.5 ${
-                            isPharmacist
-                              ? "bg-white/15 text-cyan-light"
-                              : "bg-softblue text-navy border border-royal/15"
+                          className={`flex items-center justify-between gap-4 text-[10px] font-medium ${
+                            isPharmacist ? "text-blue-100/90" : "text-slate-500"
                           }`}
                         >
-                          <Pill className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            Kartu Obat: {m.recommendedProduct.name} (
-                            {formatIDR(m.recommendedProduct.sellPrice)})
-                            {m.signaNote ? ` — Signa: ${m.signaNote}` : ""}
-                          </span>
+                          <span>{senderLabel}</span>
+                          <span className="tabular-nums">{formatFullDateTimeWIB(m.createdAt)}</span>
                         </div>
-                      )
-                    )}
-                  </div>
+
+                        <div className="flex items-start gap-2.5">
+                          {m.content && (
+                            <p className="leading-relaxed whitespace-pre-wrap flex-1">
+                              {m.content}
+                            </p>
+                          )}
+                          {m.attachmentUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setZoomImageUrl(m.attachmentUrl || null)}
+                              className="w-12 h-14 rounded-lg overflow-hidden border border-slate-200 bg-white shrink-0 hover:opacity-90 transition-opacity cursor-pointer"
+                              title="Lihat foto lampiran"
+                            >
+                              {isPdfAttachmentUrl(m.attachmentUrl) ? (
+                                <div className="w-full h-full flex items-center justify-center text-[#0B57D0]">
+                                  <FileText className="w-5 h-5" />
+                                </div>
+                              ) : (
+                                <img
+                                  src={m.attachmentUrl}
+                                  alt="Lampiran resep"
+                                  className="w-full h-full object-cover"
+                                />
+                              )}
+                            </button>
+                          )}
+                        </div>
+
+                        {m.recommendationItems && m.recommendationItems.length > 0 ? (
+                          <ChatProductRecommendationCards
+                            branchId={activeSession.branchId || activeBranch?.id || ""}
+                            items={m.recommendationItems}
+                            isStaffView
+                            isRxApproved={m.isRxApproved}
+                          />
+                        ) : (
+                          m.recommendedProduct && (
+                            <div
+                              className={`mt-1.5 p-2.5 rounded-xl text-[11px] font-semibold flex items-center gap-2 ${
+                                isPharmacist
+                                  ? "bg-white/15 text-white"
+                                  : "bg-white text-slate-900 border border-slate-200"
+                              }`}
+                            >
+                              <Pill className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {m.recommendedProduct.name} ({formatIDR(m.recommendedProduct.sellPrice)})
+                                {m.signaNote ? ` · ${m.signaNote}` : ""}
+                              </span>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  </React.Fragment>
                 );
               })}
+              <div ref={messagesEndRef} />
             </div>
 
-            <div className="pt-2 flex items-center gap-2">
+            {/* Bottom Composer */}
+            <div className="px-4 py-3 border-t border-slate-100 bg-white flex items-center gap-2">
               <button
                 type="button"
                 title="Tambah Rekomendasi Obat"
                 aria-label="Tambah Rekomendasi Obat"
                 onClick={() => setPickerOpen(true)}
-                className="p-2.5 rounded-xl bg-softblue hover:bg-sky-100 border border-slate-200 hover:border-royal text-navy shrink-0 transition"
+                className="w-10 h-10 rounded-xl bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 hover:border-[#0B57D0]/40 text-[#0B57D0] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               >
-                <Plus className="w-4 h-4 text-royal" />
+                <Plus className="w-4 h-4" />
               </button>
               <input
                 type="text"
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleSendReply()}
-                placeholder="Ketik saran klinis, edukasi dosis, atau konfirmasi alergi pasien..."
-                className="flex-1 px-4 py-2.5 rounded-xl bg-softblue text-xs text-navy focus:outline-none focus:ring-2 focus:ring-royal border border-slate-200"
+                placeholder="Ketik balasan..."
+                className="flex-1 px-4 py-2.5 rounded-xl bg-[#F8FAFC] text-xs text-slate-900 placeholder:text-slate-400 border border-slate-200 focus:outline-none focus:border-[#0B57D0] focus:bg-white transition-colors"
               />
               <button
                 type="button"
                 disabled={sending || !replyText.trim()}
                 onClick={handleSendReply}
-                className="px-5 py-2.5 rounded-xl bg-navy hover:bg-navy-light text-cyan font-bold text-xs transition flex items-center gap-1.5 disabled:opacity-50"
+                className="px-4 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold text-xs transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {sending ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -673,6 +947,567 @@ export function PharmacistChatDesk({ onPendingCountChange }: PharmacistChatDeskP
           </>
         )}
       </div>
+
+      {/* RX VERIFICATION MODAL (Approve / Perlu Diskusi / Tolak) */}
+      {rxModalMode && activeSession && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setRxModalMode(null)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[88vh] flex flex-col bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#0B57D0]" />
+                <h4 className="font-bold text-slate-900 text-sm">
+                  {rxModalMode === "approve"
+                    ? "Approve Resep Dokter"
+                    : rxModalMode === "reject"
+                    ? "Tolak Resep Dokter"
+                    : rxModalMode === "discuss"
+                    ? "Minta Klarifikasi / Diskusi"
+                    : "Verifikasi Resep Dokter"}
+                </h4>
+                {activeSession.rxCode && (
+                  <span className="font-mono text-[10px] font-semibold text-[#0B57D0] bg-blue-50 px-2 py-0.5 rounded-full">
+                    {activeSession.rxCode}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setRxModalMode(null)}
+                className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 flex items-center justify-center transition-colors"
+                aria-label="Tutup modal verifikasi resep"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              {(activeSession.prescriptionImageUrl || activeSession.prescriptionNotes) && (
+                <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-700 space-y-3">
+                  {activeSession.prescriptionNotes && (
+                    <div>
+                      <span className="font-semibold text-slate-900 block mb-0.5">
+                        Catatan / Isi Resep
+                      </span>
+                      <p className="text-slate-600">{activeSession.prescriptionNotes}</p>
+                    </div>
+                  )}
+
+                  {activeSession.prescriptionImageUrl && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">Lampiran Resep</span>
+                        <a
+                          href={activeSession.prescriptionImageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[#0B57D0] font-semibold hover:underline"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Buka Dokumen</span>
+                        </a>
+                      </div>
+
+                      {isPdfAttachmentUrl(activeSession.prescriptionImageUrl) ? (
+                        <iframe
+                          src={activeSession.prescriptionImageUrl}
+                          title="Pratinjau Resep PDF"
+                          className="w-full h-56 rounded-xl border border-slate-200 bg-white"
+                        />
+                      ) : !imageLoadError ? (
+                        <a
+                          href={activeSession.prescriptionImageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block rounded-xl overflow-hidden border border-slate-200 bg-white"
+                        >
+                          <img
+                            src={activeSession.prescriptionImageUrl}
+                            alt="Lampiran Resep Dokter"
+                            onError={() => setImageLoadError(true)}
+                            className="w-full max-h-60 object-contain bg-white"
+                          />
+                        </a>
+                      ) : (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center gap-2">
+                          <FileText className="w-4 h-4 shrink-0" />
+                          <span>
+                            Pratinjau gambar tidak dapat dimuat. Klik &ldquo;Buka Dokumen&rdquo; di atas.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="pt-2.5 border-t border-slate-200/80 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 font-semibold text-slate-800">
+                      {activeSession.deliveryMethod === "GOSEND" ? "GoSend" : "Pick Up"}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 font-semibold text-slate-800">
+                      {activeSession.paymentMethod === "CASH" ? "Cash / Tunai" : "QRIS"}
+                    </span>
+                    {activeSession.deliveryMethod === "GOSEND" && activeSession.shippingAddress && (
+                      <span className="text-slate-600 block w-full">
+                        Alamat GoSend: <strong>{activeSession.shippingAddress}</strong>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {(rxModalMode === "approve" || rxModalMode === "all") && (
+                <>
+                  <div>
+                    <label className="font-semibold text-slate-900 block mb-1.5">
+                      Pilih Obat untuk Di-Approve ke Antrean
+                    </label>
+                    <select
+                      value={rxProductId}
+                      onChange={(e) => setRxProductId(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-medium focus:outline-none focus:border-[#0B57D0]"
+                    >
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          [{p.drugClassification === "keras" ? "Rx" : "OTC"}] {p.name} (Stok:{" "}
+                          {p.stockQty})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="font-semibold text-slate-900 block mb-1.5">
+                      Aturan Pakai (Signa Etiket)
+                    </label>
+                    <input
+                      type="text"
+                      value={signaNote}
+                      onChange={(e) => setSignaNote(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div>
+                <label className="font-semibold text-slate-900 block mb-1.5">
+                  {rxModalMode === "reject"
+                    ? "Alasan Penolakan"
+                    : rxModalMode === "discuss"
+                    ? "Catatan Klarifikasi untuk Pasien"
+                    : "Catatan Apoteker (Opsional)"}
+                </label>
+                {rxModalMode !== "approve" && (
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {[
+                      "Foto buram / tidak terbaca",
+                      "Foto resep terpotong",
+                      "Tulisan / dosis kurang jelas",
+                    ].map((tpl) => (
+                      <button
+                        key={tpl}
+                        type="button"
+                        onClick={() => setPharmacistNote(tpl)}
+                        className="px-2.5 py-1 rounded-lg bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 text-[11px] font-medium text-slate-700 transition-colors cursor-pointer"
+                      >
+                        + {tpl}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  value={pharmacistNote}
+                  onChange={(e) => setPharmacistNote(e.target.value)}
+                  placeholder={
+                    rxModalMode === "reject"
+                      ? "Tuliskan alasan penolakan agar pasien dapat mengunggah ulang..."
+                      : rxModalMode === "discuss"
+                      ? "Tuliskan pertanyaan atau klarifikasi untuk pasien..."
+                      : "Catatan persetujuan (opsional)..."
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
+                />
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-[#F8FAFC] text-xs">
+              {rxModalMode === "all" ? (
+                <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={handleApproveAndInjectRx}
+                      className="py-2.5 px-3 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>Setujui (Approve)</span>
+                    </button>
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={handleRequestDiscussion}
+                    className="py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 font-semibold border border-amber-200 flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>Perlu Diskusi</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={handleRejectRx}
+                    className="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold border border-rose-200 flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span>Tolak</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRxModalMode(null)}
+                    className="py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition-colors cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  {rxModalMode === "approve" && (
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={handleApproveAndInjectRx}
+                      className="py-2.5 px-5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>Konfirmasi Approve</span>
+                    </button>
+                  )}
+                  {rxModalMode === "discuss" && (
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={handleRequestDiscussion}
+                      className="py-2.5 px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>Kirim Permintaan Diskusi</span>
+                    </button>
+                  )}
+                  {rxModalMode === "reject" && (
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={handleRejectRx}
+                      className="py-2.5 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <XCircle className="w-4 h-4 shrink-0" />
+                      <span>Konfirmasi Tolak</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DETAIL RESEP MODAL (Preview + Zoom/Rotate Controls + Ringkasan Tanpa Harga) */}
+      {detailModalOpen && activeSession && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setDetailModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-3xl max-h-[90vh] bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header Modal */}
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-white">
+              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                <h4 className="font-bold text-slate-900 text-sm">Detail Resep</h4>
+                <span className="font-mono text-xs font-semibold text-[#0B57D0] bg-[#0B57D0]/10 px-2.5 py-0.5 rounded-full">
+                  #{activeSession.rxCode || activeSession.id.slice(0, 8).toUpperCase()}
+                </span>
+                {activeBadge && (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${activeBadge.className}`}
+                  >
+                    {activeBadge.label}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailModalOpen(false)}
+                className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                aria-label="Tutup modal detail resep"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body Modal (2 Kolom Desktop, Stack Mobile) */}
+            <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-12 gap-5 bg-[#F8FAFC]">
+              {/* Kolom Kiri: Preview Foto Resep + Toolbar Zoom/Rotate */}
+              <div className="md:col-span-7 flex flex-col">
+                {activeSession.prescriptionImageUrl ? (
+                  isPdfAttachmentUrl(activeSession.prescriptionImageUrl) ? (
+                    <div className="flex flex-col gap-2.5">
+                      <iframe
+                        src={activeSession.prescriptionImageUrl}
+                        title="Pratinjau Dokumen Resep PDF"
+                        className="w-full h-80 sm:h-96 rounded-xl border border-slate-200 bg-white"
+                      />
+                      <div className="flex justify-end">
+                        <a
+                          href={activeSession.prescriptionImageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B57D0] hover:underline"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Buka Dokumen PDF di Tab Baru</span>
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2.5">
+                      <div className="h-80 sm:h-96 rounded-xl border border-slate-200 bg-white overflow-auto flex items-center justify-center p-4">
+                        <img
+                          src={activeSession.prescriptionImageUrl}
+                          alt="Foto Resep Pasien"
+                          style={{
+                            transform: `scale(${imageZoom}) rotate(${imageRotation}deg)`,
+                          }}
+                          className="max-h-full max-w-full object-contain transition-transform duration-150 origin-center"
+                        />
+                      </div>
+
+                      {/* Toolbar Kontrol Zoom & Putar */}
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setImageZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))
+                            }
+                            className="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+                            title="Perkecil"
+                            aria-label="Perkecil"
+                          >
+                            <ZoomOut className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="px-2 text-[11px] font-semibold text-slate-700 tabular-nums min-w-[44px] text-center">
+                            {Math.round(imageZoom * 100)}%
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setImageZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))
+                            }
+                            className="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+                            title="Perbesar"
+                            aria-label="Perbesar"
+                          >
+                            <ZoomIn className="w-3.5 h-3.5" />
+                          </button>
+                          <div className="w-px h-4 bg-slate-200 mx-0.5" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setImageZoom(1);
+                              setImageRotation(0);
+                            }}
+                            className="px-2 h-7 rounded-lg hover:bg-slate-100 text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setImageRotation((r) => (r + 90) % 360)}
+                            className="px-2 h-7 rounded-lg hover:bg-slate-100 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                            title="Putar 90 derajat"
+                          >
+                            <RotateCw className="w-3.5 h-3.5" />
+                            <span>Putar 90&deg;</span>
+                          </button>
+                        </div>
+
+                        <a
+                          href={activeSession.prescriptionImageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B57D0] hover:underline"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Tab Baru</span>
+                        </a>
+                      </div>
+                    </div>
+                  )
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-white p-8 flex flex-col items-center justify-center text-center min-h-[220px]">
+                    <FileText className="w-8 h-8 text-slate-300 mb-2" />
+                    <p className="text-xs font-medium text-slate-500">
+                      Tidak ada lampiran foto resep (input manual)
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Kolom Kanan: Ringkasan Resep (TANPA harga/price) */}
+              <div className="md:col-span-5">
+                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3.5 text-xs">
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                      Pasien &amp; Waktu Pengajuan
+                    </span>
+                    <p className="font-bold text-slate-900 mt-0.5">{activeSession.customerName}</p>
+                    <p className="text-slate-500 mt-0.5 tabular-nums">
+                      {formatFullDateTimeWIB(activeSession.updatedAt)}
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100">
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                      Pengambilan &amp; Pembayaran
+                    </span>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <span className="px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-slate-200 font-semibold text-slate-800">
+                        {activeSession.deliveryMethod === "GOSEND" ? "GoSend" : "Pick Up"}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-slate-200 font-semibold text-slate-800">
+                        {activeSession.paymentMethod === "CASH" ? "Cash / Tunai" : "QRIS"}
+                      </span>
+                    </div>
+                    {activeSession.deliveryMethod === "GOSEND" && activeSession.shippingAddress && (
+                      <p className="text-slate-600 mt-2 leading-relaxed">
+                        {activeSession.shippingAddress}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100">
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                      Obat &amp; Status Stok
+                    </span>
+                    {selectedRxProduct ? (
+                      <div className="mt-1 space-y-1">
+                        <p className="font-bold text-slate-900">{selectedRxProduct.name}</p>
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            selectedRxProduct.stockQty > 0
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-rose-50 text-rose-700"
+                          }`}
+                        >
+                          {selectedRxProduct.stockQty > 0
+                            ? `Tersedia · Stok: ${selectedRxProduct.stockQty}`
+                            : "Stok Habis"}
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="text-slate-500 mt-1">Belum ada obat dipilih</p>
+                    )}
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100">
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                      Aturan Pakai (Signa)
+                    </span>
+                    <p className="mt-1 text-slate-800 font-medium bg-[#F8FAFC] border border-slate-200/80 rounded-lg px-2.5 py-1.5">
+                      {signaNote}
+                    </p>
+                  </div>
+
+                  {(activeSession.prescriptionNotes ||
+                    activeSession.messages.find((m) => m.sender === "user")?.content) && (
+                    <div className="pt-3 border-t border-slate-100">
+                      <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                        Catatan Pasien / Keluhan
+                      </span>
+                      <p className="mt-1 text-slate-700 leading-relaxed">
+                        {activeSession.prescriptionNotes ||
+                          activeSession.messages.find((m) => m.sender === "user")?.content}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer Modal */}
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setDetailModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* FULL-SCREEN PHOTO / PDF LIGHTBOX (for chat attachment thumbnails) */}
+      {zoomImageUrl && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setZoomImageUrl(null)}
+        >
+          <div
+            className="relative w-full max-w-3xl max-h-[90vh] bg-white rounded-2xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-3 bg-white">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+                <FileText className="w-4 h-4 text-[#0B57D0]" />
+                <span>Pratinjau Penuh Foto Resep</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={zoomImageUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-[#0B57D0] transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Buka Tab Baru</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setZoomImageUrl(null)}
+                  className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
+                  aria-label="Tutup pratinjau penuh"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto bg-slate-950/5 p-4 flex items-center justify-center">
+              {isPdfAttachmentUrl(zoomImageUrl) ? (
+                <iframe
+                  src={zoomImageUrl}
+                  title="Pratinjau Penuh Resep PDF"
+                  className="w-full h-[75vh] rounded-xl border border-slate-200 bg-white"
+                />
+              ) : (
+                <img
+                  src={zoomImageUrl}
+                  alt="Foto Resep Penuh"
+                  className="max-w-full max-h-[75vh] object-contain rounded-xl shadow-sm bg-white"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <PharmacistProductPickerModal
         open={pickerOpen}

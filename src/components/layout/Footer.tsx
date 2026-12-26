@@ -2,175 +2,259 @@
 
 import React from "react";
 import Link from "next/link";
-import { ShieldCheck, ExternalLink } from "lucide-react";
+import Image from "next/image";
+import { Instagram, MessageCircle, Youtube } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
-import { OFFICIAL_BRANCH_BY_CODE } from "@/lib/branches-config";
+import {
+  OFFICIAL_BRANCH_BY_CODE,
+  formatWhatsappWaMe,
+} from "@/lib/branches-config";
+
+function TikTokIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M9 12a4 4 0 1 0 4 4V4a5 5 0 0 0 5 5" />
+    </svg>
+  );
+}
 
 export function Footer() {
-  const { branches, activeBranch } = useHopeCare();
+  const { activeBranch, openChat } = useHopeCare();
 
-  const displaySia = activeBranch?.siaNumber ?? "449.3/Apt-YK/2026";
-  const displayPharmacist =
-    activeBranch?.pharmacistName ?? "apt. Ratna Kusuma, S.Farm.";
-  const displaySipa =
-    activeBranch?.sipaNumber ?? "19921105/SIPA_34.71/2022/0928";
-  const displayHours = activeBranch
-    ? `${activeBranch.openTime} - ${activeBranch.closeTime} WIB`
-    : "08:00 - 21:00 WIB";
+  const waDigits = formatWhatsappWaMe(
+    activeBranch?.whatsapp ||
+      activeBranch?.phone ||
+      OFFICIAL_BRANCH_BY_CODE.YK.whatsapp
+  );
+  const waHref = waDigits ? `https://wa.me/${waDigits}` : "/lokasi";
+  const karierHref = waDigits
+    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(
+        "Halo HopeCare Apotek, saya tertarik menanyakan informasi karier."
+      )}`
+    : "/lokasi";
+
+  const linkClass =
+    "text-xs text-slate-600 dark:text-slate-400 hover:text-[#0B57D0] dark:hover:text-blue-400 transition-colors";
 
   return (
-    <footer className="bg-[var(--surface-canvas)] text-[var(--text-secondary)] pt-14 pb-28 border-t border-black/[0.08] dark:border-white/[0.1] mt-auto print-hidden">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10 text-xs leading-relaxed">
-        {/* 1. Brand & Mission */}
-        <div className="space-y-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl overflow-hidden bg-white border border-black/[0.08] flex items-center justify-center shrink-0">
-              <img
-                src="/logo-hopecare.jpeg"
-                alt="HopeCare Apotek"
-                className="w-full h-full object-cover scale-125"
-              />
-            </div>
-            <span className="text-base font-extrabold text-[var(--text-primary)] tracking-tight">
-              HopeCare Apotek
-            </span>
+    <footer className="relative overflow-hidden pt-48 sm:pt-64 md:pt-72 px-4 sm:px-6 lg:px-8 mt-auto print-hidden bg-white dark:bg-[#0A0F1C]">
+      {/* 3D Hills & HopeCare Pharmacy Wallpaper Background */}
+      <Image
+        src="/images/cta.webp"
+        alt=""
+        fill
+        sizes="100vw"
+        loading="lazy"
+        unoptimized
+        aria-hidden="true"
+        className="object-cover object-top select-none pointer-events-none"
+      />
+
+      {/* Smooth top blend with page background (Light & Dark Mode) */}
+      <div
+        aria-hidden="true"
+        className="dark:hidden absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white via-white/60 to-transparent pointer-events-none"
+      />
+      <div
+        aria-hidden="true"
+        className="hidden dark:block absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#0A0F1C] via-[#0A0F1C]/70 to-transparent pointer-events-none"
+      />
+
+      {/* Clay-Style Curved White Footer Card */}
+      <div className="relative z-10 mx-auto max-w-5xl rounded-t-[32px] bg-white dark:bg-[#11192B] px-8 pt-10 pb-20 sm:pb-6 sm:px-12 sm:pt-12 shadow-[0_-10px_40px_rgba(15,23,42,0.06)] border-x border-t border-slate-200/60 dark:border-white/10">
+        {/* 4-Column Main Grid */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 pb-10">
+          {/* Kolom 1 — LAYANAN */}
+          <div>
+            <h4 className="text-[11px] font-bold tracking-wider text-slate-900 dark:text-white uppercase mb-4">
+              LAYANAN
+            </h4>
+            <ul className="space-y-2.5">
+              <li>
+                <Link href="/katalog" className={linkClass}>
+                  Katalog Obat
+                </Link>
+              </li>
+              <li>
+                <Link href="/unggah-resep" className={linkClass}>
+                  Tebus Resep Dokter
+                </Link>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openChat("pharmacist_live")}
+                  className={`${linkClass} text-left`}
+                >
+                  Konsultasi Apoteker
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openChat("chatbot")}
+                  className={`${linkClass} text-left`}
+                >
+                  Tanya Hopy
+                </button>
+              </li>
+            </ul>
           </div>
-          <p className="text-[var(--text-secondary)] leading-relaxed">
-            Apotek multi-cabang di Semarang &amp; Yogyakarta. Stok real-time, tebus
-            resep tanpa antre.
+
+          {/* Kolom 2 — CABANG KAMI */}
+          <div>
+            <h4 className="text-[11px] font-bold tracking-wider text-slate-900 dark:text-white uppercase mb-4">
+              CABANG KAMI
+            </h4>
+            <ul className="space-y-2.5">
+              <li>
+                <Link href="/lokasi" className={linkClass}>
+                  Semarang Tengah
+                </Link>
+              </li>
+              <li>
+                <Link href="/lokasi" className={linkClass}>
+                  Banyumanik
+                </Link>
+              </li>
+              <li>
+                <Link href="/lokasi" className={linkClass}>
+                  Yogyakarta
+                </Link>
+              </li>
+              <li>
+                <Link href="/lokasi" className={linkClass}>
+                  Jam Operasional
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Kolom 3 — INFORMASI */}
+          <div>
+            <h4 className="text-[11px] font-bold tracking-wider text-slate-900 dark:text-white uppercase mb-4">
+              INFORMASI
+            </h4>
+            <ul className="space-y-2.5">
+              <li>
+                <Link href="/#cabang-kami" className={linkClass}>
+                  Tentang HopeCare
+                </Link>
+              </li>
+              <li>
+                <a
+                  href={karierHref}
+                  target={waDigits ? "_blank" : undefined}
+                  rel={waDigits ? "noopener noreferrer" : undefined}
+                  className={linkClass}
+                >
+                  Karier
+                </a>
+              </li>
+              <li>
+                <Link href="/panduan-resep" className={linkClass}>
+                  Panduan Tebus Resep
+                </Link>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openChat("chatbot")}
+                  className={`${linkClass} text-left`}
+                >
+                  FAQ
+                </button>
+              </li>
+              <li>
+                <Link href="/lokasi" className={linkClass}>
+                  Kebijakan Privasi
+                </Link>
+              </li>
+              <li>
+                <Link href="/lokasi" className={linkClass}>
+                  Syarat &amp; Ketentuan
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Kolom 4 — IKUTI KAMI */}
+          <div>
+            <h4 className="text-[11px] font-bold tracking-wider text-slate-900 dark:text-white uppercase mb-4">
+              IKUTI KAMI
+            </h4>
+            <ul className="space-y-2.5">
+              <li>
+                <a
+                  href="https://instagram.com/hopecare.apotek"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${linkClass} inline-flex items-center gap-2`}
+                >
+                  <Instagram
+                    className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>@hopecare.apotek</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://tiktok.com/@hopecare.apotek"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${linkClass} inline-flex items-center gap-2`}
+                >
+                  <TikTokIcon className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                  <span>@hopecare.apotek</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href={waHref}
+                  target={waDigits ? "_blank" : undefined}
+                  rel={waDigits ? "noopener noreferrer" : undefined}
+                  className={`${linkClass} inline-flex items-center gap-2`}
+                >
+                  <MessageCircle
+                    className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>WhatsApp Apoteker</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://youtube.com/@hopecare.apotek"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${linkClass} inline-flex items-center gap-2`}
+                >
+                  <Youtube
+                    className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>HopeCare Apotek</span>
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Bottom Bar */}
+        <div className="border-t border-slate-100 dark:border-white/10 pt-5 flex items-center justify-between gap-4">
+          <p className="text-xs text-slate-400">
+            &copy; 2026 HopeCare Apotek
           </p>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--surface-subtle)] text-[var(--action-primary)] font-semibold text-[11px]">
-            <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Standar CDOB &amp; Akreditasi Kemenkes RI</span>
-          </span>
-        </div>
-
-        {/* 2. Layanan Pasien */}
-        <div className="space-y-2.5">
-          <h4 className="font-bold text-[var(--text-primary)] text-sm">
-            Layanan Pasien
-          </h4>
-          <ul className="space-y-2">
-            <li>
-              <Link
-                href="/katalog"
-                className="hover:text-[var(--action-primary)] transition-colors duration-150"
-              >
-                Katalog Obat &amp; Alat Kesehatan
-              </Link>
-            </li>
-            <li>
-              <Link
-                href="/lokasi"
-                className="hover:text-[var(--action-primary)] transition-colors duration-150"
-              >
-                Lokasi Toko &amp; Cabang
-              </Link>
-            </li>
-            <li>
-              <Link
-                href="/unggah-resep"
-                className="hover:text-[var(--action-primary)] transition-colors duration-150"
-              >
-                Tebus Resep Dokter (Rx)
-              </Link>
-            </li>
-            <li>
-              <Link
-                href="/checkout"
-                className="hover:text-[var(--action-primary)] transition-colors duration-150"
-              >
-                Direct Checkout Cabang
-              </Link>
-            </li>
-            <li>
-              <Link
-                href="/pesanan"
-                className="hover:text-[var(--action-primary)] transition-colors duration-150"
-              >
-                Lacak Status Pesanan &amp; Kiriman
-              </Link>
-            </li>
-          </ul>
-        </div>
-
-        {/* 3. Jaringan Cabang HopeCare */}
-        <div className="space-y-2.5">
-          <h4 className="font-bold text-[var(--text-primary)] text-sm">
-            Jaringan Cabang HopeCare
-          </h4>
-          <div className="space-y-3">
-            {branches.map((b, idx) => {
-              const fallback =
-                OFFICIAL_BRANCH_BY_CODE[b.code as "SMG" | "BYM" | "YK"] ?? null;
-              const mapsUrl = b.mapsUrl || fallback?.mapsUrl || "";
-              const wa = b.whatsapp || b.phone || fallback?.whatsapp || "";
-              return (
-                <div key={b.id} className="space-y-0.5">
-                  <strong className="text-[var(--text-primary)] block">
-                    {idx + 1}. {b.name}
-                  </strong>
-                  <span className="tabular-nums block">{b.address}</span>
-                  <div className="flex items-center gap-3 flex-wrap pt-0.5">
-                    <span className="tabular-nums font-medium text-[var(--text-primary)]">
-                      WA {wa}
-                    </span>
-                    {mapsUrl && (
-                      <a
-                        href={mapsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[var(--action-primary)] hover:underline font-semibold"
-                      >
-                        <span>Peta</span>
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            <Link
-              href="/lokasi"
-              className="inline-block text-[var(--action-primary)] hover:underline font-semibold pt-1"
-            >
-              Lihat Semua Lokasi Cabang &rarr;
-            </Link>
-          </div>
-        </div>
-
-        {/* 4. Legalitas & Jam Layanan */}
-        <div className="space-y-3">
-          <h4 className="font-bold text-[var(--text-primary)] text-sm">
-            Legalitas &amp; Jam Layanan
-          </h4>
-          <p className="leading-relaxed">
-            Jam Operasional Reguler:{" "}
-            <strong className="text-[var(--text-primary)] tabular-nums">
-              {displayHours}
-            </strong>{" "}
-            (Di luar jam buka tersedia Mode Scheduled Order &amp; Chatbot AI).
-          </p>
-          <div className="p-3.5 bg-[var(--surface-card)] rounded-xl border border-black/[0.08] dark:border-white/[0.1] space-y-1">
-            <span className="text-[var(--action-primary)] font-bold block">
-              Surat Izin Apotek (SIA):
-            </span>
-            <span className="text-[var(--text-primary)] block font-mono font-semibold tabular-nums">
-              {displaySia}
-            </span>
-            <span className="text-[var(--text-secondary)] block text-[11px]">
-              Apoteker PJ: {displayPharmacist}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-10 border-t border-black/[0.08] dark:border-white/[0.1] flex flex-col sm:flex-row items-center justify-between text-xs gap-2">
-        <p>
-          &copy; 2026 PT HopeCare Farma Indonesia. Seluruh hak cipta dilindungi.
-        </p>
-        <div className="tabular-nums font-medium text-[var(--text-primary)]">
-          SIPA: {displaySipa}
         </div>
       </div>
     </footer>

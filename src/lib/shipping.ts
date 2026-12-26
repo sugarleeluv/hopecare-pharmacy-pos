@@ -1,6 +1,11 @@
 const DEFAULT_GOSEND_FLAT_FEE = 10000;
 
 /**
+ * Minimum product subtotal (in IDR) to unlock free GoSend shipping.
+ */
+export const FREE_SHIPPING_THRESHOLD = 300000;
+
+/**
  * Returns the configured flat shipping fee (in IDR) for GoSend deliveries.
  * Reads GOSEND_FLAT_FEE from environment variables, falling back to 10000.
  */
@@ -12,6 +17,24 @@ export function getGoSendFlatFee(): number {
     return DEFAULT_GOSEND_FLAT_FEE;
   }
   return parsed;
+}
+
+/**
+ * Returns true if the order subtotal qualifies for free GoSend shipping.
+ */
+export function isFreeShippingEligible(subtotal: number): boolean {
+  return subtotal >= FREE_SHIPPING_THRESHOLD;
+}
+
+/**
+ * Calculates GoSend shipping fee: Rp 0 if subtotal >= FREE_SHIPPING_THRESHOLD,
+ * otherwise the configured flat fee.
+ */
+export function calculateGoSendShippingFee(
+  subtotal: number,
+  flatFee: number = getGoSendFlatFee()
+): number {
+  return isFreeShippingEligible(subtotal) ? 0 : flatFee;
 }
 
 /**

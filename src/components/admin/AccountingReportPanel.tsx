@@ -868,33 +868,23 @@ export function AccountingReportPanel({
   return (
     <div className="space-y-5">
       {/* SHARED FILTER & ACTION BAR */}
-      <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200 space-y-4 print-hidden">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h3 className="font-bold text-[#0B3B60] text-base">
-              Laporan Akuntansi, Penjualan, Stok &amp; Penutupan Periode
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Seluruh angka dihitung real-time dari buku besar (JournalEntry &amp;
-              StockMovement) cabang aktif atau konsolidasi.
-            </p>
-          </div>
-
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3 print-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="cta" onClick={openExpenseModal}>
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Catat Beban Operasional</span>
+              <span>Catat Beban</span>
             </Button>
             <Button type="button" variant="outline" onClick={handleExportCsv}>
-              <Download className="w-3.5 h-3.5 text-[#0077B6]" aria-hidden="true" />
-              <span>Export CSV</span>
+              <Download className="w-3.5 h-3.5 text-[#0B57D0]" aria-hidden="true" />
+              <span>CSV</span>
             </Button>
-            <Button type="button" variant="royal" onClick={handleExportPdf}>
-              <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Unduh PDF</span>
+            <Button type="button" variant="outline" onClick={handleExportPdf}>
+              <FileDown className="w-3.5 h-3.5 text-[#0B57D0]" aria-hidden="true" />
+              <span>PDF</span>
             </Button>
-            <Button type="button" onClick={() => window.print()}>
-              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+            <Button type="button" variant="outline" onClick={() => window.print()}>
+              <Printer className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
               <span>Cetak</span>
             </Button>
             <Button
@@ -916,7 +906,7 @@ export function AccountingReportPanel({
             <select
               value={branchFilter}
               onChange={(e) => setBranchFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-[#F4F8FB] border border-slate-200 text-[#0B3B60] font-bold outline-none focus:border-[#00A8C6]"
+              className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-bold outline-none focus:border-[#0B57D0]"
             >
               <option value="all">Konsolidasi Semua Cabang</option>
               <option value="active">Cabang Aktif ({activeBranch?.shortName})</option>
@@ -927,27 +917,27 @@ export function AccountingReportPanel({
               ))}
             </select>
           ) : (
-            <span className="px-3 py-2 rounded-xl bg-[#F4F8FB] border border-slate-200 text-[#0A4D7C] font-bold">
+            <span className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-[#0B57D0] font-bold">
               Cabang: {activeBranch?.shortName}
             </span>
           )}
 
-          <div className="flex items-center gap-2 bg-[#F4F8FB] px-3 py-1.5 rounded-xl border border-slate-200">
-            <Calendar className="w-3.5 h-3.5 text-[#0A4D7C]" />
+          <div className="flex items-center gap-2 bg-[#F8FAFC] px-3 py-1.5 rounded-xl border border-slate-200">
+            <Calendar className="w-3.5 h-3.5 text-[#0B57D0]" />
             {activeTab !== "balance-sheet" ? (
               <>
                 <input
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="bg-transparent font-semibold text-[#0B3B60] outline-none tabular-nums"
+                  className="bg-transparent font-semibold text-slate-900 outline-none tabular-nums"
                 />
                 <span className="text-slate-400">s/d</span>
                 <input
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="bg-transparent font-semibold text-[#0B3B60] outline-none tabular-nums"
+                  className="bg-transparent font-semibold text-slate-900 outline-none tabular-nums"
                 />
               </>
             ) : (
@@ -957,7 +947,7 @@ export function AccountingReportPanel({
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="bg-transparent font-semibold text-[#0B3B60] outline-none tabular-nums"
+                  className="bg-transparent font-semibold text-slate-900 outline-none tabular-nums"
                 />
               </>
             )}
@@ -976,7 +966,7 @@ export function AccountingReportPanel({
                 key={preset.id}
                 type="button"
                 onClick={() => applyDatePreset(preset.id)}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#00A8C6]/15 hover:text-[#0A4D7C] text-slate-600 font-semibold transition"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#EBF2FF] hover:text-[#0B57D0] text-slate-600 font-semibold transition"
               >
                 {preset.label}
               </button>
@@ -997,11 +987,11 @@ export function AccountingReportPanel({
               onClick={() => setActiveTab(tab.id)}
               className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${
                 active
-                  ? "bg-[#0B3B60] text-white border-[#0B3B60] shadow-xs"
-                  : "bg-white text-slate-600 border-slate-200 hover:border-[#00A8C6] hover:text-[#0B3B60]"
+                  ? "bg-[#0B57D0] text-white border-[#0B57D0] shadow-xs"
+                  : "bg-white text-slate-600 border-slate-200 hover:border-[#0B57D0] hover:text-slate-900"
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 ${active ? "text-[#00A8C6]" : "text-[#0A4D7C]"}`} />
+              <Icon className={`w-3.5 h-3.5 ${active ? "text-[#0B57D0]" : "text-[#0B57D0]"}`} />
               <span>{tab.label}</span>
             </button>
           );
@@ -1011,7 +1001,7 @@ export function AccountingReportPanel({
       {/* PRINTABLE REPORT BODY */}
       <div id="printable-report" className="space-y-4">
         <div className="hidden print:block border-b border-slate-300 pb-3 mb-4">
-          <h2 className="text-base font-extrabold text-[#0B3B60]">
+          <h2 className="text-base font-extrabold text-slate-900">
             HOPECARE APOTEK — {REPORT_TABS.find((t) => t.id === activeTab)?.label}
           </h2>
           <p className="text-xs text-slate-600">
@@ -1021,7 +1011,7 @@ export function AccountingReportPanel({
 
         {loading ? (
           <div className="bg-white rounded-2xl p-12 border border-slate-200 flex items-center justify-center gap-2 text-xs text-slate-500">
-            <Loader2 className="w-5 h-5 animate-spin text-[#0A4D7C]" />
+            <Loader2 className="w-5 h-5 animate-spin text-[#0B57D0]" />
             <span>Menyusun laporan real-time dari database...</span>
           </div>
         ) : (
@@ -1098,7 +1088,7 @@ export function AccountingReportPanel({
       {/* OPERATIONAL EXPENSE MODAL (shadcn Dialog) */}
       <Dialog open={expenseOpen} onOpenChange={setExpenseOpen}>
         <DialogContent className="sm:max-w-md p-0 overflow-hidden print-hidden gap-0">
-          <DialogHeader className="px-6 py-4 bg-[#0B2545] text-white">
+          <DialogHeader className="px-6 py-4 bg-[#0B57D0] text-white">
             <DialogTitle className="text-sm font-bold text-white">
               Catat Beban Operasional Cabang
             </DialogTitle>
@@ -1115,7 +1105,7 @@ export function AccountingReportPanel({
                 value={expBranchId}
                 disabled={!isSuperAdmin}
                 onChange={(e) => setExpBranchId(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#F4F9FC] border border-[#CBD5E1] font-semibold text-[#0B2545] disabled:opacity-75"
+                className="w-full h-10 px-3 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] font-semibold text-slate-900 disabled:opacity-75"
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -1131,7 +1121,7 @@ export function AccountingReportPanel({
                 id="exp-category"
                 value={expCategory}
                 onChange={(e) => setExpCategory(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#F4F9FC] border border-[#CBD5E1] font-semibold text-[#0B2545]"
+                className="w-full h-10 px-3 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] font-semibold text-slate-900"
               >
                 {EXPENSE_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -1151,7 +1141,7 @@ export function AccountingReportPanel({
                   required
                   value={expAmount}
                   onChange={(e) => setExpAmount(e.target.value)}
-                  className="bg-[#F4F9FC] font-bold tabular-nums"
+                  className="bg-[#F8FAFC] font-bold tabular-nums"
                 />
               </div>
               <div className="space-y-1.5">
@@ -1160,7 +1150,7 @@ export function AccountingReportPanel({
                   id="exp-source"
                   value={expSource}
                   onChange={(e) => setExpSource(e.target.value as "kas" | "bank")}
-                  className="w-full h-10 px-3 rounded-xl bg-[#F4F9FC] border border-[#CBD5E1] font-semibold text-[#0B2545]"
+                  className="w-full h-10 px-3 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] font-semibold text-slate-900"
                 >
                   <option value="kas">1-101 Kas Laci</option>
                   <option value="bank">1-102 Bank / Digital</option>
@@ -1176,7 +1166,7 @@ export function AccountingReportPanel({
                 value={expNotes}
                 onChange={(e) => setExpNotes(e.target.value)}
                 placeholder="Contoh: Pembayaran tagihan PLN bulan berjalan"
-                className="bg-[#F4F9FC]"
+                className="bg-[#F8FAFC]"
               />
             </div>
 
@@ -1189,7 +1179,7 @@ export function AccountingReportPanel({
               {submittingExp ? (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               ) : (
-                <Check className="w-4 h-4 text-[#00B4D8]" aria-hidden="true" />
+                <Check className="w-4 h-4 text-[#0B57D0]" aria-hidden="true" />
               )}
               <span>Simpan Beban &amp; Posting Jurnal</span>
             </Button>

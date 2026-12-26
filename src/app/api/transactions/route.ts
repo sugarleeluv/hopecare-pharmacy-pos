@@ -7,7 +7,7 @@ import {
   recordStockMovement,
 } from "@/lib/accounting";
 import { generateInvoiceNumber } from "@/lib/format";
-import { getGoSendFlatFee } from "@/lib/shipping";
+import { calculateGoSendShippingFee } from "@/lib/shipping";
 import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
 
 const createTransactionSchema = z.object({
@@ -451,11 +451,11 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // Compute fees authoritatively on server
+      // Compute fees authoritatively on server (free GoSend when subtotal >= Rp 300.000)
       let shippingFee = 0;
       const packagingFee = 0;
       if (data.deliveryMethod === "GOSEND") {
-        shippingFee = getGoSendFlatFee();
+        shippingFee = calculateGoSendShippingFee(subtotal);
       } else {
         shippingFee = 0;
       }

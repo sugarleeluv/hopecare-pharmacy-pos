@@ -51,7 +51,7 @@ export default async function CustomerLoginPage({ searchParams }: LoginPageProps
   return (
     <Suspense
       fallback={
-        <main className="flex-1 bg-[#F4F9FC] py-14 px-4 flex items-center justify-center text-xs text-[#475569]">
+        <main className="flex-1 bg-[#F8FAFC] dark:bg-[#0A0F1C] py-14 px-4 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
           Memuat halaman masuk...
         </main>
       }

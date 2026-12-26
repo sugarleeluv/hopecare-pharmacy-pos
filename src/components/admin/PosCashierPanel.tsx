@@ -614,58 +614,46 @@ export function PosCashierPanel({
     <div className="space-y-5">
       {/* 1. SHIFT KASIR BANNER */}
       <div
-        className={`rounded-2xl px-5 py-3.5 border flex flex-wrap items-center justify-between gap-3 ${
+        className={`rounded-2xl px-4 py-3 border flex flex-wrap items-center justify-between gap-3 ${
           activeShift
-            ? "bg-[#0B3B60] text-white border-[#0A4D7C]"
-            : "bg-amber-50 text-amber-950 border-amber-200"
+            ? "bg-white text-slate-900 border-slate-200/80"
+            : "bg-amber-50/70 text-amber-950 border-amber-200/80"
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
           <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-              activeShift ? "bg-[#00A8C6]/20 text-[#38BDF8]" : "bg-amber-200/70 text-amber-800"
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              activeShift ? "bg-[#EBF2FF] text-[#0B57D0]" : "bg-amber-100 text-amber-700"
             }`}
           >
-            <Wallet className="w-5 h-5" />
+            <Wallet className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             {loadingShift ? (
-              <p className="text-xs opacity-80">Memeriksa status shift kasir...</p>
+              <p className="text-xs text-slate-500">Memeriksa shift...</p>
             ) : activeShift ? (
-              <>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    Shift Kasir Aktif
+              <div className="flex items-center gap-2 flex-wrap text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  Shift Aktif
+                </span>
+                <span className="text-slate-500">
+                  · {activeShift.cashierName} · {formatTimeWIB(activeShift.openedAt)}
+                </span>
+                {shiftBreakdown && (
+                  <span className="text-slate-700 tabular-nums">
+                    · Kas Laci:{" "}
+                    <strong className="text-[#0B57D0]">
+                      {formatIDR(shiftBreakdown.expectedCash)}
+                    </strong>
                   </span>
-                  <span className="text-xs text-sky-200">
-                    • {activeShift.cashierName} • Dibuka {formatTimeWIB(activeShift.openedAt)}
-                  </span>
-                </div>
-                <p className="text-[11px] text-sky-100/90 tabular-nums mt-0.5">
-                  Modal Awal: <strong>{formatIDR(activeShift.openingCash)}</strong>
-                  {shiftBreakdown && (
-                    <>
-                      {" "}
-                      • Penjualan Tunai: <strong>{formatIDR(shiftBreakdown.cashSales)}</strong> •
-                      Saldo Laci Seharusnya:{" "}
-                      <strong className="text-[#38BDF8]">
-                        {formatIDR(shiftBreakdown.expectedCash)}
-                      </strong>
-                    </>
-                  )}
-                </p>
-              </>
+                )}
+              </div>
             ) : (
-              <>
-                <p className="text-xs font-bold flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 text-amber-700" />
-                  Shift Kasir Belum Dibuka ({activeBranch?.shortName})
-                </p>
-                <p className="text-[11px] text-amber-800 mt-0.5">
-                  Buka shift kasir dan catat modal awal laci sebelum memproses pembayaran tunai.
-                </p>
-              </>
+              <p className="text-xs font-semibold flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Shift belum dibuka ({activeBranch?.shortName})</span>
+              </p>
             )}
           </div>
         </div>
@@ -674,18 +662,17 @@ export function PosCashierPanel({
           {activeShift ? (
             <Button
               type="button"
-              variant="cta"
+              variant="outline"
               onClick={() => setShowCloseShiftModal(true)}
-              className="font-extrabold"
             >
-              Tutup Shift &amp; Rekonsiliasi
+              Tutup Shift
             </Button>
           ) : (
             <Button
               type="button"
               onClick={() => setShowOpenShiftModal(true)}
             >
-              Buka Shift Kasir
+              Buka Shift
             </Button>
           )}
         </div>
@@ -730,8 +717,8 @@ export function PosCashierPanel({
                 onClick={() => setShowWebQueue((v) => !v)}
                 className="flex items-center gap-2 text-left"
               >
-                <span className="w-2.5 h-2.5 rounded-full bg-[#00A8C6] animate-pulse" />
-                <h3 className="font-bold text-[#0B3B60] text-sm">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#0B57D0] animate-pulse" />
+                <h3 className="font-bold text-slate-900 text-sm">
                   Antrean Pesanan Website ({activeQueue.length} Aktif)
                 </h3>
                 {showWebQueue ? (
@@ -742,12 +729,12 @@ export function PosCashierPanel({
               </button>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-slate-500">
-                  Cabang <strong className="text-[#0B3B60]">{activeBranch?.shortName}</strong>
+                  Cabang <strong className="text-slate-900">{activeBranch?.shortName}</strong>
                 </span>
                 <button
                   type="button"
                   onClick={loadWebQueue}
-                  className="p-1.5 rounded-lg bg-[#F4F8FB] hover:bg-slate-200/70 text-[#0A4D7C] transition"
+                  className="p-1.5 rounded-lg bg-[#F8FAFC] hover:bg-slate-200/70 text-[#0B57D0] transition"
                   title="Muat ulang antrean"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingQueue ? "animate-spin" : ""}`} />
@@ -757,7 +744,7 @@ export function PosCashierPanel({
 
             {showWebQueue &&
               (activeQueue.length === 0 ? (
-                <div className="py-4 text-center bg-[#F4F8FB] rounded-xl text-xs text-slate-500">
+                <div className="py-4 text-center bg-[#F8FAFC] rounded-xl text-xs text-slate-500">
                   Semua pesanan website cabang {activeBranch?.shortName} telah selesai diproses.
                 </div>
               ) : (
@@ -771,11 +758,11 @@ export function PosCashierPanel({
                     return (
                       <div
                         key={order.id}
-                        className="p-3.5 bg-[#F4F8FB] rounded-xl border border-slate-200 flex items-start justify-between gap-3 text-xs"
+                        className="p-3.5 bg-[#F8FAFC] rounded-xl border border-slate-200 flex items-start justify-between gap-3 text-xs"
                       >
                         <div className="space-y-1 min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-bold text-[#0B3B60] tabular-nums">
+                            <span className="font-bold text-slate-900 tabular-nums">
                               {order.invoiceNumber}
                             </span>
                             <span
@@ -798,7 +785,7 @@ export function PosCashierPanel({
                               ? "Ongkir Rp 0"
                               : `Ongkir ${formatIDR(order.shippingFee)}`}
                             ) &bull; {getWebPaymentLabel(order.paymentMethod)} &bull;{" "}
-                            <strong className="text-[#0A4D7C] tabular-nums">
+                            <strong className="text-[#0B57D0] tabular-nums">
                               {formatIDR(order.totalSales)}
                             </strong>
                           </p>
@@ -809,7 +796,7 @@ export function PosCashierPanel({
                             type="button"
                             disabled={updatingOrderId === order.id}
                             onClick={() => advanceOrderStatus(order)}
-                            className="px-3 py-1.5 rounded-lg bg-[#0B3B60] hover:bg-[#0A4D7C] text-white font-bold text-[11px] flex items-center gap-1.5 disabled:opacity-50"
+                            className="px-3 py-1.5 rounded-lg bg-[#0B57D0] hover:bg-[#0947AD] text-white font-bold text-[11px] flex items-center gap-1.5 disabled:opacity-50"
                           >
                             {updatingOrderId === order.id ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -845,7 +832,7 @@ export function PosCashierPanel({
             {/* LEFT 7 COLS: SEARCH & PRODUCT GRID */}
             <div className="lg:col-span-7 bg-white rounded-2xl p-5 shadow-xs border border-slate-200 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-bold text-[#0B3B60] text-sm">
+                <h3 className="font-bold text-slate-900 text-sm">
                   Katalog Kasir POS ({activeBranch?.shortName})
                 </h3>
                 {resumedTxId && (
@@ -863,7 +850,7 @@ export function PosCashierPanel({
                   value={posSearch}
                   onChange={(e) => setPosSearch(e.target.value)}
                   placeholder="Cari nama obat, SKU, merek, batch, atau zat aktif..."
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F4F8FB] border border-slate-200 text-xs focus:border-[#00A8C6] outline-none"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs focus:border-[#0B57D0] outline-none"
                 />
               </div>
 
@@ -876,7 +863,7 @@ export function PosCashierPanel({
                       className={`p-3.5 rounded-xl border text-left transition ${
                         outOfStock
                           ? "bg-slate-50 border-slate-200"
-                          : "bg-white border-slate-200 hover:border-[#00A8C6] hover:bg-[#F4F8FB]/70"
+                          : "bg-white border-slate-200 hover:border-[#0B57D0] hover:bg-[#F8FAFC]/70"
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -885,7 +872,7 @@ export function PosCashierPanel({
                           onClick={() => addPosItem(product)}
                           className="min-w-0 flex-1 text-left"
                         >
-                          <p className="font-bold text-[#0B3B60] text-xs line-clamp-1">
+                          <p className="font-bold text-slate-900 text-xs line-clamp-1">
                             {product.name}
                           </p>
                           <p className="text-[11px] text-slate-500 mt-0.5">
@@ -907,14 +894,14 @@ export function PosCashierPanel({
                       </div>
 
                       <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-slate-100">
-                        <span className="font-extrabold text-[#0A4D7C] text-xs tabular-nums">
+                        <span className="font-extrabold text-[#0B57D0] text-xs tabular-nums">
                           {formatIDR(product.sellPrice)}
                         </span>
                         {outOfStock ? (
                           <button
                             type="button"
                             onClick={() => setAlternativeSource(product)}
-                            className="px-2.5 py-1 rounded-lg bg-[#00A8C6]/15 hover:bg-[#00A8C6]/25 text-[#0A4D7C] text-[11px] font-bold flex items-center gap-1"
+                            className="px-2.5 py-1 rounded-lg bg-[#EBF2FF] hover:bg-[#EBF2FF] text-[#0B57D0] text-[11px] font-bold flex items-center gap-1"
                           >
                             <Sparkles className="w-3 h-3" />
                             <span>Cari Pengganti</span>
@@ -923,7 +910,7 @@ export function PosCashierPanel({
                           <button
                             type="button"
                             onClick={() => addPosItem(product)}
-                            className="px-3 py-1 rounded-lg bg-[#0B3B60] hover:bg-[#0A4D7C] text-white text-[11px] font-bold"
+                            className="px-3 py-1 rounded-lg bg-[#0B57D0] hover:bg-[#0947AD] text-white text-[11px] font-bold"
                           >
                             + Tambah
                           </button>
@@ -938,8 +925,8 @@ export function PosCashierPanel({
             {/* RIGHT 5 COLS: MEMBER + CART + DISCOUNT/PPN + PAYMENT */}
             <div className="lg:col-span-5 bg-white rounded-2xl p-5 shadow-xs border border-slate-200 space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="font-bold text-[#0B3B60] text-sm flex items-center gap-2">
-                  <Receipt className="w-4 h-4 text-[#00A8C6]" />
+                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                  <Receipt className="w-4 h-4 text-[#0B57D0]" />
                   <span>Struk Kasir POS</span>
                 </h3>
                 <span className="text-xs font-semibold text-slate-500 tabular-nums">
@@ -948,16 +935,16 @@ export function PosCashierPanel({
               </div>
 
               {/* MEMBER & LOYALTY PICKER */}
-              <div className="p-3 rounded-xl bg-[#F4F8FB] border border-slate-200/80 space-y-2 text-xs">
+              <div className="p-3 rounded-xl bg-[#F8FAFC] border border-slate-200/80 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#0B3B60] flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-[#0A4D7C]" />
+                  <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-[#0B57D0]" />
                     <span>Member &amp; Poin Loyalitas</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowQuickMemberForm((v) => !v)}
-                    className="text-[11px] font-bold text-[#0A4D7C] hover:text-[#0B3B60] flex items-center gap-1"
+                    className="text-[11px] font-bold text-[#0B57D0] hover:text-slate-900 flex items-center gap-1"
                   >
                     <UserPlus className="w-3 h-3" />
                     <span>{showQuickMemberForm ? "Tutup" : "Daftar Cepat"}</span>
@@ -973,7 +960,7 @@ export function PosCashierPanel({
                         placeholder="Nama Member"
                         value={newMemberName}
                         onChange={(e) => setNewMemberName(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs outline-none focus:border-[#00A8C6]"
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs outline-none focus:border-[#0B57D0]"
                       />
                       <input
                         type="text"
@@ -981,13 +968,13 @@ export function PosCashierPanel({
                         placeholder="No. HP (08...)"
                         value={newMemberPhone}
                         onChange={(e) => setNewMemberPhone(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs outline-none focus:border-[#00A8C6]"
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs outline-none focus:border-[#0B57D0]"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={creatingMember}
-                      className="w-full py-1.5 rounded-lg bg-[#0B3B60] text-white text-[11px] font-bold flex items-center justify-center gap-1 disabled:opacity-50"
+                      className="w-full py-1.5 rounded-lg bg-[#0B57D0] text-white text-[11px] font-bold flex items-center justify-center gap-1 disabled:opacity-50"
                     >
                       {creatingMember && <Loader2 className="w-3 h-3 animate-spin" />}
                       <span>Simpan &amp; Pilih Member</span>
@@ -995,12 +982,12 @@ export function PosCashierPanel({
                   </form>
                 ) : selectedMember ? (
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-[#00A8C6]/40">
+                    <div className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-[#0B57D0]/30">
                       <div>
-                        <p className="font-bold text-[#0B3B60]">{selectedMember.name}</p>
+                        <p className="font-bold text-slate-900">{selectedMember.name}</p>
                         <p className="text-[11px] text-slate-500 tabular-nums">
                           {selectedMember.phone} • Saldo:{" "}
-                          <strong className="text-[#0A4D7C]">
+                          <strong className="text-[#0B57D0]">
                             {selectedMember.points} poin
                           </strong>
                         </p>
@@ -1031,7 +1018,7 @@ export function PosCashierPanel({
                             value={redeemPointsInput}
                             onChange={(e) => setRedeemPointsInput(e.target.value)}
                             placeholder="0"
-                            className="w-20 px-2 py-1 rounded-lg bg-white border border-slate-200 text-right font-bold text-[#0B3B60] tabular-nums"
+                            className="w-20 px-2 py-1 rounded-lg bg-white border border-slate-200 text-right font-bold text-slate-900 tabular-nums"
                           />
                           <button
                             type="button"
@@ -1040,7 +1027,7 @@ export function PosCashierPanel({
                                 String(Math.min(selectedMember.points, maxRedeemableBySubtotal))
                               )
                             }
-                            className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-[#0A4D7C]"
+                            className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-[#0B57D0]"
                           >
                             Maks
                           </button>
@@ -1055,7 +1042,7 @@ export function PosCashierPanel({
                       value={memberQuery}
                       onChange={(e) => setMemberQuery(e.target.value)}
                       placeholder="Cari member via No. HP / nama (min. 2 huruf)..."
-                      className="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs outline-none focus:border-[#00A8C6]"
+                      className="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs outline-none focus:border-[#0B57D0]"
                     />
                     {(searchingMembers || memberResults.length > 0) && (
                       <div className="mt-1 bg-white rounded-xl border border-slate-200 shadow-md max-h-36 overflow-y-auto divide-y divide-slate-100">
@@ -1072,13 +1059,13 @@ export function PosCashierPanel({
                                 setMemberQuery("");
                                 setMemberResults([]);
                               }}
-                              className="w-full px-3 py-2 text-left hover:bg-[#F4F8FB] flex items-center justify-between"
+                              className="w-full px-3 py-2 text-left hover:bg-[#F8FAFC] flex items-center justify-between"
                             >
                               <div>
-                                <p className="font-bold text-[#0B3B60]">{m.name}</p>
+                                <p className="font-bold text-slate-900">{m.name}</p>
                                 <p className="text-[10px] text-slate-500">{m.phone}</p>
                               </div>
-                              <span className="text-[11px] font-bold text-[#0A4D7C] tabular-nums">
+                              <span className="text-[11px] font-bold text-[#0B57D0] tabular-nums">
                                 {m.points} poin
                               </span>
                             </button>
@@ -1096,13 +1083,13 @@ export function PosCashierPanel({
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="Nama Pelanggan / Pasien"
-                className="w-full px-3.5 py-2 rounded-xl bg-[#F4F8FB] border border-slate-200 text-xs outline-none focus:border-[#00A8C6]"
+                className="w-full px-3.5 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs outline-none focus:border-[#0B57D0]"
               />
 
               {/* CART ITEMS + ATURAN PAKAI */}
               <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
                 {posCart.length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-6 bg-[#F4F8FB]/70 rounded-xl">
+                  <p className="text-xs text-slate-400 text-center py-6 bg-[#F8FAFC]/70 rounded-xl">
                     Klik obat di katalog kiri untuk menambahkan ke struk POS.
                   </p>
                 ) : (
@@ -1117,16 +1104,16 @@ export function PosCashierPanel({
                     return (
                       <div
                         key={item.product.id}
-                        className="p-2.5 bg-[#F4F8FB] rounded-xl border border-slate-200/70 space-y-2 text-xs"
+                        className="p-2.5 bg-[#F8FAFC] rounded-xl border border-slate-200/70 space-y-2 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <p className="font-bold text-[#0B3B60] truncate">
+                            <p className="font-bold text-slate-900 truncate">
                               {item.product.name}
                             </p>
                             <p className="text-[11px] text-slate-500 tabular-nums">
                               {formatIDR(item.product.sellPrice)} x {item.qty} ={" "}
-                              <strong className="text-[#0B3B60]">
+                              <strong className="text-slate-900">
                                 {formatIDR(item.product.sellPrice * item.qty)}
                               </strong>
                             </p>
@@ -1135,17 +1122,17 @@ export function PosCashierPanel({
                             <button
                               type="button"
                               onClick={() => changePosQty(item.product.id, -1)}
-                              className="w-6 h-6 rounded-md bg-white border border-slate-200 font-bold text-[#0B3B60]"
+                              className="w-6 h-6 rounded-md bg-white border border-slate-200 font-bold text-slate-900"
                             >
                               -
                             </button>
-                            <span className="w-6 text-center font-bold text-[#0B3B60] tabular-nums">
+                            <span className="w-6 text-center font-bold text-slate-900 tabular-nums">
                               {item.qty}
                             </span>
                             <button
                               type="button"
                               onClick={() => changePosQty(item.product.id, 1)}
-                              className="w-6 h-6 rounded-md bg-white border border-slate-200 font-bold text-[#0B3B60]"
+                              className="w-6 h-6 rounded-md bg-white border border-slate-200 font-bold text-slate-900"
                             >
                               +
                             </button>
@@ -1170,7 +1157,7 @@ export function PosCashierPanel({
                                 updateItemDosage(item.product.id, val);
                               }
                             }}
-                            className="flex-1 min-w-[140px] px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-700 outline-none focus:border-[#00A8C6]"
+                            className="flex-1 min-w-[140px] px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-700 outline-none focus:border-[#0B57D0]"
                           >
                             <option value="">Aturan pakai (opsional)</option>
                             {DOSAGE_PRESETS.map((preset) => (
@@ -1188,7 +1175,7 @@ export function PosCashierPanel({
                                 updateItemDosage(item.product.id, e.target.value)
                               }
                               placeholder="Tulis aturan pakai etiket..."
-                              className="flex-1 min-w-[140px] px-2 py-1 rounded-lg bg-white border border-[#00A8C6] text-[11px] outline-none"
+                              className="flex-1 min-w-[140px] px-2 py-1 rounded-lg bg-white border border-[#0B57D0] text-[11px] outline-none"
                             />
                           )}
                         </div>
@@ -1203,7 +1190,7 @@ export function PosCashierPanel({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <span className="text-slate-600 font-semibold">Diskon</span>
-                    <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden bg-[#F4F8FB]">
+                    <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden bg-[#F8FAFC]">
                       <button
                         type="button"
                         onClick={() => {
@@ -1212,7 +1199,7 @@ export function PosCashierPanel({
                         }}
                         className={`px-2 py-0.5 text-[10px] font-bold ${
                           discountMode === "nominal"
-                            ? "bg-[#0B3B60] text-white"
+                            ? "bg-[#0B57D0] text-white"
                             : "text-slate-600"
                         }`}
                       >
@@ -1226,7 +1213,7 @@ export function PosCashierPanel({
                         }}
                         className={`px-2 py-0.5 text-[10px] font-bold flex items-center ${
                           discountMode === "percent"
-                            ? "bg-[#0B3B60] text-white"
+                            ? "bg-[#0B57D0] text-white"
                             : "text-slate-600"
                         }`}
                       >
@@ -1241,7 +1228,7 @@ export function PosCashierPanel({
                     value={discountInput}
                     onChange={(e) => setDiscountInput(e.target.value)}
                     placeholder="0"
-                    className="w-28 px-2.5 py-1.5 rounded-lg bg-[#F4F8FB] border border-slate-200 text-right font-bold text-[#0B3B60] tabular-nums outline-none focus:border-[#00A8C6]"
+                    className="w-28 px-2.5 py-1.5 rounded-lg bg-[#F8FAFC] border border-slate-200 text-right font-bold text-slate-900 tabular-nums outline-none focus:border-[#0B57D0]"
                   />
                 </div>
 
@@ -1254,7 +1241,7 @@ export function PosCashierPanel({
                     type="checkbox"
                     checked={applyTax}
                     onChange={(e) => setApplyTax(e.target.checked)}
-                    className="w-4 h-4 accent-[#0B3B60] rounded"
+                    className="w-4 h-4 accent-[#0B57D0] rounded"
                   />
                 </label>
 
@@ -1283,8 +1270,8 @@ export function PosCashierPanel({
                         onClick={() => setPosDeliveryMethod("PICKUP")}
                         className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition flex items-center justify-between ${
                           posDeliveryMethod === "PICKUP"
-                            ? "bg-[#0B3B60] text-white border-[#0B3B60]"
-                            : "bg-white text-slate-600 border-slate-200 hover:border-[#00A8C6]"
+                            ? "bg-[#0B57D0] text-white border-[#0B57D0]"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-[#0B57D0]"
                         }`}
                       >
                         <span>Pick Up</span>
@@ -1295,8 +1282,8 @@ export function PosCashierPanel({
                         onClick={() => setPosDeliveryMethod("GOSEND")}
                         className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition flex items-center justify-between ${
                           posDeliveryMethod === "GOSEND"
-                            ? "bg-[#0B3B60] text-white border-[#0B3B60]"
-                            : "bg-white text-slate-600 border-slate-200 hover:border-[#00A8C6]"
+                            ? "bg-[#0B57D0] text-white border-[#0B57D0]"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-[#0B57D0]"
                         }`}
                       >
                         <span>GoSend</span>
@@ -1309,7 +1296,7 @@ export function PosCashierPanel({
                         value={posShippingAddress}
                         onChange={(e) => setPosShippingAddress(e.target.value)}
                         placeholder="Alamat lengkap pengiriman GoSend *"
-                        className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] border border-slate-200 text-xs text-[#0B3B60] outline-none focus:border-[#00A8C6]"
+                        className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs text-slate-900 outline-none focus:border-[#0B57D0]"
                       />
                     )}
                   </div>
@@ -1324,13 +1311,13 @@ export function PosCashierPanel({
                     <span>
                       Ongkos Kirim ({posDeliveryMethod === "PICKUP" ? "Pick Up" : "GoSend"})
                     </span>
-                    <span className="tabular-nums font-semibold text-[#0B3B60]">
+                    <span className="tabular-nums font-semibold text-slate-900">
                       {formatIDR(posShippingFee)}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center text-sm font-extrabold text-[#0B3B60] pt-1 border-t border-slate-100">
+                  <div className="flex justify-between items-center text-sm font-extrabold text-slate-900 pt-1 border-t border-slate-100">
                     <span>Total Tagihan</span>
-                    <span className="text-base text-[#0A4D7C]">{formatIDR(grandTotal)}</span>
+                    <span className="text-base text-[#0B57D0]">{formatIDR(grandTotal)}</span>
                   </div>
                   {selectedMember && estimatedEarnedPoints > 0 && (
                     <p className="text-[11px] text-emerald-700 font-semibold text-right">
@@ -1355,8 +1342,8 @@ export function PosCashierPanel({
                         onClick={() => setPaymentMethod(m.id)}
                         className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${
                           paymentMethod === m.id
-                            ? "bg-[#0B3B60] text-white border-[#0B3B60]"
-                            : "bg-white text-slate-600 border-slate-200 hover:border-[#00A8C6]"
+                            ? "bg-[#0B57D0] text-white border-[#0B57D0]"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-[#0B57D0]"
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -1367,14 +1354,14 @@ export function PosCashierPanel({
                 </div>
 
                 {paymentMethod === "CASH" && (
-                  <div className="p-3 bg-[#F4F8FB] rounded-xl space-y-2 border border-slate-200/70">
+                  <div className="p-3 bg-[#F8FAFC] rounded-xl space-y-2 border border-slate-200/70">
                     {!activeShift && (
                       <div className="p-2 rounded-lg bg-amber-100 text-amber-900 text-[11px] flex items-center justify-between gap-2">
                         <span>Shift kasir wajib dibuka untuk bayar tunai.</span>
                         <button
                           type="button"
                           onClick={() => setShowOpenShiftModal(true)}
-                          className="px-2 py-1 rounded bg-[#0B3B60] text-white font-bold shrink-0"
+                          className="px-2 py-1 rounded bg-[#0B57D0] text-white font-bold shrink-0"
                         >
                           Buka Shift
                         </button>
@@ -1388,7 +1375,7 @@ export function PosCashierPanel({
                         value={cashReceivedInput}
                         onChange={(e) => setCashReceivedInput(e.target.value)}
                         placeholder={String(grandTotal)}
-                        className="w-32 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-right font-bold text-[#0B3B60] tabular-nums outline-none focus:border-[#00A8C6]"
+                        className="w-32 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-right font-bold text-slate-900 tabular-nums outline-none focus:border-[#0B57D0]"
                       />
                     </div>
                     <div className="flex gap-1.5 flex-wrap">
@@ -1397,7 +1384,7 @@ export function PosCashierPanel({
                           key={`${nom}-${idx}`}
                           type="button"
                           onClick={() => setCashReceivedInput(String(nom))}
-                          className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-[#0A4D7C] tabular-nums"
+                          className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-[#0B57D0] tabular-nums"
                         >
                           {idx === 0 ? "Uang Pas" : formatIDR(nom)}
                         </button>
@@ -1418,7 +1405,7 @@ export function PosCashierPanel({
                     type="button"
                     disabled={holdingPos || submittingPos || posCart.length === 0}
                     onClick={() => handleSubmitPos(true)}
-                    className="py-3 rounded-xl border border-slate-300 hover:border-[#0B3B60] text-[#0B3B60] font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    className="py-3 rounded-xl border border-slate-300 hover:border-[#0B57D0] text-slate-900 font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
                     {holdingPos ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1437,7 +1424,7 @@ export function PosCashierPanel({
                       (paymentMethod === "CASH" && !activeShift)
                     }
                     onClick={() => handleSubmitPos(false)}
-                    className="col-span-2 py-3 rounded-xl bg-[#00A8C6] hover:bg-[#0A4D7C] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition shadow-xs disabled:opacity-50"
+                    className="col-span-2 py-3 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition shadow-xs disabled:opacity-50"
                   >
                     {submittingPos && <Loader2 className="w-4 h-4 animate-spin" />}
                     <span>Bayar POS &amp; Cetak Struk</span>
@@ -1456,7 +1443,7 @@ export function PosCashierPanel({
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="p-4 border-b border-slate-100 flex items-center justify-between">
             <div>
-              <h3 className="font-bold text-[#0B3B60] text-sm">
+              <h3 className="font-bold text-slate-900 text-sm">
                 Daftar Transaksi Ditahan (Status PENDING)
               </h3>
               <p className="text-[11px] text-slate-500">
@@ -1466,7 +1453,7 @@ export function PosCashierPanel({
             <button
               type="button"
               onClick={loadPosOrders}
-              className="p-2 rounded-xl bg-[#F4F8FB] text-[#0A4D7C]"
+              className="p-2 rounded-xl bg-[#F8FAFC] text-[#0B57D0]"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingPosOrders ? "animate-spin" : ""}`} />
             </button>
@@ -1485,7 +1472,7 @@ export function PosCashierPanel({
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-[#0B3B60] font-mono">
+                      <span className="font-bold text-slate-900 font-mono">
                         {order.invoiceNumber}
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
@@ -1502,13 +1489,13 @@ export function PosCashierPanel({
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span className="font-extrabold text-[#0B3B60] text-sm tabular-nums">
+                    <span className="font-extrabold text-slate-900 text-sm tabular-nums">
                       {formatIDR(order.totalAmount ?? order.totalSales)}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleResumeHeldOrder(order)}
-                      className="px-3.5 py-2 rounded-xl bg-[#0B3B60] hover:bg-[#0A4D7C] text-white font-bold flex items-center gap-1.5"
+                      className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-bold flex items-center gap-1.5"
                     >
                       <Play className="w-3.5 h-3.5" />
                       <span>Lanjutkan (Resume)</span>
@@ -1541,7 +1528,7 @@ export function PosCashierPanel({
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="p-4 border-b border-slate-100 flex items-center justify-between">
             <div>
-              <h3 className="font-bold text-[#0B3B60] text-sm">
+              <h3 className="font-bold text-slate-900 text-sm">
                 Riwayat Transaksi POS &amp; Retur ({activeBranch?.shortName})
               </h3>
               <p className="text-[11px] text-slate-500">
@@ -1552,7 +1539,7 @@ export function PosCashierPanel({
             <button
               type="button"
               onClick={loadPosOrders}
-              className="p-2 rounded-xl bg-[#F4F8FB] text-[#0A4D7C]"
+              className="p-2 rounded-xl bg-[#F8FAFC] text-[#0B57D0]"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingPosOrders ? "animate-spin" : ""}`} />
             </button>
@@ -1579,7 +1566,7 @@ export function PosCashierPanel({
                   >
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-[#0B3B60] font-mono">
+                        <span className="font-bold text-slate-900 font-mono">
                           {tx.invoiceNumber}
                         </span>
                         <span
@@ -1612,7 +1599,7 @@ export function PosCashierPanel({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-extrabold text-[#0B3B60] text-sm tabular-nums mr-2">
+                      <span className="font-extrabold text-slate-900 text-sm tabular-nums mr-2">
                         {formatIDR(tx.totalAmount ?? tx.totalSales)}
                       </span>
                       <button
@@ -1620,23 +1607,23 @@ export function PosCashierPanel({
                         onClick={() =>
                           setJournalTarget({ id: tx.id, invoiceNumber: tx.invoiceNumber })
                         }
-                        className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#00A8C6] text-[#0B3B60] font-bold flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#0B57D0] text-slate-900 font-bold flex items-center gap-1"
                       >
-                        <BookOpen className="w-3.5 h-3.5 text-[#0A4D7C]" />
+                        <BookOpen className="w-3.5 h-3.5 text-[#0B57D0]" />
                         <span>Lihat Jurnal</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setLabelsTx(tx)}
-                        className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#00A8C6] text-[#0B3B60] font-bold flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#0B57D0] text-slate-900 font-bold flex items-center gap-1"
                       >
-                        <Tag className="w-3.5 h-3.5 text-[#00A8C6]" />
+                        <Tag className="w-3.5 h-3.5 text-[#0B57D0]" />
                         <span>Etiket</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setReceiptTx(tx)}
-                        className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#0B3B60] text-[#0B3B60] font-bold flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#0B57D0] text-slate-900 font-bold flex items-center gap-1"
                       >
                         <Printer className="w-3.5 h-3.5" />
                         <span>Struk</span>
@@ -1832,7 +1819,7 @@ function getStatusMeta(status: string) {
     case "ready":
       return {
         label: "Siap Diserahkan",
-        badge: "bg-[#00A8C6]/20 text-[#0B3B60]",
+        badge: "bg-[#EBF2FF] text-slate-900",
         nextAction: "Tandai Selesai",
       };
     default:

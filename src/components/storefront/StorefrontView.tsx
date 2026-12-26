@@ -6,16 +6,48 @@ import Image from "next/image";
 import { motion, MotionConfig } from "framer-motion";
 import {
   ArrowRight,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  MapPin,
+  ArrowUpRight,
+  MessageCircle,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import {
   OFFICIAL_BRANCHES,
   OFFICIAL_BRANCH_BY_CODE,
+  formatWhatsappWaMe,
 } from "@/lib/branches-config";
+
+const BRANCH_VISUALS: Record<
+  "SMG" | "BYM" | "YK",
+  {
+    image: string;
+    pillLabel: string;
+    accentBg: string;
+    shortAddress: string;
+    displayName: string;
+  }
+> = {
+  SMG: {
+    image: "/images/semarang.webp",
+    pillLabel: "Semarang Barat",
+    accentBg: "bg-[#2563EB]",
+    shortAddress: "Jl. Suratmo No. 319d, Manyaran",
+    displayName: "Apt. HopeCare Semarang Tengah",
+  },
+  BYM: {
+    image: "/images/semarang%202.webp",
+    pillLabel: "Tembalang",
+    accentBg: "bg-[#0EA5A4]",
+    shortAddress: "Jl. Prof. Soedarto No. 50239",
+    displayName: "Apt. HopeCare Banyumanik",
+  },
+  YK: {
+    image: "/images/jogja.webp",
+    pillLabel: "Malioboro",
+    accentBg: "bg-[#6366F1]",
+    shortAddress: "Jl. Malioboro No. 123, Sosromenduran",
+    displayName: "Apt. HopeCare Yogyakarta",
+  },
+};
 
 interface StorefrontViewProps {
   hasLightClay?: boolean;
@@ -42,8 +74,8 @@ const BENTO_CARDS: BentoCardConfig[] = [
     description: "Upload foto resep dokter, obat langsung diantar.",
     imageSrc: "/images/bento-resep.webp",
     imageAlt: "Ilustrasi 3D resep dokter, botol obat, dan kamera",
-    imageWidth: 360,
-    imageHeight: 308,
+    imageWidth: 2048,
+    imageHeight: 2048,
     action: "rx-modal",
     floatDelay: 0,
   },
@@ -53,8 +85,8 @@ const BENTO_CARDS: BentoCardConfig[] = [
     description: "Tanya obat & dosis gratis lewat chat.",
     imageSrc: "/images/bento-konsultasi.webp",
     imageAlt: "Ilustrasi 3D gelembung chat konsultasi dan stetoskop",
-    imageWidth: 360,
-    imageHeight: 289,
+    imageWidth: 2048,
+    imageHeight: 2048,
     action: "chat-pharmacist",
     floatDelay: 0.6,
   },
@@ -64,26 +96,32 @@ const BENTO_CARDS: BentoCardConfig[] = [
     description: "Lengkap & Bergaransi BPOM.",
     imageSrc: "/images/bento-katalog.webp",
     imageAlt: "Ilustrasi 3D botol vitamin, strip obat, dan kapsul",
-    imageWidth: 360,
-    imageHeight: 284,
+    imageWidth: 2048,
+    imageHeight: 2048,
     href: "/katalog",
     floatDelay: 1.2,
   },
   {
     id: "lacak-pengiriman",
-    title: "Lacak Pengiriman",
-    description: "Pengiriman kilat langsung ke rumah.",
+    title: "Antar Cepat & Pick Up",
+    description: "Kirim instan ke rumah atau ambil langsung di cabang terdekat.",
     imageSrc: "/images/bento-lacak.webp",
     imageAlt: "Ilustrasi 3D mobil pengantar obat dan stopwatch",
-    imageWidth: 380,
-    imageHeight: 303,
-    href: "/pesanan",
+    imageWidth: 2048,
+    imageHeight: 2048,
+    href: "/cabang",
     floatDelay: 1.8,
   },
 ];
 
 export function StorefrontView({}: StorefrontViewProps) {
-  const { branches, openRxModal, openChat } = useHopeCare();
+  const { branches, activeBranch, openRxModal, openChat } = useHopeCare();
+
+  const activeBranchWa = formatWhatsappWaMe(
+    activeBranch?.whatsapp ||
+      activeBranch?.phone ||
+      OFFICIAL_BRANCH_BY_CODE.YK.whatsapp
+  );
 
   const displayBranches =
     branches.length > 0
@@ -135,7 +173,7 @@ export function StorefrontView({}: StorefrontViewProps) {
             aria-hidden="true"
             className="absolute inset-0 w-full h-full object-cover object-center select-none pointer-events-none"
           >
-            <source src="/media/video-hopecare.mp4" type="video/mp4" />
+            <source src="/video-hopecare.webm" type="video/webm" />
           </video>
 
           {/* Very Light Bottom-Only Vignette for Text Contrast (keeps 3D diorama bright & unobstructed) */}
@@ -238,7 +276,7 @@ export function StorefrontView({}: StorefrontViewProps) {
                       repeat: Infinity,
                       ease: "easeInOut",
                     }}
-                    className="w-28 h-24 sm:w-40 sm:h-32 shrink-0 flex items-center justify-center rounded-xl dark:bg-white/95 dark:p-2"
+                    className="w-28 h-28 sm:w-36 sm:h-36 shrink-0 flex items-center justify-center rounded-xl dark:bg-white/95 dark:p-2"
                   >
                     <Image
                       src={card.imageSrc}
@@ -247,7 +285,7 @@ export function StorefrontView({}: StorefrontViewProps) {
                       height={card.imageHeight}
                       quality={95}
                       unoptimized
-                      sizes="(max-width: 768px) 112px, 160px"
+                      sizes="(max-width: 768px) 112px, 144px"
                       className="max-w-full max-h-full w-auto h-auto object-contain select-none pointer-events-none"
                     />
                   </motion.div>
@@ -293,134 +331,148 @@ export function StorefrontView({}: StorefrontViewProps) {
           </div>
         </section>
 
-        {/* 3 Branch Cards: Cabang Terdekat Kami */}
+        {/* 3. SECTION "CABANG KAMI" (3 KARTU 3D CLAY) */}
         <section
-          aria-labelledby="cabang-terdekat-heading"
-          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 lg:pb-20 space-y-6"
+          id="cabang-kami"
+          aria-labelledby="cabang-kami-heading"
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16"
         >
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="text-left">
             <h2
-              id="cabang-terdekat-heading"
-              className="text-2xl sm:text-3xl font-extrabold text-[var(--text-primary)] tracking-tight leading-snug"
+              id="cabang-kami-heading"
+              className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
             >
-              Cabang Terdekat Kami
+              Cabang Kami
             </h2>
-
-            <Link
-              href="/lokasi"
-              className="group min-h-[44px] inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--action-primary)] hover:underline underline-offset-4 self-start sm:self-auto"
-            >
-              <span>Lihat Peta &amp; Detail Cabang</span>
-              <ArrowRight
-                className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5"
-                aria-hidden="true"
-              />
-            </Link>
+            <p className="text-sm text-slate-600 dark:text-slate-400 tabular-nums mt-1">
+              Buka setiap hari · 08:00–21:00 WIB
+            </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 lg:gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
             {displayBranches.map((branch) => {
-              const fallback =
-                OFFICIAL_BRANCH_BY_CODE[branch.code as "SMG" | "BYM" | "YK"] ??
-                null;
-              const address = branch.address || fallback?.address || "";
-              const mapsUrl = branch.mapsUrl || fallback?.mapsUrl || "";
-              const hours =
-                branch.operationalHours ||
-                `${branch.openTime || "08:00"} - ${branch.closeTime || "21:00"} WIB`;
-              const branchOpen = branch.isCurrentlyOpen ?? true;
+              const code = (branch.code as "SMG" | "BYM" | "YK") || "SMG";
+              const fallback = OFFICIAL_BRANCH_BY_CODE[code] ?? OFFICIAL_BRANCH_BY_CODE.SMG;
+              const visual = BRANCH_VISUALS[code] ?? BRANCH_VISUALS.SMG;
+              const mapsUrl = branch.mapsUrl || fallback.mapsUrl;
+              const waDigits = formatWhatsappWaMe(
+                branch.whatsapp || branch.phone || fallback.whatsapp
+              );
+              const waUrl = waDigits ? `https://wa.me/${waDigits}` : "#cabang-kami";
 
               return (
-                <motion.article
+                <article
                   key={branch.id}
-                  whileHover={{ y: -3 }}
-                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  className="rounded-2xl bg-[var(--surface-card)] border border-black/[0.08] dark:border-white/[0.1] shadow-[0_6px_22px_-12px_rgba(15,23,42,0.1)] p-6 flex flex-col justify-between gap-5"
+                  className="rounded-2xl overflow-hidden bg-white dark:bg-[#11192B] border border-slate-200/80 dark:border-white/10 shadow-sm hover:shadow-md transition-shadow flex flex-col"
                 >
-                  <div className="space-y-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="w-14 h-14 rounded-xl bg-[var(--surface-subtle)] dark:bg-white/95 p-1.5 flex items-center justify-center shrink-0">
-                        <Image
-                          src="/images/branch-clay-icon.webp"
-                          alt={`Ikon apotek cabang ${branch.shortName}`}
-                          width={160}
-                          height={145}
-                          quality={95}
-                          unoptimized
-                          sizes="56px"
-                          className="max-w-full max-h-full w-auto h-auto object-contain select-none pointer-events-none"
-                        />
-                      </div>
+                  {/* Garis aksen tipis di atas kartu */}
+                  <div className={`h-1 w-full ${visual.accentBg}`} aria-hidden="true" />
 
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                          branchOpen
-                            ? "bg-[#ECFDF5] text-[#047857] dark:bg-emerald-950/60 dark:text-emerald-300"
-                            : "bg-[#FEF3C7] text-[#92400E] dark:bg-amber-950/60 dark:text-amber-300"
-                        }`}
-                      >
-                        {branchOpen ? (
-                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                        ) : (
-                          <Clock className="w-3 h-3" aria-hidden="true" />
-                        )}
-                        <span>{branchOpen ? "Buka" : "Tutup"}</span>
-                      </span>
-                    </div>
+                  {/* Area Ilustrasi 3D Clay */}
+                  <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-100 dark:bg-slate-900/50">
+                    <Image
+                      src={visual.image}
+                      alt={visual.displayName}
+                      fill
+                      className="object-cover select-none pointer-events-none"
+                      sizes="(max-width: 768px) 100vw, 33vw"
+                      loading="lazy"
+                      unoptimized
+                    />
+                    <span
+                      className={`absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-semibold text-white shadow-sm ${visual.accentBg}`}
+                    >
+                      {visual.pillLabel}
+                    </span>
+                  </div>
 
-                    <div className="space-y-1.5">
-                      <h3 className="text-lg font-extrabold text-[var(--text-primary)] tracking-tight leading-snug">
-                        {branch.shortName}
+                  {/* Konten Kartu */}
+                  <div className="p-5 flex flex-col flex-1 justify-between gap-5">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                        {visual.displayName}
                       </h3>
-                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                        {address}
+                      <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                        {visual.shortAddress}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)] tabular-nums">
-                      <Clock
-                        className="w-3.5 h-3.5 text-[var(--action-primary)] shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>{hours}</span>
+                    <div className="flex items-center gap-5 pt-3 border-t border-slate-100 dark:border-white/[0.06]">
+                      <a
+                        href={mapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[#0B57D0] dark:text-blue-400 hover:underline font-medium text-sm"
+                      >
+                        <span>Google Maps</span>
+                        <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      </a>
+
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium text-sm transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>WhatsApp</span>
+                      </a>
                     </div>
                   </div>
-
-                  {mapsUrl ? (
-                    <a
-                      href={mapsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[44px] w-full px-4 rounded-xl border border-[var(--border-control)]/60 hover:border-[var(--action-primary)] bg-[var(--surface-canvas)] hover:bg-[var(--surface-subtle)] text-[var(--text-primary)] font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors duration-150"
-                    >
-                      <MapPin
-                        className="w-4 h-4 text-[var(--action-primary)] shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>Google Maps</span>
-                      <ExternalLink
-                        className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0"
-                        aria-hidden="true"
-                      />
-                    </a>
-                  ) : (
-                    <Link
-                      href="/lokasi"
-                      className="min-h-[44px] w-full px-4 rounded-xl border border-[var(--border-control)]/60 hover:border-[var(--action-primary)] bg-[var(--surface-canvas)] hover:bg-[var(--surface-subtle)] text-[var(--text-primary)] font-semibold text-xs inline-flex items-center justify-center gap-2 transition-colors duration-150"
-                    >
-                      <MapPin
-                        className="w-4 h-4 text-[var(--action-primary)] shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>Lihat Lokasi</span>
-                    </Link>
-                  )}
-                </motion.article>
+                </article>
               );
             })}
           </div>
         </section>
       </div>
+
+      {/* ================================================================ */}
+      {/* 4. CLOSING CTA BANNER (FLOWS INTO 3D LANDSCAPE FOOTER)           */}
+      {/* ================================================================ */}
+      <section
+        aria-labelledby="closing-cta-heading"
+        className="bg-white dark:bg-[#0A0F1C] pt-20 pb-8 overflow-hidden"
+      >
+        <div className="max-w-3xl mx-auto px-4 text-center relative z-10">
+          <h2
+            id="closing-cta-heading"
+            className="text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-[1.12]"
+          >
+            Butuh obat hari ini atau mau tanya apoteker?
+          </h2>
+          <p className="text-base text-slate-600 dark:text-slate-400 mt-4 max-w-xl mx-auto leading-relaxed">
+            Pesan dari rumah, ambil tanpa antre, atau diskusi langsung dengan
+            apoteker kami.
+          </p>
+
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => openChat("pharmacist_live")}
+              className="group bg-[#0B57D0] hover:bg-[#0947AD] active:scale-[0.98] text-white rounded-full px-6 py-3 text-sm font-medium inline-flex items-center gap-2 transition"
+            >
+              <span>Tanya Apoteker</span>
+              <ArrowRight
+                className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </button>
+
+            <a
+              href={activeBranchWa ? `https://wa.me/${activeBranchWa}` : "#cabang-kami"}
+              target={activeBranchWa ? "_blank" : undefined}
+              rel={activeBranchWa ? "noopener noreferrer" : undefined}
+              className="group bg-white dark:bg-white/5 border border-slate-200 dark:border-white/15 hover:bg-slate-50 dark:hover:bg-white/10 active:scale-[0.98] text-slate-800 dark:text-slate-200 rounded-full px-6 py-3 text-sm font-medium inline-flex items-center gap-2 transition"
+            >
+              <span>Hubungi Kami</span>
+              <ArrowRight
+                className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </a>
+          </div>
+        </div>
+      </section>
     </main>
     </MotionConfig>
   );

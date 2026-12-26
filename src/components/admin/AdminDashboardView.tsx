@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   Receipt,
   MessageSquareText,
+  FileCheck2,
   Boxes,
   Calculator,
   Users,
@@ -27,7 +28,20 @@ import { AccountingReportPanel } from "./AccountingReportPanel";
 import { StaffManagementPanel } from "./StaffManagementPanel";
 import { BranchSettingsModal } from "./BranchSettingsModal";
 
-type AdminTab = "pos" | "chat" | "stock" | "accounting" | "staff";
+type AdminTab = "pos" | "consultation" | "prescriptions" | "stock" | "accounting" | "staff";
+
+function isPrescriptionConsultation(c: {
+  rxCode?: string | null;
+  prescriptionImageUrl?: string | null;
+  prescriptionStatus?: string | null;
+}): boolean {
+  const status = (c.prescriptionStatus || "").toUpperCase();
+  return Boolean(
+    c.rxCode ||
+      c.prescriptionImageUrl ||
+      (status && status !== "NONE")
+  );
+}
 
 function getInitials(name: string): string {
   const cleaned = name.replace(/^(apt\.|dr\.)\s*/i, "").trim();
@@ -41,27 +55,13 @@ const ROLE_DISPLAY: Record<string, string> = {
   cashier_admin: "Kasir & Admin Toko",
 };
 
-const TAB_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
-  pos: {
-    title: "Kasir POS & Antrean Website",
-    subtitle: "Penjualan walk-in, pembayaran, cetak struk, dan proses pesanan online",
-  },
-  chat: {
-    title: "Ruang Konsultasi & Verifikasi Resep (Rx)",
-    subtitle: "Balas konsultasi pasien dan validasi resep obat keras cabang",
-  },
-  stock: {
-    title: "Inventori & Pembelian Stok (PBF)",
-    subtitle: "Pantau batch, tanggal kedaluwarsa, HPP, dan restock supplier",
-  },
-  accounting: {
-    title: "Laporan Akuntansi, Stok & Penutupan Periode",
-    subtitle: "Jurnal umum, buku besar, neraca saldo, laba rugi, neraca, kartu stok, dan tutup periode",
-  },
-  staff: {
-    title: "Kelola Akun Perusahaan",
-    subtitle: "Direktori akun staf internal dan pengaturan penugasan cabang",
-  },
+const TAB_TITLES: Record<AdminTab, string> = {
+  pos: "Kasir POS",
+  consultation: "Konsultasi",
+  prescriptions: "Persetujuan Resep",
+  stock: "Inventori",
+  accounting: "Laporan Keuangan",
+  staff: "Tim & Staf",
 };
 
 interface AdminDashboardViewProps {
@@ -91,11 +91,11 @@ export function AdminDashboardView({
 
   const allowedTabs: AdminTab[] =
     effectiveUser?.role === "pharmacist"
-      ? ["chat", "stock"]
+      ? ["consultation", "prescriptions", "stock"]
       : effectiveUser?.role === "cashier_admin"
       ? ["pos", "stock", "accounting"]
       : effectiveUser?.role === "super_admin"
-      ? ["pos", "chat", "stock", "accounting", "staff"]
+      ? ["pos", "consultation", "prescriptions", "stock", "accounting", "staff"]
       : [];
 
   const resolvedDefaultTab =
@@ -103,7 +103,8 @@ export function AdminDashboardView({
 
   const [activeTab, setActiveTab] = useState<AdminTab>(resolvedDefaultTab);
   const [webQueueCount, setWebQueueCount] = useState<number>(0);
-  const [chatPendingCount, setChatPendingCount] = useState<number>(0);
+  const [consultationCount, setConsultationCount] = useState<number>(0);
+  const [prescriptionCount, setPrescriptionCount] = useState<number>(0);
   const [accountingRefreshSignal, setAccountingRefreshSignal] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
   const [branchSettingsOpen, setBranchSettingsOpen] = useState(false);
@@ -140,7 +141,10 @@ export function AdminDashboardView({
         // ignore silent badge poll failure
       }
     }
-    if (effectiveUser.role === "pharmacist") {
+    if (
+      effectiveUser.role === "pharmacist" ||
+      effectiveUser.role === "super_admin"
+    ) {
       try {
         const res = await fetch(
           `/api/consultations?branchId=${encodeURIComponent(activeBranch.id)}`,
@@ -148,11 +152,15 @@ export function AdminDashboardView({
         );
         if (res.ok) {
           const data = await res.json();
-          const pending = (data.consultations || []).filter(
-            (c: { mode: string; prescriptionStatus: string }) =>
-              c.mode === "pharmacist_live" || c.prescriptionStatus === "pending"
-          ).length;
-          setChatPendingCount(pending);
+          const all: Array<{
+            rxCode?: string | null;
+            prescriptionImageUrl?: string | null;
+            prescriptionStatus?: string | null;
+          }> = data.consultations || [];
+          const rxCount = all.filter(isPrescriptionConsultation).length;
+          const consultCount = all.length - rxCount;
+          setConsultationCount(consultCount);
+          setPrescriptionCount(rxCount);
         }
       } catch {
         // ignore silent badge poll failure
@@ -168,14 +176,14 @@ export function AdminDashboardView({
     if (loggingOut) return;
     setLoggingOut(true);
     await logout();
-    router.replace("/login?portal=staff");
+    router.replace("/staff/login");
     router.refresh();
   };
 
   if (loggingOut) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-[#F4F8FB] p-10 text-xs text-slate-500 gap-2">
-        <Loader2 className="w-5 h-5 animate-spin text-[#0B2545]" />
+      <div className="flex-1 flex items-center justify-center bg-[#F8FAFC] p-10 text-xs text-slate-500 gap-2">
+        <Loader2 className="w-5 h-5 animate-spin text-[#0B57D0]" />
         <span>Mengakhiri sesi portal internal...</span>
       </div>
     );
@@ -183,8 +191,8 @@ export function AdminDashboardView({
 
   if (loadingAuth && !effectiveUser) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-[#F4F8FB] p-10 text-xs text-slate-500 gap-2">
-        <Loader2 className="w-5 h-5 animate-spin text-[#0B2545]" />
+      <div className="flex-1 flex items-center justify-center bg-[#F8FAFC] p-10 text-xs text-slate-500 gap-2">
+        <Loader2 className="w-5 h-5 animate-spin text-[#0B57D0]" />
         <span>Memverifikasi otorisasi sesi internal...</span>
       </div>
     );
@@ -192,19 +200,21 @@ export function AdminDashboardView({
 
   if (!effectiveUser || effectiveUser.role === "customer") {
     return (
-      <div className="flex-1 flex items-center justify-center bg-[#F4F8FB] p-8">
-        <div className="bg-white rounded-2xl p-8 border border-slate-200 max-w-md text-center space-y-4">
-          <ShieldCheck className="w-10 h-10 text-[#0B2545] mx-auto" />
-          <h2 className="text-lg font-bold text-[#0B2545]">
+      <div className="flex-1 flex items-center justify-center bg-[#F8FAFC] p-8">
+        <div className="bg-white rounded-2xl p-8 border border-slate-200/80 shadow-sm max-w-md text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#EBF2FF] text-[#0B57D0] mx-auto flex items-center justify-center">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-bold text-slate-900">
             Akses Portal Internal Dibatasi
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 leading-relaxed">
             Halaman ini hanya dapat diakses oleh Apoteker, Kasir Cabang, atau Owner
             menggunakan akun resmi perusahaan.
           </p>
           <Link
             href="/staff/login"
-            className="inline-block px-5 py-2.5 rounded-xl bg-[#0B2545] text-[#00B4D8] font-bold text-xs"
+            className="inline-block px-5 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold text-xs transition-colors"
           >
             Masuk Portal Internal Staff
           </Link>
@@ -224,16 +234,16 @@ export function AdminDashboardView({
     : "08:00 - 21:00 WIB";
 
   const triggerAccountingRefresh = () => setAccountingRefreshSignal((n) => n + 1);
-  const currentMeta = TAB_TITLES[activeTab];
+  const currentTitle = TAB_TITLES[activeTab];
 
   return (
-    <div className="flex-1 flex flex-col md:flex-row bg-[#F4F8FB] min-h-screen">
-      {/* SLIM DEEP NAVY SIDEBAR (#0B2545) */}
-      <aside className="w-full md:w-64 bg-[#0B2545] text-white shrink-0 p-4 flex flex-col justify-between border-b md:border-b-0 md:border-r border-[#133B6B]">
+    <div className="flex-1 flex flex-col md:flex-row bg-[#F8FAFC] min-h-screen">
+      {/* CLEAN WHITE HOPECARE SIDEBAR */}
+      <aside className="w-full md:w-64 bg-white text-slate-800 shrink-0 p-4 flex flex-col justify-between border-b md:border-b-0 md:border-r border-slate-200/80">
         <div className="space-y-5">
           {/* Sidebar Brand */}
-          <div className="flex items-center gap-3 px-2 py-1.5">
-            <div className="w-9 h-9 rounded-xl overflow-hidden bg-white flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-2.5 px-2 py-1.5">
+            <div className="w-9 h-9 rounded-xl overflow-hidden bg-white border border-slate-200/80 flex items-center justify-center shrink-0">
               <img
                 src="/logo-hopecare.jpeg"
                 alt="HopeCare"
@@ -241,41 +251,41 @@ export function AdminDashboardView({
               />
             </div>
             <div>
-              <span className="text-base font-extrabold text-white tracking-tight block leading-none">
+              <span className="text-base font-extrabold text-slate-900 tracking-tight block leading-none">
                 hopecare
               </span>
-              <span className="text-[10px] font-bold text-[#00B4D8] tracking-wider uppercase block mt-0.5">
+              <span className="text-[10px] font-semibold text-[#0B57D0] tracking-wider uppercase block mt-0.5">
                 Portal Internal
               </span>
             </div>
           </div>
 
           {/* Authenticated Staff Profile */}
-          <div className="p-3 bg-[#07182C] rounded-xl border border-[#133B6B] space-y-2.5">
+          <div className="p-3 bg-[#F8FAFC] rounded-xl border border-slate-200/80 space-y-2.5">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-[#0077B6] text-white flex items-center justify-center font-bold text-xs shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-[#0B57D0] text-white flex items-center justify-center font-bold text-xs shrink-0">
                 {getInitials(effectiveUser.name)}
               </div>
               <div className="flex-1 min-w-0">
-                <span className="text-xs font-bold text-white block truncate">
+                <span className="text-xs font-bold text-slate-900 block truncate">
                   {effectiveUser.name}
                 </span>
-                <span className="text-[10px] text-[#00B4D8] font-semibold block truncate">
+                <span className="text-[10px] text-[#0B57D0] font-semibold block truncate">
                   {ROLE_DISPLAY[effectiveUser.role]}
                 </span>
-                <span className="text-[10px] text-slate-300 block truncate mt-0.5">
+                <span className="text-[10px] text-slate-500 block truncate mt-0.5">
                   {effectiveUser.branch
                     ? effectiveUser.branch.shortName
                     : "Lintas Cabang (Pusat)"}
                 </span>
               </div>
             </div>
-            <div className="pt-2 border-t border-[#133B6B]">
+            <div className="pt-2 border-t border-slate-200/70">
               <button
                 type="button"
                 onClick={handleLogout}
                 disabled={loggingOut}
-                className="w-full py-1.5 px-2.5 rounded-lg bg-[#0B2545] hover:bg-rose-600/90 text-slate-200 hover:text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition border border-[#1B4980] hover:border-rose-500/50 disabled:opacity-50"
+                className="w-full py-1.5 px-2.5 rounded-lg bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition border border-slate-200 hover:border-rose-200 disabled:opacity-50 cursor-pointer"
               >
                 {loggingOut ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -293,41 +303,81 @@ export function AdminDashboardView({
               <button
                 type="button"
                 onClick={() => setActiveTab("pos")}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left ${
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left cursor-pointer ${
                   activeTab === "pos"
-                    ? "bg-[#0077B6] text-white font-bold"
-                    : "text-slate-300 hover:text-white hover:bg-[#133B6B]/60 font-medium"
+                    ? "bg-[#0B57D0] text-white font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   <Receipt className="w-4 h-4 shrink-0" />
-                  <span>Kasir POS &amp; Antrean</span>
+                  <span>Kasir POS</span>
                 </div>
                 {webQueueCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#00B4D8] text-[#0B2545] text-[10px] font-extrabold tabular-nums">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                      activeTab === "pos"
+                        ? "bg-white/20 text-white"
+                        : "bg-[#0B57D0]/10 text-[#0B57D0]"
+                    }`}
+                  >
                     {webQueueCount}
                   </span>
                 )}
               </button>
             )}
 
-            {allowedTabs.includes("chat") && (
+            {allowedTabs.includes("consultation") && (
               <button
                 type="button"
-                onClick={() => setActiveTab("chat")}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left ${
-                  activeTab === "chat"
-                    ? "bg-[#0077B6] text-white font-bold"
-                    : "text-slate-300 hover:text-white hover:bg-[#133B6B]/60 font-medium"
+                onClick={() => setActiveTab("consultation")}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left cursor-pointer ${
+                  activeTab === "consultation"
+                    ? "bg-[#0B57D0] text-white font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   <MessageSquareText className="w-4 h-4 shrink-0" />
-                  <span>Chat &amp; Verifikasi Rx</span>
+                  <span>Konsultasi</span>
                 </div>
-                {chatPendingCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums">
-                    {chatPendingCount}
+                {consultationCount > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                      activeTab === "consultation"
+                        ? "bg-white/20 text-white"
+                        : "bg-[#0B57D0]/10 text-[#0B57D0]"
+                    }`}
+                  >
+                    {consultationCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {allowedTabs.includes("prescriptions") && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("prescriptions")}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left cursor-pointer ${
+                  activeTab === "prescriptions"
+                    ? "bg-[#0B57D0] text-white font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium"
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <FileCheck2 className="w-4 h-4 shrink-0" />
+                  <span>Persetujuan Resep</span>
+                </div>
+                {prescriptionCount > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                      activeTab === "prescriptions"
+                        ? "bg-white/20 text-white"
+                        : "bg-[#0B57D0]/10 text-[#0B57D0]"
+                    }`}
+                  >
+                    {prescriptionCount}
                   </span>
                 )}
               </button>
@@ -337,19 +387,15 @@ export function AdminDashboardView({
               <button
                 type="button"
                 onClick={() => setActiveTab("stock")}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left ${
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left cursor-pointer ${
                   activeTab === "stock"
-                    ? "bg-[#0077B6] text-white font-bold"
-                    : "text-slate-300 hover:text-white hover:bg-[#133B6B]/60 font-medium"
+                    ? "bg-[#0B57D0] text-white font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   <Boxes className="w-4 h-4 shrink-0" />
-                  <span>
-                    {effectiveUser.role === "pharmacist"
-                      ? "Stok Obat Cabang"
-                      : "Inventori & Restock"}
-                  </span>
+                  <span>Inventori</span>
                 </div>
               </button>
             )}
@@ -358,17 +404,15 @@ export function AdminDashboardView({
               <button
                 type="button"
                 onClick={() => setActiveTab("accounting")}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left ${
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left cursor-pointer ${
                   activeTab === "accounting"
-                    ? "bg-[#0077B6] text-white font-bold"
-                    : "text-slate-300 hover:text-white hover:bg-[#133B6B]/60 font-medium"
+                    ? "bg-[#0B57D0] text-white font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   <Calculator className="w-4 h-4 shrink-0" />
-                  <span>
-                    Laporan Keuangan
-                  </span>
+                  <span>Laporan Keuangan</span>
                 </div>
               </button>
             )}
@@ -377,15 +421,15 @@ export function AdminDashboardView({
               <button
                 type="button"
                 onClick={() => setActiveTab("staff")}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left ${
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition text-left cursor-pointer ${
                   activeTab === "staff"
-                    ? "bg-[#0077B6] text-white font-bold"
-                    : "text-slate-300 hover:text-white hover:bg-[#133B6B]/60 font-medium"
+                    ? "bg-[#0B57D0] text-white font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   <Users className="w-4 h-4 shrink-0" />
-                  <span>Kelola Akun Staf</span>
+                  <span>Tim &amp; Staf</span>
                 </div>
               </button>
             )}
@@ -393,24 +437,16 @@ export function AdminDashboardView({
         </div>
 
         {/* Bottom Actions */}
-        <div className="pt-4 mt-6 border-t border-[#133B6B] space-y-2">
+        <div className="pt-4 mt-6 border-t border-slate-200/80 space-y-2">
           <a
             href="/"
             target="_blank"
             rel="noreferrer"
-            className="w-full py-2 px-3 rounded-xl bg-[#133B6B]/60 hover:bg-[#133B6B] text-sky-100 text-xs font-medium flex items-center justify-center gap-1.5 transition"
+            className="w-full py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-[#EBF2FF] text-slate-700 hover:text-[#0B57D0] border border-slate-200/80 text-xs font-medium flex items-center justify-center gap-1.5 transition"
           >
-            <ExternalLink className="w-3.5 h-3.5 text-[#00B4D8]" />
-            <span>Buka Storefront (Tab Baru)</span>
+            <ExternalLink className="w-3.5 h-3.5 text-[#0B57D0]" />
+            <span>Lihat Storefront</span>
           </a>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-rose-500/25"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Keluar Sesi Staff</span>
-          </button>
         </div>
       </aside>
 
@@ -420,22 +456,21 @@ export function AdminDashboardView({
         <header className="bg-white border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 py-3.5 sticky top-0 z-30">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-base sm:text-lg font-bold text-[#0B2545] leading-tight">
-                {currentMeta.title}
+              <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+                {currentTitle}
               </h1>
-              <p className="text-xs text-slate-500 mt-0.5">{currentMeta.subtitle}</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               {/* Branch Selector (Super Admin) or Fixed Branch Badge */}
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F4F8FB] border border-slate-200 text-[#0B2545]">
-                <MapPin className="w-3.5 h-3.5 text-[#00B4D8] shrink-0" />
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-800">
+                <MapPin className="w-3.5 h-3.5 text-[#0B57D0] shrink-0" />
                 {isSuperAdmin ? (
                   <select
                     aria-label="Pilih Cabang Operasional"
                     value={activeBranchId}
                     onChange={(e) => setActiveBranchId(e.target.value)}
-                    className="bg-transparent font-semibold text-xs text-[#0B2545] focus:outline-none cursor-pointer pr-1"
+                    className="bg-transparent font-semibold text-xs text-slate-800 focus:outline-none cursor-pointer pr-1"
                   >
                     {branches.map((b) => (
                       <option key={b.id} value={b.id}>
@@ -454,13 +489,13 @@ export function AdminDashboardView({
               <span
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border tabular-nums ${
                   isOpen
-                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                     : "bg-amber-50 text-amber-800 border-amber-200"
                 }`}
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    isOpen ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+                    isOpen ? "bg-emerald-500" : "bg-amber-500"
                   }`}
                 />
                 <span>{isOpen ? `Buka (${openHours})` : `Tutup (${openHours})`}</span>
@@ -470,9 +505,9 @@ export function AdminDashboardView({
                 <button
                   type="button"
                   onClick={toggleActiveBranchOpen}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B2545] hover:bg-[#133B6B] text-white font-semibold text-xs transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold text-xs transition cursor-pointer"
                 >
-                  <Clock className="w-3.5 h-3.5 text-[#00B4D8]" />
+                  <Clock className="w-3.5 h-3.5" />
                   <span>{isOpen ? "Set Tutup" : "Set Buka"}</span>
                 </button>
               )}
@@ -481,9 +516,9 @@ export function AdminDashboardView({
                 <button
                   type="button"
                   onClick={() => setBranchSettingsOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#F4F8FB] border border-slate-200 text-[#0B2545] font-semibold text-xs transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#F8FAFC] border border-slate-200 text-slate-700 hover:text-[#0B57D0] font-semibold text-xs transition cursor-pointer"
                 >
-                  <Settings2 className="w-3.5 h-3.5 text-[#0077B6]" />
+                  <Settings2 className="w-3.5 h-3.5 text-[#0B57D0]" />
                   <span>Atur Lokasi</span>
                 </button>
               )}
@@ -500,9 +535,16 @@ export function AdminDashboardView({
                 onWebQueueCountChange={setWebQueueCount}
               />
             )}
-            {activeTab === "chat" && allowedTabs.includes("chat") && (
-              <PharmacistChatDesk onPendingCountChange={setChatPendingCount} />
-            )}
+            {(activeTab === "consultation" || activeTab === "prescriptions") &&
+              allowedTabs.includes(activeTab) && (
+                <PharmacistChatDesk
+                  mode={activeTab}
+                  onCountsChange={({ consultation, prescription }) => {
+                    setConsultationCount(consultation);
+                    setPrescriptionCount(prescription);
+                  }}
+                />
+              )}
             {activeTab === "stock" && allowedTabs.includes("stock") && (
               <InventoryRestockPanel onDataChanged={triggerAccountingRefresh} />
             )}

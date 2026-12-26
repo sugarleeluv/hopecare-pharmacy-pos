@@ -23,6 +23,23 @@ export function formatTimeWIB(dateInput: Date | string): string {
   }).format(date) + " WIB";
 }
 
+export function formatFullDateTimeWIB(dateInput: Date | string): string {
+  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  const datePart = new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+  const timePart = new Intl.DateTimeFormat("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+  return `${datePart} · ${timePart} WIB`;
+}
+
 export function generateInvoiceNumber(branchCode: string, channel: "web_online" | "pos_offline"): string {
   const now = new Date();
   const y = now.getFullYear();

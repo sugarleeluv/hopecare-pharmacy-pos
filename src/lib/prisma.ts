@@ -1,5 +1,42 @@
 import { PrismaClient } from "@prisma/client";
 
+function resolveDatasourceUrl(): string | undefined {
+  const raw = process.env.DATABASE_URL?.trim();
+  if (!raw) return undefined;
+
+  // Strip accidental surrounding quotes from Dashboard env paste
+  const cleaned = raw.replace(/^["']+|["']+$/g, "").trim();
+  if (!cleaned) return undefined;
+
+  try {
+    const parsed = new URL(cleaned);
+    const isSupabasePooler =
+      parsed.hostname.includes("pooler.supabase.com") &&
+      (parsed.port === "6543" || !parsed.port);
+
+    if (isSupabasePooler) {
+      if (!parsed.searchParams.has("pgbouncer")) {
+        parsed.searchParams.set("pgbouncer", "true");
+      }
+      if (
+        process.env.NODE_ENV === "production" &&
+        !parsed.searchParams.has("connection_limit")
+      ) {
+        parsed.searchParams.set("connection_limit", "1");
+      }
+      if (!parsed.searchParams.has("sslmode")) {
+        parsed.searchParams.set("sslmode", "require");
+      }
+      return parsed.toString();
+    }
+    return cleaned;
+  } catch {
+    return cleaned;
+  }
+}
+
+const resolvedUrl = resolveDatasourceUrl();
+
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
@@ -7,6 +44,7 @@ const globalForPrisma = globalThis as unknown as {
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
+    ...(resolvedUrl ? { datasources: { db: { url: resolvedUrl } } } : {}),
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
     transactionOptions: {
       maxWait: 15000,

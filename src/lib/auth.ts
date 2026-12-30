@@ -3,6 +3,7 @@ import { promisify } from "util";
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { prisma } from "./prisma";
+import { getSupabaseAdmin } from "./supabase-admin";
 import {
   SESSION_COOKIE_NAME,
   STAFF_SESSION_COOKIE_NAME,
@@ -151,14 +152,78 @@ export async function getAuthenticatedUser(portal?: "customer" | "staff") {
   try {
     user = await queryUser();
   } catch (err) {
-    if (!isTransientDbConnectionError(err)) throw err;
-    // Retry once after brief backoff for transient Supabase pooler hiccups
-    await new Promise((r) => setTimeout(r, 250));
-    try {
-      user = await queryUser();
-    } catch (retryErr) {
-      if (!isTransientDbConnectionError(retryErr)) throw retryErr;
-      // Fallback to cryptographically verified HMAC-SHA256 session payload
+    if (isTransientDbConnectionError(err)) {
+      await new Promise((r) => setTimeout(r, 250));
+      try {
+        user = await queryUser();
+      } catch (retryErr) {
+        console.warn(
+          "[auth] Prisma retry failed in getAuthenticatedUser:",
+          retryErr instanceof Error ? retryErr.message : retryErr
+        );
+      }
+    } else {
+      console.warn(
+        "[auth] Prisma failed in getAuthenticatedUser, trying HTTPS fallback:",
+        err instanceof Error ? err.message : err
+      );
+    }
+
+    if (!user) {
+      // Fallback 1: Verify live user & token_version via Supabase Admin HTTPS REST API
+      const sb = getSupabaseAdmin();
+      if (sb) {
+        try {
+          const { data: sbUser, error: sbErr } = await sb
+            .from("users")
+            .select(
+              "id, name, email, phone, avatar_url, auth_provider, password_hash, role, branch_id, is_active, token_version"
+            )
+            .eq("id", session.userId)
+            .maybeSingle<{
+              id: string;
+              name: string;
+              email: string;
+              phone: string | null;
+              avatar_url: string | null;
+              auth_provider: string;
+              password_hash: string | null;
+              role: string;
+              branch_id: string | null;
+              is_active: boolean;
+              token_version: number | null;
+            }>();
+
+          if (!sbErr) {
+            if (!sbUser || !sbUser.is_active) return null;
+            if ((session.tokenVersion ?? 0) !== (sbUser.token_version ?? 0)) {
+              return null;
+            }
+            const branch = await getBranchSummaryById(sbUser.branch_id).catch(
+              () => null
+            );
+            return {
+              id: sbUser.id,
+              name: sbUser.name,
+              email: sbUser.email,
+              phone: sbUser.phone,
+              avatarUrl: sbUser.avatar_url,
+              authProvider: sbUser.auth_provider,
+              hasPassword: Boolean(sbUser.password_hash),
+              role: sbUser.role as UserRole,
+              branchId: sbUser.branch_id,
+              branch,
+            };
+          }
+        } catch (fallbackErr) {
+          console.warn(
+            "[auth] Supabase HTTPS fallback failed in getAuthenticatedUser:",
+            fallbackErr instanceof Error ? fallbackErr.message : fallbackErr
+          );
+        }
+      }
+
+      // Fallback 2: Cryptographically verified HMAC-SHA256 session payload
       const branch = await getBranchSummaryById(session.branchId).catch(() => null);
       return {
         id: session.userId,

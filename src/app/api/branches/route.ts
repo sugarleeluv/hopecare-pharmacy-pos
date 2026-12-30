@@ -43,9 +43,20 @@ export async function GET() {
       }
     );
   } catch (error) {
-    console.error("GET /api/branches error:", error);
+    const errObj =
+      error && typeof error === "object"
+        ? (error as { name?: string; code?: string; message?: string })
+        : {};
+    console.error("GET /api/branches error:", {
+      name: errObj.name,
+      code: errObj.code,
+      message: errObj.message ?? String(error),
+    });
     return NextResponse.json(
-      { error: "Gagal memuat daftar cabang apotek" },
+      {
+        error: "Gagal memuat daftar cabang apotek",
+        code: errObj.code || errObj.name || "DB_ERROR",
+      },
       { status: 500 }
     );
   }

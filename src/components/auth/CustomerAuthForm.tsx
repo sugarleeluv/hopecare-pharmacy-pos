@@ -22,6 +22,7 @@ import {
   sanitizeLoginCallbackUrl,
 } from "@/lib/callback-url";
 import { canAccessReports } from "@/lib/session-token";
+import { createClient as createBrowserSupabaseClient } from "@/lib/supabase/client";
 
 interface CustomerAuthFormProps {
   mode: "login" | "register";
@@ -43,6 +44,14 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
     "Konfigurasi kunci publik Supabase tidak valid (terdeteksi secret key di NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY). Ganti dengan Publishable/Anon key lalu restart server.",
   oauth_provider_disabled:
     "Provider Google belum diaktifkan di Supabase Dashboard (Authentication → Providers → Google).",
+  oauth_pkce_failed:
+    "Verifikasi sesi Google (PKCE) gagal. Pastikan cookies browser aktif dan coba masuk kembali.",
+  oauth_db_failed:
+    "Gagal menyinkronkan akun Google ke database. Periksa koneksi database server.",
+  oauth_secret_missing:
+    "Konfigurasi AUTH_SECRET di server produksi belum diatur (minimal 16 karakter).",
+  oauth_provider_error:
+    "Google / Supabase menolak permintaan login. Periksa Redirect URL dan status publikasi Google OAuth.",
   account_disabled:
     "Akun Anda sedang dinonaktifkan atau diblokir. Silakan hubungi layanan pelanggan HopeCare Apotek.",
   staff_portal_required:
@@ -133,7 +142,7 @@ export function CustomerAuthForm({
     return qs ? `${base}?${qs}` : base;
   }, [mode, safeCallbackUrl, reason]);
 
-  const handleGoogleSignIn = () => {
+  const handleGoogleSignIn = async () => {
     setFormError("");
     if (!googleEnabled) {
       setFormError(
@@ -144,11 +153,39 @@ export function CustomerAuthForm({
     }
 
     setGoogleLoading(true);
-    const params = new URLSearchParams({
-      mode,
-      callbackUrl: safeCallbackUrl,
-    });
-    window.location.assign(`/api/auth/google?${params.toString()}`);
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const callbackParams = new URLSearchParams({ mode });
+      if (safeCallbackUrl !== "/") {
+        callbackParams.set("next", safeCallbackUrl);
+      }
+      const redirectTo = `${window.location.origin}/auth/callback?${callbackParams.toString()}`;
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo,
+          queryParams: {
+            prompt: "select_account",
+          },
+        },
+      });
+      if (error) {
+        const msg = (error.message || "").toLowerCase();
+        setFormError(
+          msg.includes("provider is not enabled") ||
+            msg.includes("unsupported provider")
+            ? OAUTH_ERROR_MESSAGES.oauth_provider_disabled
+            : OAUTH_ERROR_MESSAGES.oauth_failed
+        );
+        setGoogleLoading(false);
+      }
+    } catch {
+      const params = new URLSearchParams({
+        mode,
+        callbackUrl: safeCallbackUrl,
+      });
+      window.location.assign(`/api/auth/google?${params.toString()}`);
+    }
   };
 
   const handleForgotPassword = () => {

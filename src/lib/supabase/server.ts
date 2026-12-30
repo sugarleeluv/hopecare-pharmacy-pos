@@ -51,15 +51,26 @@ export function createRouteSupabaseClient(request: NextRequest) {
   }
 
   const bufferedCookies: BufferedCookie[] = [];
+  const cookieMap = new Map<string, string>(
+    request.cookies.getAll().map((c) => [c.name, c.value])
+  );
 
   const supabase = createServerClient(config.url, config.key, {
     cookies: {
       getAll() {
-        return request.cookies.getAll();
+        return Array.from(cookieMap.entries()).map(([name, value]) => ({
+          name,
+          value,
+        }));
       },
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value, options }) => {
           bufferedCookies.push({ name, value, options });
+          if (options?.maxAge === 0 || value === "") {
+            cookieMap.delete(name);
+          } else {
+            cookieMap.set(name, value);
+          }
         });
       },
     },

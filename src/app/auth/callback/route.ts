@@ -50,8 +50,12 @@ export async function GET(request: NextRequest) {
   const next = sanitizeCallbackUrl(searchParams.get("next"), "/");
 
   if (oauthError) {
+    const errDesc = searchParams.get("error_description") ?? "";
+    if (oauthError !== "access_denied") {
+      console.error("GET /auth/callback provider error:", oauthError, errDesc);
+    }
     const mappedCode =
-      oauthError === "access_denied" ? "oauth_cancelled" : "oauth_failed";
+      oauthError === "access_denied" ? "oauth_cancelled" : "oauth_provider_error";
     return buildErrorRedirect(baseUrl, mode, mappedCode, next);
   }
 
@@ -66,7 +70,7 @@ export async function GET(request: NextRequest) {
   const { supabase, applyCookies } = createRouteSupabaseClient(request);
 
   try {
-    const { error: exchangeError } =
+    const { data: exchangeData, error: exchangeError } =
       await supabase.auth.exchangeCodeForSession(code);
 
     if (exchangeError) {
@@ -75,20 +79,24 @@ export async function GET(request: NextRequest) {
         exchangeError.message
       );
       return applyCookies(
-        buildErrorRedirect(baseUrl, mode, "oauth_failed", next)
+        buildErrorRedirect(baseUrl, mode, "oauth_pkce_failed", next)
       );
     }
 
-    const { data: userData, error: userError } = await supabase.auth.getUser();
-    if (userError || !userData.user) {
-      console.error("GET /auth/callback getUser error:", userError?.message);
-      await supabase.auth.signOut();
-      return applyCookies(
-        buildErrorRedirect(baseUrl, mode, "oauth_failed", next)
-      );
+    let resolvedUser = exchangeData?.user ?? null;
+    if (!resolvedUser) {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData.user) {
+        console.error("GET /auth/callback getUser error:", userError?.message);
+        await supabase.auth.signOut();
+        return applyCookies(
+          buildErrorRedirect(baseUrl, mode, "oauth_failed", next)
+        );
+      }
+      resolvedUser = userData.user;
     }
 
-    const syncResult = await syncSupabaseUserToPrisma(userData.user);
+    const syncResult = await syncSupabaseUserToPrisma(resolvedUser);
     if (!syncResult.ok) {
       await supabase.auth.signOut();
       return applyCookies(
@@ -122,8 +130,15 @@ export async function GET(request: NextRequest) {
     return response;
   } catch (error) {
     console.error("GET /auth/callback error:", error);
-    return applyCookies(
-      buildErrorRedirect(baseUrl, mode, "oauth_failed", next)
-    );
+    const errName = error instanceof Error ? error.name : "";
+    const errMessage = error instanceof Error ? error.message : "";
+    const code = errMessage.includes("AUTH_SECRET")
+      ? "oauth_secret_missing"
+      : errName.includes("Prisma") ||
+          errMessage.includes("Prisma") ||
+          errMessage.toLowerCase().includes("can't reach database")
+        ? "oauth_db_failed"
+        : "oauth_failed";
+    return applyCookies(buildErrorRedirect(baseUrl, mode, code, next));
   }
 }

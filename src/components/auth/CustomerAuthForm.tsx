@@ -306,7 +306,7 @@ export function CustomerAuthForm({
           {/* Header Rata Tengah */}
           <div className="text-center">
             <img
-              src="/logo-hopecare.jpeg"
+              src="/logo-hopecare.webp"
               alt="HopeCare Apotek"
               className="h-10 w-auto mx-auto mb-4 rounded-xl object-contain"
             />

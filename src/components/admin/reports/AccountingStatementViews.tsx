@@ -794,7 +794,7 @@ export function CashFlowView({
       <div className="bg-[#1B365D] text-white py-4 px-5 flex items-center gap-4">
         <div className="h-16 rounded-xl overflow-hidden bg-white p-1 shrink-0 shadow-xs flex items-center justify-center">
           <img
-            src="/logo-hopecare.jpeg"
+            src="/logo-hopecare.webp"
             alt="Logo HopeCare Apotek"
             className="h-full w-auto object-contain"
           />

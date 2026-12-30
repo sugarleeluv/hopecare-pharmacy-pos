@@ -159,7 +159,7 @@ export function TermsPageView() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center mb-12">
           <div className="lg:col-span-5">
             <img
-              src="/images/terms-agreement-3d.png"
+              src="/images/terms-agreement-3d.webp"
               alt="Ilustrasi 3D syarat dan ketentuan HopeCare Apotek"
               className="w-full max-w-[300px] lg:max-w-[350px] mx-auto h-auto select-none pointer-events-none"
             />

@@ -571,7 +571,7 @@ export function HybridChatWidget() {
                   <div className="flex items-center gap-2">
                     <span className="w-7 h-7 rounded-full overflow-hidden bg-white border border-slate-200/80 flex items-center justify-center shrink-0">
                       <img
-                        src="/logo-hopecare.jpeg"
+                        src="/logo-hopecare.webp"
                         alt="HopeCare Apotek"
                         className="w-full h-full object-cover scale-125"
                       />

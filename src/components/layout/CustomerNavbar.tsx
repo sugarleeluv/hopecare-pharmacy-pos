@@ -134,7 +134,7 @@ export function CustomerNavbar() {
             >
               <span className="w-8 h-8 rounded-full overflow-hidden bg-white border border-black/[0.08] flex items-center justify-center shrink-0">
                 <img
-                  src="/logo-hopecare.jpeg"
+                  src="/logo-hopecare.webp"
                   alt="HopeCare Apotek"
                   className="w-full h-full object-cover scale-125"
                 />

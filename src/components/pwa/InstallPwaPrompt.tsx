@@ -124,7 +124,7 @@ export function InstallPwaPrompt() {
     >
       <div className="bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_10px_30px_-10px_rgba(15,23,42,0.18)] rounded-2xl p-3.5 flex items-center gap-3">
         <img
-          src="/icon-192x192.png"
+          src="/icon-192x192.webp"
           alt="HopeCare"
           className="w-10 h-10 rounded-xl border border-slate-100 shrink-0 object-cover"
         />

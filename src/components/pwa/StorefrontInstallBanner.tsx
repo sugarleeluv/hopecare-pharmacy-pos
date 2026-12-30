@@ -31,7 +31,7 @@ export function StorefrontInstallBanner() {
     >
       <div className="bg-white/95 dark:bg-[#11192B]/95 backdrop-blur-md border border-slate-200/90 dark:border-white/15 shadow-[0_10px_28px_-10px_rgba(15,23,42,0.18)] rounded-2xl px-3.5 py-2.5 flex items-center gap-3">
         <img
-          src="/icon-192x192.png"
+          src="/icon-192x192.webp"
           alt="HopeCare"
           className="w-9 h-9 rounded-xl border border-slate-100 dark:border-white/10 shrink-0 object-cover"
         />

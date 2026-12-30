@@ -45,12 +45,12 @@ const PHARMACISTS = [
   {
     name: "apt. Dimas Prasetyo, S.Farm.",
     role: "Apoteker Pendamping",
-    image: "/images/pharmacists/dimas.jpg",
+    image: "/images/pharmacists/dimas.webp",
   },
   {
     name: "apt. Ratna Kusuma, S.Farm.",
     role: "Apoteker Pendamping",
-    image: "/images/pharmacists/ratna.jpg",
+    image: "/images/pharmacists/ratna.webp",
   },
 ];
 
@@ -73,7 +73,7 @@ export function AboutPageView() {
           {/* Left: Modern HopeCare Pharmacy Interior Photo */}
           <div className="relative min-h-[300px] sm:min-h-[380px] md:min-h-[520px] lg:min-h-[560px] pt-20 md:pt-0 overflow-hidden bg-slate-50 dark:bg-[#11192B]">
             <img
-              src="/images/tentang-hero.jpg"
+              src="/images/tentang-hero.webp"
               alt="Interior Apotek Modern HopeCare"
               className="w-full h-full object-cover object-center"
             />

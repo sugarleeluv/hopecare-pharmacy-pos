@@ -35,8 +35,8 @@ export const metadata: Metadata = {
     title: "HopeCare",
   },
   icons: {
-    icon: "/icon-192x192.png",
-    apple: "/icon-192x192.png",
+    icon: "/icon-192x192.webp",
+    apple: "/icon-192x192.webp",
   },
 };
 

@@ -657,7 +657,7 @@ export function AdminDashboardView({
               <div className="flex items-center gap-2.5 shrink-0">
                 <div className="w-9 h-9 rounded-2xl overflow-hidden bg-white border border-white shadow-[0_6px_14px_-6px_rgba(11,61,145,0.22),inset_0_2px_4px_rgba(255,255,255,0.95)] flex items-center justify-center shrink-0">
                   <img
-                    src="/logo-hopecare.jpeg"
+                    src="/logo-hopecare.webp"
                     alt="HopeCare"
                     className="w-full h-full object-cover scale-125"
                   />
@@ -1000,7 +1000,7 @@ export function AdminDashboardView({
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-9 h-9 rounded-2xl overflow-hidden bg-white border border-slate-200/80 flex items-center justify-center shrink-0">
                     <img
-                      src="/logo-hopecare.jpeg"
+                      src="/logo-hopecare.webp"
                       alt="HopeCare"
                       className="w-full h-full object-cover scale-125"
                     />

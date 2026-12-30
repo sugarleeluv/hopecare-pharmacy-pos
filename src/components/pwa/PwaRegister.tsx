@@ -10,7 +10,8 @@ export function PwaRegister() {
 
     const register = () => {
       navigator.serviceWorker
-        .register("/sw.js", { scope: "/" })
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        .then((registration) => registration.update().catch(() => {}))
         .catch(() => {
           // Non-blocking: ignore SW registration failures on unsupported contexts
         });

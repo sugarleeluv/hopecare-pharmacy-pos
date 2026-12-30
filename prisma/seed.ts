@@ -947,7 +947,7 @@ async function main() {
         pharmacistId: pharmacistSmg.id,
         mode: "pharmacist_live",
         status: "active",
-        prescriptionImageUrl: "/logo-hopecare.jpeg",
+        prescriptionImageUrl: "/logo-hopecare.webp",
         prescriptionNotes:
           "Dokter: dr. Hartono, Sp.PD | R/ Amoxicillin 500mg No. X (3x1 p.c.), R/ Paracetamol 500mg No. X",
         prescriptionStatus: "pending",

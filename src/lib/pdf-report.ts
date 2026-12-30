@@ -68,35 +68,54 @@ interface LoadedLogo {
   aspectRatio: number; // width / height
 }
 
-async function loadLogoAsset(src = "/logo-hopecare.jpeg"): Promise<LoadedLogo | null> {
+async function loadLogoAsset(src = "/logo-hopecare.webp"): Promise<LoadedLogo | null> {
   if (typeof window === "undefined") return null;
   try {
     const res = await fetch(src, { cache: "force-cache" });
     if (!res.ok) return null;
     const blob = await res.blob();
-    const dataUrl = await new Promise<string | null>((resolve) => {
+    const rawDataUrl = await new Promise<string | null>((resolve) => {
       const reader = new FileReader();
       reader.onloadend = () =>
         resolve(typeof reader.result === "string" ? reader.result : null);
       reader.onerror = () => resolve(null);
       reader.readAsDataURL(blob);
     });
-    if (!dataUrl) return null;
+    if (!rawDataUrl) return null;
 
-    const aspectRatio = await new Promise<number>((resolve) => {
+    // jsPDF.addImage doesn't support WebP natively; rasterize via offscreen canvas to PNG
+    const loaded = await new Promise<LoadedLogo | null>((resolve) => {
       const img = new Image();
       img.onload = () => {
-        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-          resolve(img.naturalWidth / img.naturalHeight);
-        } else {
-          resolve(1);
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        if (w <= 0 || h <= 0) {
+          resolve(null);
+          return;
+        }
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          ctx.drawImage(img, 0, 0);
+          resolve({
+            dataUrl: canvas.toDataURL("image/png"),
+            aspectRatio: w / h,
+          });
+        } catch {
+          resolve(null);
         }
       };
-      img.onerror = () => resolve(1);
-      img.src = dataUrl;
+      img.onerror = () => resolve(null);
+      img.src = rawDataUrl;
     });
 
-    return { dataUrl, aspectRatio };
+    return loaded;
   } catch {
     return null;
   }
@@ -105,7 +124,7 @@ async function loadLogoAsset(src = "/logo-hopecare.jpeg"): Promise<LoadedLogo | 
 export async function exportCorporateReportPdf(
   options: CorporatePdfOptions
 ): Promise<void> {
-  const logoAsset = await loadLogoAsset("/logo-hopecare.jpeg");
+  const logoAsset = await loadLogoAsset("/logo-hopecare.webp");
   const doc = new jsPDF({
     orientation: "portrait",
     unit: "mm",
@@ -135,7 +154,7 @@ export async function exportCorporateReportPdf(
     const logoY = y + (kopHeight - logoH) / 2;
     doc.setFillColor(255, 255, 255);
     doc.roundedRect(logoX - 0.8, logoY - 0.8, logoW + 1.6, logoH + 1.6, 2, 2, "F");
-    doc.addImage(logoAsset.dataUrl, "JPEG", logoX, logoY, logoW, logoH);
+    doc.addImage(logoAsset.dataUrl, "PNG", logoX, logoY, logoW, logoH);
   }
 
   doc.setTextColor(255, 255, 255);

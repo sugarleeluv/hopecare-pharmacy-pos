@@ -129,7 +129,7 @@ export default function KebijakanPrivasiPage() {
 
           <div className="lg:col-span-5 flex justify-center lg:justify-end">
             <img
-              src="/images/privacy-shield-3d.png"
+              src="/images/privacy-shield-3d.webp"
               alt="Ilustrasi 3D perlindungan data dan privasi HopeCare Apotek"
               className="w-full max-w-[320px] lg:max-w-[360px] mx-auto lg:ml-auto lg:mr-0 h-auto select-none pointer-events-none"
             />

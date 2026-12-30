@@ -113,7 +113,7 @@ export function FAQSection({
             </p>
 
             <img
-              src="/images/faq-pharmacy-3d.png"
+              src="/images/faq-pharmacy-3d.webp"
               alt="Ilustrasi 3D apotek HopeCare"
               className="mt-10 w-full max-w-[300px] lg:max-w-[340px] h-auto select-none pointer-events-none"
             />

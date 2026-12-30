@@ -15,7 +15,7 @@ export function CheckoutNavbar() {
         <Link href="/" className="flex items-center gap-2.5 shrink-0 rounded-xl">
           <div className="w-9 h-9 rounded-xl overflow-hidden bg-[#FFFFFF] border border-[#E2E8F0] flex items-center justify-center">
             <img
-              src="/logo-hopecare.jpeg"
+              src="/logo-hopecare.webp"
               alt="Logo HopeCare Apotek"
               className="w-full h-full object-cover scale-125"
             />

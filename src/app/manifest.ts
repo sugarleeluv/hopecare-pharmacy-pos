@@ -13,21 +13,21 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#2563EB",
     icons: [
       {
-        src: "/icon-192x192.png",
+        src: "/icon-192x192.webp",
         sizes: "192x192",
-        type: "image/png",
+        type: "image/webp",
         purpose: "any",
       },
       {
-        src: "/icon-512x512.png",
+        src: "/icon-512x512.webp",
         sizes: "512x512",
-        type: "image/png",
+        type: "image/webp",
         purpose: "any",
       },
       {
-        src: "/icon-512x512.png",
+        src: "/icon-512x512.webp",
         sizes: "512x512",
-        type: "image/png",
+        type: "image/webp",
         purpose: "maskable",
       },
     ],
@@ -39,9 +39,9 @@ export default function manifest(): MetadataRoute.Manifest {
         url: "/",
         icons: [
           {
-            src: "/icon-192x192.png",
+            src: "/icon-192x192.webp",
             sizes: "192x192",
-            type: "image/png",
+            type: "image/webp",
           },
         ],
       },
@@ -52,9 +52,9 @@ export default function manifest(): MetadataRoute.Manifest {
         url: "/konsultasi",
         icons: [
           {
-            src: "/icon-192x192.png",
+            src: "/icon-192x192.webp",
             sizes: "192x192",
-            type: "image/png",
+            type: "image/webp",
           },
         ],
       },
@@ -65,9 +65,9 @@ export default function manifest(): MetadataRoute.Manifest {
         url: "/admin",
         icons: [
           {
-            src: "/icon-192x192.png",
+            src: "/icon-192x192.webp",
             sizes: "192x192",
-            type: "image/png",
+            type: "image/webp",
           },
         ],
       },

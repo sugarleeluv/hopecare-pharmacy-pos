@@ -130,16 +130,25 @@ export async function GET(request: NextRequest) {
 
     return response;
   } catch (error) {
-    console.error("GET /auth/callback error:", error);
-    const errName = error instanceof Error ? error.name : "";
-    const errMessage = error instanceof Error ? error.message : "";
-    const code = errMessage.includes("AUTH_SECRET")
+    const errObj =
+      error && typeof error === "object"
+        ? (error as { name?: string; code?: string; message?: string })
+        : {};
+    const errName = errObj.name ?? "";
+    const errCode = errObj.code ?? "";
+    const errMessage = errObj.message ?? "";
+    console.error("GET /auth/callback error:", {
+      name: errName || "Error",
+      code: errCode || undefined,
+      message: errMessage || String(error),
+    });
+    const mappedCode = errMessage.includes("AUTH_SECRET")
       ? "oauth_secret_missing"
       : errName.includes("Prisma") ||
           errMessage.includes("Prisma") ||
           errMessage.toLowerCase().includes("can't reach database")
         ? "oauth_db_failed"
         : "oauth_failed";
-    return applyCookies(buildErrorRedirect(baseUrl, mode, code, next));
+    return applyCookies(buildErrorRedirect(baseUrl, mode, mappedCode, next));
   }
 }

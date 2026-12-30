@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sanitizeCallbackUrl } from "@/lib/callback-url";
+import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
 import {
   OAUTH_STATE_COOKIE_NAME,
   exchangeGoogleCodeForProfile,
@@ -62,6 +63,11 @@ export async function GET(request: NextRequest) {
   }
 
   if (!isGoogleOAuthConfigured()) {
+    if (isSupabaseAuthConfigured() && searchParams.get("code")) {
+      return NextResponse.redirect(
+        new URL(`/auth/callback${request.nextUrl.search}`, origin)
+      );
+    }
     return redirectWithError(origin, mode, "oauth_not_configured", safeCallback);
   }
 

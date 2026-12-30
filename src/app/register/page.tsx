@@ -1,7 +1,10 @@
 import React, { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getAuthenticatedUser } from "@/lib/auth";
-import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
+import {
+  isMisconfiguredSecretInPublicKey,
+  isSupabaseAuthConfigured,
+} from "@/lib/supabase/config";
 import { sanitizeCallbackUrl } from "@/lib/callback-url";
 import { CustomerAuthForm } from "@/components/auth/CustomerAuthForm";
 
@@ -26,6 +29,9 @@ export default async function CustomerRegisterPage({
   }
 
   const googleEnabled = isSupabaseAuthConfigured();
+  const googleConfigError = isMisconfiguredSecretInPublicKey()
+    ? "oauth_invalid_public_key"
+    : undefined;
 
   return (
     <Suspense
@@ -35,7 +41,11 @@ export default async function CustomerRegisterPage({
         </main>
       }
     >
-      <CustomerAuthForm mode="register" googleEnabled={googleEnabled} />
+      <CustomerAuthForm
+        mode="register"
+        googleEnabled={googleEnabled}
+        googleConfigError={googleConfigError}
+      />
     </Suspense>
   );
 }

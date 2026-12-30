@@ -26,6 +26,7 @@ import { canAccessReports } from "@/lib/session-token";
 interface CustomerAuthFormProps {
   mode: "login" | "register";
   googleEnabled: boolean;
+  googleConfigError?: string;
   initialPortal?: "customer" | "staff";
 }
 
@@ -38,6 +39,10 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
     "Email pada akun Google Anda belum terverifikasi. Silakan gunakan akun Google dengan email terverifikasi.",
   oauth_not_configured:
     "Layanan masuk dengan Google belum aktif di server. Silakan masuk menggunakan email dan kata sandi.",
+  oauth_invalid_public_key:
+    "Konfigurasi kunci publik Supabase tidak valid (terdeteksi secret key di NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY). Ganti dengan Publishable/Anon key lalu restart server.",
+  oauth_provider_disabled:
+    "Provider Google belum diaktifkan di Supabase Dashboard (Authentication → Providers → Google).",
   account_disabled:
     "Akun Anda sedang dinonaktifkan atau diblokir. Silakan hubungi layanan pelanggan HopeCare Apotek.",
   staff_portal_required:
@@ -72,6 +77,7 @@ function GoogleMark() {
 export function CustomerAuthForm({
   mode,
   googleEnabled,
+  googleConfigError,
   initialPortal = "customer",
 }: CustomerAuthFormProps) {
   const router = useRouter();
@@ -130,7 +136,10 @@ export function CustomerAuthForm({
   const handleGoogleSignIn = () => {
     setFormError("");
     if (!googleEnabled) {
-      setFormError(OAUTH_ERROR_MESSAGES.oauth_not_configured);
+      setFormError(
+        (googleConfigError && OAUTH_ERROR_MESSAGES[googleConfigError]) ||
+          OAUTH_ERROR_MESSAGES.oauth_not_configured
+      );
       return;
     }
 

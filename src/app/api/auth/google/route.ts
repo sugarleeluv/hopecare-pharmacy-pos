@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sanitizeCallbackUrl } from "@/lib/callback-url";
-import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
+import {
+  isMisconfiguredSecretInPublicKey,
+  isSupabaseAuthConfigured,
+} from "@/lib/supabase/config";
 import { createRouteSupabaseClient } from "@/lib/supabase/server";
 
 function getRequestOrigin(request: NextRequest): string {
@@ -24,7 +27,12 @@ export async function GET(request: NextRequest) {
 
   if (!isSupabaseAuthConfigured()) {
     const fallbackUrl = new URL(`/${mode}`, origin);
-    fallbackUrl.searchParams.set("error", "oauth_not_configured");
+    fallbackUrl.searchParams.set(
+      "error",
+      isMisconfiguredSecretInPublicKey()
+        ? "oauth_invalid_public_key"
+        : "oauth_not_configured"
+    );
     if (callbackUrl !== "/") {
       fallbackUrl.searchParams.set("callbackUrl", callbackUrl);
     }
@@ -56,8 +64,14 @@ export async function GET(request: NextRequest) {
         "GET /api/auth/google Supabase signInWithOAuth error:",
         error?.message
       );
+      const errMsg = (error?.message || "").toLowerCase();
+      const mappedErr =
+        errMsg.includes("provider is not enabled") ||
+        errMsg.includes("unsupported provider")
+          ? "oauth_provider_disabled"
+          : "oauth_failed";
       const fallbackUrl = new URL(`/${mode}`, origin);
-      fallbackUrl.searchParams.set("error", "oauth_failed");
+      fallbackUrl.searchParams.set("error", mappedErr);
       if (callbackUrl !== "/") {
         fallbackUrl.searchParams.set("callbackUrl", callbackUrl);
       }

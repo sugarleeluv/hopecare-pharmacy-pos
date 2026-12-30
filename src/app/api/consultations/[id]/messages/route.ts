@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { generateChatbotResponse } from "@/lib/chatbot";
 import { parseJsonArray } from "@/lib/format";
-import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
+import { assertBranchAccess, requireRoles } from "@/lib/auth";
 import { hydrateMessagesForBranch } from "@/lib/consultation-hydration";
 
 const recommendationItemInputSchema = z.object({
@@ -28,13 +28,12 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getSessionFromCookies();
-    if (!session) {
-      return NextResponse.json(
-        { error: "Autentikasi diperlukan untuk mengirim pesan konsultasi." },
-        { status: 401 }
-      );
-    }
+    const { session, errorResponse: authError } = await requireRoles([
+      "customer",
+      "pharmacist",
+      "super_admin",
+    ]);
+    if (authError) return authError;
 
     const { id } = await context.params;
     const body = await request.json();
@@ -84,23 +83,20 @@ export async function POST(
       );
     }
 
-    // Only licensed Pharmacist or Super Admin may send clinical replies or product recommendations as pharmacist
+    // Only licensed Pharmacist (own branch) may send clinical replies or product recommendations
     if (data.sender === "pharmacist" || hasRecItems) {
       if (data.sender !== "pharmacist") {
         return NextResponse.json(
-          { error: "Hanya Apoteker/Admin yang dapat mengirim kartu rekomendasi obat." },
+          { error: "Hanya Apoteker yang dapat mengirim kartu rekomendasi obat." },
           { status: 403 }
         );
       }
       const { session: staffSession, errorResponse } = await requireRoles([
         "pharmacist",
-        "super_admin",
       ]);
       if (errorResponse) return errorResponse;
-      if (staffSession.role === "pharmacist") {
-        const branchErr = assertBranchAccess(staffSession, consultation.branchId);
-        if (branchErr) return branchErr;
-      }
+      const branchErr = assertBranchAccess(staffSession, consultation.branchId);
+      if (branchErr) return branchErr;
     }
 
     let preparedRecommendationRows: Array<{

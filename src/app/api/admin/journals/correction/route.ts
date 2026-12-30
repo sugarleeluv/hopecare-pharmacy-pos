@@ -64,15 +64,21 @@ export async function POST(request: NextRequest) {
       ? `[Koreksi: ${referenceNote.trim()}] ${description.trim()}`
       : `[Koreksi Resmi] ${description.trim()}`;
 
+    const effectiveStatus: "DRAFT" | "POSTED" =
+      session.role === "accounting_staff" ? "DRAFT" : "POSTED";
+
     const entry = await prisma.$transaction(async (tx) => {
       return createBalancedJournal(tx, {
         date: entryDate,
         branchId,
         referenceType: "CORRECTION",
         referenceId: referenceNote?.trim() || null,
+        status: effectiveStatus,
         description: fullDescription,
         isCorrection: true,
         createdBy: session.name,
+        createdById: session.userId,
+        postedById: effectiveStatus === "POSTED" ? session.userId : null,
         lines: filteredLines.map((l) => ({
           accountCode: l.accountCode,
           debit: l.debit,
@@ -84,7 +90,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(
       {
-        message: `Jurnal koreksi ${entry.entryNumber} berhasil dicatat dan seimbang.`,
+        message: `Jurnal koreksi ${entry.entryNumber} berhasil dicatat (${effectiveStatus}) dan seimbang.`,
         entry,
       },
       { status: 201 }

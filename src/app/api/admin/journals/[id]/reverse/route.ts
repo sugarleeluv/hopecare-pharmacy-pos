@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
 import { createBalancedJournal } from "@/lib/accounting";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const correctionLineSchema = z.object({
   accountCode: z.string().min(2),
@@ -63,6 +64,23 @@ export async function POST(
 
     const branchErr = assertBranchAccess(session, target.branchId);
     if (branchErr) return branchErr;
+
+    // SoD (Maker-Checker): maker cannot reverse their own journal (except Super Admin)
+    if (session.role !== "super_admin") {
+      const isMaker = Boolean(
+        (target.createdById && target.createdById === session.userId) ||
+          (!target.createdById && target.createdBy === session.name)
+      );
+      if (isMaker) {
+        return NextResponse.json(
+          {
+            error:
+              "Segregation of Duties (Maker-Checker): Pembuat jurnal tidak dapat membatalkan (reverse) jurnalnya sendiri.",
+          },
+          { status: 403 }
+        );
+      }
+    }
 
     const { cancelReason, mode, date, description, partnerId, lines } = parsed.data;
     const reason = cancelReason.trim();
@@ -150,6 +168,8 @@ export async function POST(
           isCorrection: true,
           description: `[Pembalik ${target.entryNumber}] ${reason}`,
           createdBy: session.name,
+          createdById: session.userId,
+          postedById: session.userId,
           lines: reversalLines,
         });
 
@@ -170,6 +190,8 @@ export async function POST(
               ? `[Koreksi ${target.entryNumber}] ${description.trim()}`
               : `[Koreksi ${target.entryNumber}] ${reason}`,
             createdBy: session.name,
+            createdById: session.userId,
+            postedById: session.userId,
             lines: lines.map((l) => ({
               accountCode: l.accountCode,
               debit: l.debit,
@@ -182,6 +204,26 @@ export async function POST(
         return { reversal, correctedEntry };
       },
       { maxWait: 15000, timeout: 30000 }
+    );
+
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action: `Membatalkan / Reversal Jurnal ${target.entryNumber}`,
+        severity: "warning",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          originalJournalId: target.id,
+          originalEntryNumber: target.entryNumber,
+          reversalEntryNumber: result.reversal.entryNumber,
+          correctedEntryNumber: result.correctedEntry?.entryNumber ?? null,
+          mode,
+          reason,
+        },
+      },
+      request
     );
 
     return NextResponse.json({

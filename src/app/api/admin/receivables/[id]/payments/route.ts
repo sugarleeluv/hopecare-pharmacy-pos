@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
 import { recordCreditPaymentJournal } from "@/lib/accounting";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const paymentSchema = z.object({
   amount: z.number().int().positive("Nominal pelunasan harus lebih dari 0"),
@@ -17,6 +18,7 @@ export async function POST(
   try {
     const { session, errorResponse } = await requireRoles([
       "cashier_admin",
+      "accounting_staff",
       "super_admin",
     ]);
     if (errorResponse) return errorResponse;
@@ -47,6 +49,15 @@ export async function POST(
     }
 
     const { amount, paymentMethod, notes } = parsed.data;
+    if (session.role === "cashier_admin" && paymentMethod === "TRANSFER") {
+      return NextResponse.json(
+        {
+          error:
+            "Akses ditolak (Segregation of Duties): Pelunasan piutang via TRANSFER bank hanya dapat diproses oleh Staf Akuntansi atau Super Admin.",
+        },
+        { status: 403 }
+      );
+    }
     if (amount > remaining) {
       return NextResponse.json(
         { error: `Nominal pembayaran melebihi sisa piutang (${remaining}).` },
@@ -84,10 +95,30 @@ export async function POST(
         paymentMethod,
         amount,
         createdBy: session.name,
+        createdById: session.userId,
       });
 
       return { payment, receivable, journal };
     });
+
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action: `Melunasi Piutang Usaha ${existing.clientName}`,
+        severity: "info",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          receivableId: existing.id,
+          paymentId: result.payment.id,
+          amount,
+          paymentMethod,
+          status: result.receivable.status,
+        },
+      },
+      request
+    );
 
     return NextResponse.json(
       {

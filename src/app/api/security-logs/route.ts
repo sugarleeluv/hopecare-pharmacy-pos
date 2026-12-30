@@ -112,13 +112,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const session = await getSessionFromCookies();
-    if (!session && parsed.data.module !== "Auth") {
+    if (parsed.data.module !== "Auth") {
       return NextResponse.json(
-        { ok: false, error: "Autentikasi diperlukan" },
-        { status: 401 }
+        {
+          ok: false,
+          error:
+            "Endpoint ini hanya menerima log modul Auth. Aktivitas operasional dicatat langsung oleh server.",
+        },
+        { status: 403, headers: AUDIT_HEADERS }
       );
     }
+
+    const session = await getSessionFromCookies();
 
     if (!session && isUnauthRateLimited(request)) {
       return NextResponse.json(

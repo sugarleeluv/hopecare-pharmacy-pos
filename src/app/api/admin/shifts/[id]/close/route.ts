@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
 import { recordShiftVarianceJournal } from "@/lib/accounting";
 import { computeShiftCashBreakdown } from "@/lib/shifts";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const closeShiftSchema = z.object({
   actualCash: z.number().int().min(0, "Kas fisik tidak boleh negatif"),
@@ -66,6 +67,7 @@ export async function POST(
           expectedCash: breakdown.expectedCash,
           actualCash,
           createdBy: session.name,
+          createdById: session.userId,
         });
       }
 
@@ -84,11 +86,33 @@ export async function POST(
       return { shift: updatedShift, varianceJournal, breakdown };
     });
 
+    void recordSecurityLogServer(
+      {
+        module: "Kasir POS",
+        action:
+          variance === 0
+            ? `Menutup Shift Kasir (Sesuai)`
+            : `Menutup Shift Kasir (Selisih ${variance > 0 ? "+" : ""}${variance})`,
+        severity: variance !== 0 ? "warning" : "info",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          shiftId: shift.id,
+          expectedCash: breakdown.expectedCash,
+          actualCash,
+          variance,
+          varianceJournalStatus: result.varianceJournal ? "DRAFT" : null,
+        },
+      },
+      request
+    );
+
     return NextResponse.json({
       message:
         variance === 0
           ? "Shift kasir berhasil ditutup. Kas laci sesuai (variance Rp 0)."
-          : `Shift kasir ditutup dengan selisih kas ${variance > 0 ? "+" : ""}${variance}. Jurnal selisih (5-209) telah dicatat.`,
+          : `Shift kasir ditutup dengan selisih kas ${variance > 0 ? "+" : ""}${variance}. Jurnal selisih (5-209) disimpan sebagai DRAFT menunggu verifikasi Akuntansi/Owner.`,
       ...result,
     });
   } catch (error) {

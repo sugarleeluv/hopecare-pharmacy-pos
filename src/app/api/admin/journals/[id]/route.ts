@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
 import { assertPeriodOpen } from "@/lib/accounting";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const updateDraftSchema = z.object({
   action: z.enum(["update", "post"]).default("update"),
@@ -72,6 +73,24 @@ export async function PATCH(
     }
 
     const data = parsed.data;
+
+    // SoD (Maker-Checker): maker cannot post their own journal (except Super Admin)
+    if (data.action === "post" && session.role !== "super_admin") {
+      const isMaker = Boolean(
+        (existing.createdById && existing.createdById === session.userId) ||
+          (!existing.createdById && existing.createdBy === session.name)
+      );
+      if (isMaker) {
+        return NextResponse.json(
+          {
+            error:
+              "Segregation of Duties (Maker-Checker): Pembuat jurnal tidak dapat memposting jurnalnya sendiri.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const nextDate =
       data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date)
         ? new Date(`${data.date}T12:00:00.000+07:00`)
@@ -112,22 +131,32 @@ export async function PATCH(
           }
         }
 
+        const isPosting = data.action === "post";
         const claimed = await tx.journalEntry.updateMany({
           where: { id: existing.id, status: "DRAFT" },
           data: {
             branchId: nextBranchId,
             date: nextDate,
             referenceId:
-              data.referenceId !== undefined ? data.referenceId?.trim() || null : existing.referenceId,
-            description: data.description ? data.description.trim() : existing.description,
-            partnerId: data.partnerId !== undefined ? data.partnerId || null : existing.partnerId,
+              data.referenceId !== undefined
+                ? data.referenceId?.trim() || null
+                : existing.referenceId,
+            description: data.description
+              ? data.description.trim()
+              : existing.description,
+            partnerId:
+              data.partnerId !== undefined ? data.partnerId || null : existing.partnerId,
             partnerName:
               data.partnerName !== undefined
                 ? data.partnerName?.trim() || null
                 : existing.partnerName,
-            status: data.action === "post" ? "POSTED" : "DRAFT",
-            postedAt: data.action === "post" ? new Date() : existing.postedAt,
-            postedBy: data.action === "post" ? session.name : existing.postedBy,
+            status: isPosting ? "POSTED" : "DRAFT",
+            postedAt: isPosting ? new Date() : existing.postedAt,
+            postedBy: isPosting ? session.name : existing.postedBy,
+            postedById: isPosting ? session.userId : existing.postedById,
+            validatedAt: isPosting ? new Date() : existing.validatedAt,
+            validatedBy: isPosting ? session.name : existing.validatedBy,
+            validatedById: isPosting ? session.userId : existing.validatedById,
           },
         });
         if (claimed.count === 0) {
@@ -168,9 +197,14 @@ export async function PATCH(
             branchId: nextBranchId,
             date: nextDate,
             referenceId:
-              data.referenceId !== undefined ? data.referenceId?.trim() || null : existing.referenceId,
-            description: data.description ? data.description.trim() : existing.description,
-            partnerId: data.partnerId !== undefined ? data.partnerId || null : existing.partnerId,
+              data.referenceId !== undefined
+                ? data.referenceId?.trim() || null
+                : existing.referenceId,
+            description: data.description
+              ? data.description.trim()
+              : existing.description,
+            partnerId:
+              data.partnerId !== undefined ? data.partnerId || null : existing.partnerId,
             partnerName:
               data.partnerName !== undefined
                 ? data.partnerName?.trim() || null
@@ -178,6 +212,10 @@ export async function PATCH(
             status: isPosting ? "POSTED" : "DRAFT",
             postedAt: isPosting ? new Date() : existing.postedAt,
             postedBy: isPosting ? session.name : existing.postedBy,
+            postedById: isPosting ? session.userId : existing.postedById,
+            validatedAt: isPosting ? new Date() : existing.validatedAt,
+            validatedBy: isPosting ? session.name : existing.validatedBy,
+            validatedById: isPosting ? session.userId : existing.validatedById,
           },
         });
         if (claimed.count === 0) {
@@ -191,10 +229,31 @@ export async function PATCH(
         where: { id: existing.id },
         include: {
           branch: { select: { id: true, code: true, shortName: true } },
-          lines: { include: { account: { select: { code: true, name: true, category: true } } } },
+          lines: {
+            include: { account: { select: { code: true, name: true, category: true } } },
+          },
         },
       });
     });
+
+    if (data.action === "post") {
+      void recordSecurityLogServer(
+        {
+          module: "Keuangan",
+          action: `Memposting Jurnal ${updated.entryNumber}`,
+          severity: "warning",
+          actorName: session.name,
+          actorRole: session.role,
+          userId: session.userId,
+          metadata: {
+            journalId: updated.id,
+            entryNumber: updated.entryNumber,
+            createdBy: existing.createdBy ?? "—",
+          },
+        },
+        request
+      );
+    }
 
     return NextResponse.json({
       message:

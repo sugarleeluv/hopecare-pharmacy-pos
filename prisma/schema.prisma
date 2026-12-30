@@ -55,6 +55,7 @@ model User {
   authProvider String   @default("credentials") @map("auth_provider") // credentials | google | hybrid
   googleId     String?  @unique @map("google_id")
   isActive     Boolean  @default(true) @map("is_active")
+  tokenVersion Int      @default(0) @map("token_version")
   role         String   // customer | pharmacist | cashier_admin | accounting_staff | super_admin
   branchId     String?  @map("branch_id")
   createdAt    DateTime @default(now()) @map("created_at")
@@ -237,8 +238,9 @@ model Transaction {
   invoiceNumber   String   @unique @map("invoice_number")
   branchId        String   @map("branch_id")
   customerId      String?  @map("customer_id")
-  consultationId  String?  @map("consultation_id")
-  memberId        String?  @map("member_id")
+  consultationId         String?  @map("consultation_id")
+  approvedByPharmacistId String?  @map("approved_by_pharmacist_id")
+  memberId               String?  @map("member_id")
   shiftId         String?  @map("shift_id")
   customerName    String   @map("customer_name")
   cashierName     String?  @map("cashier_name")
@@ -359,11 +361,14 @@ model JournalEntry {
   correctedJournalId String?   @map("corrected_journal_id")
   postedAt           DateTime? @map("posted_at")
   postedBy           String?   @map("posted_by")
+  postedById         String?   @map("posted_by_id")
   validatedAt        DateTime? @map("validated_at")
   validatedBy        String?   @map("validated_by")
+  validatedById      String?   @map("validated_by_id")
   cancelReason       String?   @map("cancel_reason")
   isCorrection       Boolean   @default(false) @map("is_correction")
   createdBy          String?   @map("created_by")
+  createdById        String?   @map("created_by_id")
   createdAt          DateTime  @default(now()) @map("created_at")
 
   branch           Branch         @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -502,8 +507,9 @@ model AccountingPeriod {
   branchId  String    @map("branch_id")
   status    String    @default("OPEN") // OPEN | CLOSED
   closedAt  DateTime? @map("closed_at")
-  closedBy  String?   @map("closed_by")
-  createdAt DateTime  @default(now()) @map("created_at")
+  closedBy   String?   @map("closed_by")
+  closedById String?   @map("closed_by_id")
+  createdAt  DateTime  @default(now()) @map("created_at")
 
   branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
 
@@ -531,6 +537,7 @@ model VendorPurchase {
   refundedQty    Int       @default(0) @map("refunded_qty")
   refundedAmount Int       @default(0) @map("refunded_amount")
   createdBy      String?   @map("created_by")
+  createdById    String?   @map("created_by_id")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
@@ -574,7 +581,9 @@ model VendorRefund {
   referenceNotes   String?   @map("reference_notes")
   status           String    @default("PENDING_REFUND_APPROVAL") @map("status") // PENDING_REFUND_APPROVAL | APPROVED | REJECTED
   requestedBy      String?   @map("requested_by")
+  requestedById    String?   @map("requested_by_id")
   reviewedBy       String?   @map("reviewed_by")
+  reviewedById     String?   @map("reviewed_by_id")
   reviewedAt       DateTime? @map("reviewed_at")
   rejectionNote    String?   @map("rejection_note")
   journalEntryId   String?   @map("journal_entry_id")

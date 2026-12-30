@@ -7,6 +7,7 @@ export async function GET(request: NextRequest) {
     const { session, errorResponse } = await requireRoles([
       "pharmacist",
       "cashier_admin",
+      "accounting_staff",
       "super_admin",
     ]);
     if (errorResponse) return errorResponse;
@@ -15,11 +16,14 @@ export async function GET(request: NextRequest) {
     const requestedBranchId = searchParams.get("branchId");
     const q = (searchParams.get("q") || "").trim().toLowerCase();
 
-    // Branch staff are restricted to their assigned branch
+    // Branch staff (pharmacist, cashier_admin) are restricted to their assigned branch
     let effectiveBranchId = requestedBranchId;
-    if (session.role !== "super_admin") {
+    if (session.role !== "super_admin" && session.role !== "accounting_staff") {
       effectiveBranchId = session.branchId;
     }
+
+    const canViewHpp =
+      session.role === "super_admin" || session.role === "accounting_staff";
 
     const where =
       effectiveBranchId && effectiveBranchId !== "all"
@@ -71,7 +75,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       kpi: {
-        totalValuation,
+        totalValuation: canViewHpp ? totalValuation : null,
         totalSku: filtered.length,
         lowStockCount,
       },
@@ -91,9 +95,9 @@ export async function GET(request: NextRequest) {
         expiredDate: inv.expiredDate,
         stockQty: inv.stockQty,
         minStockAlert: inv.minStockAlert,
-        buyPriceHpp: inv.buyPriceHpp,
+        buyPriceHpp: canViewHpp ? inv.buyPriceHpp : null,
         sellPrice: inv.sellPrice,
-        valuation: inv.stockQty * inv.buyPriceHpp,
+        valuation: canViewHpp ? inv.stockQty * inv.buyPriceHpp : null,
         isLowStock: inv.stockQty < inv.minStockAlert,
       })),
     });

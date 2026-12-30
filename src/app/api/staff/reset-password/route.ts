@@ -70,13 +70,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 1. Update password hash in Prisma (used by HopeCare /staff/login)
+    // 1. Update password hash & increment tokenVersion to revoke existing sessions
     await prisma.user.update({
       where: { id: target.id },
       data: {
         passwordHash: hashPassword(newPassword),
         authProvider:
           target.authProvider === "google" ? "hybrid" : target.authProvider,
+        tokenVersion: { increment: 1 },
       },
     });
 

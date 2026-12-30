@@ -76,9 +76,9 @@ interface InventoryRowDTO {
   expiredDate: string;
   stockQty: number;
   minStockAlert: number;
-  buyPriceHpp: number;
+  buyPriceHpp: number | null;
   sellPrice: number;
-  valuation: number;
+  valuation: number | null;
   isLowStock: boolean;
 }
 
@@ -89,6 +89,9 @@ interface InventoryRestockPanelProps {
 export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelProps) {
   const { user, branches, activeBranch, refreshProducts, showToast } = useHopeCare();
   const isSuperAdmin = user?.role === "super_admin";
+  const isCashier = user?.role === "cashier_admin";
+  const canViewHpp = user?.role === "super_admin" || user?.role === "accounting_staff";
+  const canReviewRefund = user?.role === "super_admin" || user?.role === "accounting_staff";
   const canRestock = user?.role === "super_admin" || user?.role === "cashier_admin";
 
   const [activeTab, setActiveTab] = useState<"inventory" | "purchases">("inventory");
@@ -107,7 +110,11 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const [branchInventoriesForModal, setBranchInventoriesForModal] = useState<
     InventoryRowDTO[]
   >([]);
-  const [kpi, setKpi] = useState({ totalValuation: 0, totalSku: 0, lowStockCount: 0 });
+  const [kpi, setKpi] = useState<{
+    totalValuation: number | null;
+    totalSku: number;
+    lowStockCount: number;
+  }>({ totalValuation: 0, totalSku: 0, lowStockCount: 0 });
   const [loading, setLoading] = useState(false);
 
   // Restock Modal State
@@ -133,7 +140,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const [rejectNote, setRejectNote] = useState("");
   const [submittingRefund, setSubmittingRefund] = useState(false);
 
-  const effectiveBranchId = isSuperAdmin
+  const effectiveBranchId = canViewHpp
     ? scopeBranch
     : activeBranch?.id ?? "all";
 
@@ -144,7 +151,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     const cacheKey = `inventories:${qs.toString()}`;
     const cached = getSwrCache<{
       inventories: InventoryRowDTO[];
-      kpi: { totalValuation: number; totalSku: number; lowStockCount: number };
+      kpi: { totalValuation: number | null; totalSku: number; lowStockCount: number };
     }>(cacheKey, { maxAgeMs: 60 * 1000 });
 
     if (cached) {
@@ -247,13 +254,13 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     const firstRow = row || rows[0];
     if (firstRow) {
       setSelectedProductId(firstRow.productId);
-      setBuyPriceHpp(String(firstRow.buyPriceHpp));
+      setBuyPriceHpp(firstRow.buyPriceHpp !== null ? String(firstRow.buyPriceHpp) : "");
       setSellPrice(String(firstRow.sellPrice));
       setBatchNo(firstRow.batchNo);
       setExpiredDate(firstRow.expiredDate);
     }
     setQty("20");
-    setPaymentMethod("bank");
+    setPaymentMethod(isCashier ? "kas" : "bank");
     setModalOpen(true);
   };
 
@@ -268,7 +275,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       branchInventoriesForModal.find((r) => r.productId === prodId) ||
       rows.find((r) => r.productId === prodId);
     if (match) {
-      setBuyPriceHpp(String(match.buyPriceHpp));
+      setBuyPriceHpp(match.buyPriceHpp !== null ? String(match.buyPriceHpp) : "");
       setSellPrice(String(match.sellPrice));
       setBatchNo(match.batchNo);
       setExpiredDate(match.expiredDate);
@@ -294,7 +301,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
           productId: selectedProductId,
           qty: numQty,
           buyPriceHpp: numHpp,
-          sellPrice: sellPrice ? Number(sellPrice) : undefined,
+          ...(isCashier ? {} : { sellPrice: sellPrice ? Number(sellPrice) : undefined }),
           batchNo: batchNo.trim() || undefined,
           expiredDate: expiredDate.trim() || undefined,
           supplierName: supplierName.trim() || "PBF Distributor",
@@ -540,13 +547,19 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       </LayoutGroup>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
-        <AdminClayKpiCard
-          label="Valuasi Persediaan"
-          value={formatIDR(kpi.totalValuation)}
-          variant="ice"
-          icon={<Wallet className="w-4 h-4" />}
-        />
+      <div
+        className={`grid grid-cols-1 sm:grid-cols-2 ${
+          canViewHpp ? "lg:grid-cols-3" : "lg:grid-cols-2"
+        } gap-3 md:gap-4`}
+      >
+        {canViewHpp && kpi.totalValuation !== null && (
+          <AdminClayKpiCard
+            label="Valuasi Persediaan"
+            value={formatIDR(kpi.totalValuation)}
+            variant="ice"
+            icon={<Wallet className="w-4 h-4" />}
+          />
+        )}
         <AdminClayKpiCard
           label="Total SKU"
           value={kpi.totalSku}
@@ -589,7 +602,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               />
             </div>
 
-            {isSuperAdmin && (
+            {canViewHpp && (
               <select
                 value={scopeBranch}
                 onChange={(e) => setScopeBranch(e.target.value)}
@@ -692,7 +705,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                 <th className="p-3.5">No. Batch</th>
                 <th className="p-3.5">Exp. Date</th>
                 <th className="p-3.5 text-center">Stok</th>
-                <th className="p-3.5 text-right">Harga Beli (HPP)</th>
+                {canViewHpp && <th className="p-3.5 text-right">Harga Beli (HPP)</th>}
                 <th className="p-3.5 text-right">Harga Jual</th>
                 <th className="p-3.5 text-center">Status</th>
                 <th className="p-3.5 text-center">Aksi Restock</th>
@@ -738,9 +751,11 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   >
                     {r.stockQty}
                   </td>
-                  <td className="p-3.5 text-right font-mono text-slate-700 tabular-nums">
-                    {formatIDR(r.buyPriceHpp)}
-                  </td>
+                  {canViewHpp && (
+                    <td className="p-3.5 text-right font-mono text-slate-700 tabular-nums">
+                      {r.buyPriceHpp !== null ? formatIDR(r.buyPriceHpp) : "—"}
+                    </td>
+                  )}
                   <td className="p-3.5 text-right font-mono font-bold text-[#0B57D0] tabular-nums">
                     {formatIDR(r.sellPrice)}
                   </td>
@@ -762,15 +777,17 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   <td className="p-3.5 text-center">
                     {canRestock ? (
                       <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          onClick={() => handleQuickRestock(r)}
-                          className="px-2 py-1 rounded-lg bg-[#F8FAFC] hover:bg-[#EBF2FF] text-slate-900 font-bold text-[10px] border border-slate-200 transition"
-                          title="Quick Restock +10 unit tunai"
-                        >
-                          +10 Tunai
-                        </button>
+                        {r.buyPriceHpp !== null && (
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => handleQuickRestock(r)}
+                            className="px-2 py-1 rounded-lg bg-[#F8FAFC] hover:bg-[#EBF2FF] text-slate-900 font-bold text-[10px] border border-slate-200 transition"
+                            title="Quick Restock +10 unit tunai"
+                          >
+                            +10 Tunai
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openRestockForRow(r)}
@@ -781,7 +798,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                       </div>
                     ) : (
                       <span className="text-[10px] text-slate-400 font-semibold">
-                        Read-Only (SIPA)
+                        Read-Only
                       </span>
                     )}
                   </td>
@@ -950,7 +967,9 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                       </td>
                       <td className="py-3 px-4 text-right align-top">
                         <div className="flex flex-col items-end gap-1.5">
-                          {pendingRefund && isSuperAdmin && (
+                          {pendingRefund &&
+                            canReviewRefund &&
+                            (isSuperAdmin || pendingRefund.requestedBy !== user?.name) && (
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
@@ -1094,13 +1113,16 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   />
                 </div>
                 <div className="col-span-2 sm:col-span-1">
-                  <label className="font-bold text-slate-900 block mb-1">Harga Jual</label>
+                  <label className="font-bold text-slate-900 block mb-1">
+                    Harga Jual {isCashier ? "(Terkunci)" : ""}
+                  </label>
                   <input
                     type="number"
                     min={100}
+                    disabled={isCashier}
                     value={sellPrice}
                     onChange={(e) => setSellPrice(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold tabular-nums"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold tabular-nums disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
               </div>
@@ -1139,7 +1161,9 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-bold"
                 >
                   <option value="kas">Tunai Laci Kasir (Cr 1-101 Kas Tunai)</option>
-                  <option value="bank">Transfer Bank (Cr 1-102 Bank / Kas Digital)</option>
+                  {!isCashier && (
+                    <option value="bank">Transfer Bank (Cr 1-102 Bank / Kas Digital)</option>
+                  )}
                   <option value="utang">
                     Kredit / Tempo PBF 30 Hari (Cr 2-101 Utang Dagang)
                   </option>

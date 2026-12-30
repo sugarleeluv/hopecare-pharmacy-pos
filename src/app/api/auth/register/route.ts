@@ -58,6 +58,7 @@ export async function POST(request: NextRequest) {
       email: user.email,
       role: "customer",
       branchId: null,
+      tokenVersion: user.tokenVersion,
     });
 
     return NextResponse.json(

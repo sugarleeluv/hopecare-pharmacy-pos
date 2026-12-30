@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
 import { createBalancedJournal } from "@/lib/accounting";
 import { resolveReportBranchScope } from "@/lib/reports";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const createPayableSchema = z.object({
   invoiceNumber: z.string().trim().min(3, "Nomor faktur minimal 3 karakter").max(80),
@@ -102,6 +103,8 @@ export async function GET(request: NextRequest) {
         remaining,
         paymentStatus,
         isOverdue,
+        createdBy: p.createdBy,
+        createdById: p.createdById,
         notes:
           p.batchNo && p.batchNo !== "TAGIHAN-PBF" && !p.batchNo.startsWith("BATCH")
             ? p.batchNo
@@ -153,10 +156,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { session, errorResponse } = await requireRoles([
-      "accounting_staff",
-      "super_admin",
-    ]);
+    const { session, errorResponse } = await requireRoles(["super_admin"]);
     if (errorResponse) return errorResponse;
 
     const body = await request.json();
@@ -224,6 +224,7 @@ export async function POST(request: NextRequest) {
             paymentStatus: "UNPAID",
             dueDate: dueDateObj,
             createdBy: session.name,
+            createdById: session.userId,
             createdAt: invoiceDateObj,
           },
           include: {
@@ -245,6 +246,8 @@ export async function POST(request: NextRequest) {
             notes?.trim() ? ` (${notes.trim()})` : ""
           }`,
           createdBy: session.name,
+          createdById: session.userId,
+          postedById: session.userId,
           lines: [
             {
               accountCode: "1-104",
@@ -264,6 +267,25 @@ export async function POST(request: NextRequest) {
         return { payable, journal };
       },
       { maxWait: 15000, timeout: 30000 }
+    );
+
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action: `Mencatat Tagihan Utang PBF ${invoiceNumber}`,
+        severity: "warning",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          payableId: result.payable.id,
+          invoiceNumber,
+          partnerName: partner.name,
+          totalAmount,
+          branchId,
+        },
+      },
+      request
     );
 
     return NextResponse.json(

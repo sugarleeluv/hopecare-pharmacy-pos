@@ -8,6 +8,21 @@ export function PwaRegister() {
       return;
     }
 
+    const isLocalhost =
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1";
+
+    if (isLocalhost) {
+      // Unregister stale Service Workers in local dev so redirects (e.g. /admin -> /staff/login) never hit ERR_FAILED (-2)
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+        .catch(() => {
+          // Non-blocking cleanup
+        });
+      return;
+    }
+
     const register = () => {
       navigator.serviceWorker
         .register("/sw.js", { scope: "/", updateViaCache: "none" })

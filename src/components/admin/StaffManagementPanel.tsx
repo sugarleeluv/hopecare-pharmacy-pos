@@ -17,7 +17,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
-import { collectClientDeviceContext, recordSecurityLog } from "@/lib/logger";
+import { collectClientDeviceContext } from "@/lib/logger";
 import { IOS_EASE } from "@/lib/admin-motion";
 
 type StaffRole =
@@ -169,6 +169,9 @@ export function StaffManagementPanel() {
     null
   );
   const [copiedResetPwd, setCopiedResetPwd] = useState(false);
+  const [editRole, setEditRole] = useState<StaffRole>("cashier_admin");
+  const [editBranchId, setEditBranchId] = useState<string>("");
+  const [savingAccess, setSavingAccess] = useState(false);
 
   const resetInlinePasswordState = useCallback(() => {
     setResetFormOpen(false);
@@ -188,10 +191,45 @@ export function StaffManagementPanel() {
   const openStaffDetail = useCallback(
     (staff: StaffAccountDTO) => {
       resetInlinePasswordState();
+      setEditRole(staff.role);
+      setEditBranchId(staff.branchId ?? branches[0]?.id ?? "");
       setSelectedStaff(staff);
     },
-    [resetInlinePasswordState]
+    [resetInlinePasswordState, branches]
   );
+
+  const handleUpdateStaffAccess = async (payload: {
+    isActive?: boolean;
+    role?: StaffRole;
+    branchId?: string | null;
+  }) => {
+    if (!selectedStaff || savingAccess) return;
+    setSavingAccess(true);
+    try {
+      const res = await fetch("/api/staff/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: selectedStaff.id,
+          ...payload,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Gagal memperbarui akses staf", "error");
+        return;
+      }
+      if (data.user) {
+        setSelectedStaff(data.user);
+        setEditRole(data.user.role);
+        setEditBranchId(data.user.branchId ?? branches[0]?.id ?? "");
+      }
+      await loadStaff();
+      showToast(data.message || "Akses staf berhasil diperbarui.", "success");
+    } finally {
+      setSavingAccess(false);
+    }
+  };
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -338,20 +376,6 @@ export function StaffManagementPanel() {
         showToast(data.error || "Gagal menerbitkan akun perusahaan", "error");
         return;
       }
-
-      void recordSecurityLog({
-        module: "Tim & Staf",
-        action: `Menerbitkan akun staf baru: ${name}`,
-        severity: "critical",
-        metadata: {
-          email,
-          role,
-          branchId:
-            role === "super_admin" || role === "accounting_staff"
-              ? "Pusat (Semua Cabang)"
-              : branchId,
-        },
-      });
 
       setName("");
       setEmail("");
@@ -713,6 +737,93 @@ export function StaffManagementPanel() {
                     )}
                   </div>
                 </div>
+
+                {/* Access Management (Offboarding & Role/Branch Update) — Super Admin only, not self */}
+                {user?.role === "super_admin" && selectedStaff.id !== user.id && (
+                  <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h5 className="font-bold text-slate-900 text-xs">
+                          Kelola Role &amp; Status Akun
+                        </h5>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Perubahan role, cabang, atau penonaktifan otomatis mencabut sesi aktif staf.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={savingAccess}
+                        onClick={() =>
+                          handleUpdateStaffAccess({
+                            isActive: selectedStaff.isActive === false,
+                          })
+                        }
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition cursor-pointer shrink-0 disabled:opacity-50 ${
+                          selectedStaff.isActive === false
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
+                            : "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100"
+                        }`}
+                      >
+                        {selectedStaff.isActive === false
+                          ? "Aktifkan Kembali"
+                          : "Nonaktifkan Akun"}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select
+                        value={editRole}
+                        onChange={(e) => setEditRole(e.target.value as StaffRole)}
+                        className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900"
+                      >
+                        <option value="pharmacist">Apoteker</option>
+                        <option value="cashier_admin">Kasir / Admin Cabang</option>
+                        <option value="accounting_staff">Staf Akuntansi Pusat</option>
+                        <option value="super_admin">Super Admin / Owner</option>
+                      </select>
+
+                      {editRole !== "super_admin" && editRole !== "accounting_staff" && (
+                        <select
+                          value={editBranchId}
+                          onChange={(e) => setEditBranchId(e.target.value)}
+                          className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900"
+                        >
+                          {branches.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.shortName}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={
+                          savingAccess ||
+                          (editRole === selectedStaff.role &&
+                            ((editRole === "super_admin" ||
+                              editRole === "accounting_staff") ||
+                              editBranchId === (selectedStaff.branchId ?? "")))
+                        }
+                        onClick={() =>
+                          handleUpdateStaffAccess({
+                            role: editRole,
+                            branchId:
+                              editRole === "super_admin" ||
+                              editRole === "accounting_staff"
+                                ? null
+                                : editBranchId,
+                          })
+                        }
+                        className="px-3.5 py-1.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        Simpan Perubahan Akses
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Inline Reset Password Panel */}
                 {canResetPassword && resetFormOpen && (

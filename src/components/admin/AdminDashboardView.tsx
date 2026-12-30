@@ -129,7 +129,7 @@ const MENU_GROUPS: MenuGroupConfig[] = [
         id: "stock",
         label: "Inventori",
         icon: Boxes,
-        allowedRoles: ["super_admin", "pharmacist", "cashier_admin"],
+        allowedRoles: ["super_admin", "pharmacist", "cashier_admin", "accounting_staff"],
       },
     ],
   },

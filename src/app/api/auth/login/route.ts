@@ -55,6 +55,7 @@ export async function POST(request: NextRequest) {
         authProvider: true,
         passwordHash: true,
         isActive: true,
+        tokenVersion: true,
         role: true,
         branchId: true,
         branch: { select: { id: true, code: true, name: true, shortName: true } },
@@ -194,6 +195,7 @@ export async function POST(request: NextRequest) {
       email: user.email,
       role,
       branchId: user.branchId,
+      tokenVersion: user.tokenVersion,
     });
 
     if (isStaffRole(role)) {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireRoles } from "@/lib/auth";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const ACCOUNT_CATEGORIES = [
   "ASET",
@@ -81,10 +82,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { session, errorResponse } = await requireRoles([
-      "accounting_staff",
-      "super_admin",
-    ]);
+    const { session, errorResponse } = await requireRoles(["super_admin"]);
     if (errorResponse) return errorResponse;
 
     const body = await request.json();
@@ -121,6 +119,24 @@ export async function POST(request: NextRequest) {
         createdBy: session.name,
       },
     });
+
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action: `Menambahkan Akun COA ${created.code} · ${created.name}`,
+        severity: "warning",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          accountId: created.id,
+          code: created.code,
+          category: created.category,
+          normalBalance: created.normalBalance,
+        },
+      },
+      request
+    );
 
     return NextResponse.json(
       {

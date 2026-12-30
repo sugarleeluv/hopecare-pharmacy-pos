@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
 import { resolveReportBranchScope } from "@/lib/reports";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const closePeriodSchema = z.object({
   branchId: z.string().min(1),
@@ -136,10 +137,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { session, errorResponse } = await requireRoles([
-      "accounting_staff",
-      "super_admin",
-    ]);
+    const { session, errorResponse } = await requireRoles(["super_admin"]);
     if (errorResponse) return errorResponse;
 
     const body = await request.json();
@@ -207,6 +205,7 @@ export async function POST(request: NextRequest) {
           status: "CLOSED",
           closedAt: new Date(),
           closedBy: session.name,
+          closedById: session.userId,
         },
         create: {
           year,
@@ -215,9 +214,23 @@ export async function POST(request: NextRequest) {
           status: "CLOSED",
           closedAt: new Date(),
           closedBy: session.name,
+          closedById: session.userId,
         },
       });
     });
+
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action: `Menutup Periode Akuntansi ${String(month).padStart(2, "0")}/${year} (${branch.shortName})`,
+        severity: "critical",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: { branchId, year, month, periodId: period.id },
+      },
+      request
+    );
 
     return NextResponse.json({
       message: `Periode ${String(month).padStart(2, "0")}/${year} cabang ${

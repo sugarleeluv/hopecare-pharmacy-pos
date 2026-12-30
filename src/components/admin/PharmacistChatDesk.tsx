@@ -237,7 +237,8 @@ export function PharmacistChatDesk({
   onPendingCountChange,
   onCountsChange,
 }: PharmacistChatDeskProps) {
-  const { activeBranch, products, showToast } = useHopeCare();
+  const { user, activeBranch, products, showToast } = useHopeCare();
+  const isPharmacist = user?.role === "pharmacist";
 
   const [consultations, setConsultations] = useState<ConsultationDTO[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -725,15 +726,17 @@ export function PharmacistChatDesk({
                     {activeBadge.label}
                   </span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setPickerOpen(true)}
-                  className="px-2.5 sm:px-3.5 py-1.5 rounded-full border border-blue-100/80 bg-blue-50/90 hover:bg-blue-100/80 text-blue-600 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                >
-                  <Plus strokeWidth={1.75} className="w-3.5 h-3.5 text-blue-600" />
-                  <span className="hidden sm:inline">Rekomendasi Obat</span>
-                  <span className="sm:hidden">Obat</span>
-                </button>
+                {isPharmacist && (
+                  <button
+                    type="button"
+                    onClick={() => setPickerOpen(true)}
+                    className="px-2.5 sm:px-3.5 py-1.5 rounded-full border border-blue-100/80 bg-blue-50/90 hover:bg-blue-100/80 text-blue-600 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Plus strokeWidth={1.75} className="w-3.5 h-3.5 text-blue-600" />
+                    <span className="hidden sm:inline">Rekomendasi Obat</span>
+                    <span className="sm:hidden">Obat</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -829,13 +832,15 @@ export function PharmacistChatDesk({
                               Lihat Detail Resep
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => setRxModalMode("approve")}
-                            className="text-xs font-semibold text-[#0B57D0] hover:underline cursor-pointer"
-                          >
-                            Ubah Obat
-                          </button>
+                          {isPharmacist && (
+                            <button
+                              type="button"
+                              onClick={() => setRxModalMode("approve")}
+                              className="text-xs font-semibold text-[#0B57D0] hover:underline cursor-pointer"
+                            >
+                              Ubah Obat
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -856,36 +861,43 @@ export function PharmacistChatDesk({
                         </span>
                       </div>
 
-                      {/* 3 Action Buttons: Setujui (#0B57D0), Perlu Diskusi (amber), Tolak (red) */}
-                      <div className="flex items-center gap-2 flex-wrap pt-0.5">
-                        <button
-                          type="button"
-                          disabled={sending}
-                          onClick={() => setRxModalMode("approve")}
-                          className="bg-[#0B57D0] hover:bg-[#0947AD] text-white px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Setujui (Approve)</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={sending}
-                          onClick={() => setRxModalMode("discuss")}
-                          className="border border-amber-200 text-amber-700 bg-amber-50/40 hover:bg-amber-100/70 px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          <span>Perlu Diskusi</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={sending}
-                          onClick={() => setRxModalMode("reject")}
-                          className="border border-red-200 text-red-600 bg-red-50/40 hover:bg-red-100/70 px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                          <span>Tolak</span>
-                        </button>
-                      </div>
+                      {/* 3 Action Buttons: strictly pharmacist only (SoD) */}
+                      {isPharmacist ? (
+                        <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                          <button
+                            type="button"
+                            disabled={sending}
+                            onClick={() => setRxModalMode("approve")}
+                            className="bg-[#0B57D0] hover:bg-[#0947AD] text-white px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Setujui (Approve)</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sending}
+                            onClick={() => setRxModalMode("discuss")}
+                            className="border border-amber-200 text-amber-700 bg-amber-50/40 hover:bg-amber-100/70 px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>Perlu Diskusi</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sending}
+                            onClick={() => setRxModalMode("reject")}
+                            className="border border-red-200 text-red-600 bg-red-50/40 hover:bg-red-100/70 px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Tolak</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+                          <ShieldCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>Mode Pantau (Read-Only): Persetujuan resep khusus Apoteker (SIPA).</span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1008,39 +1020,48 @@ export function PharmacistChatDesk({
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Bottom Composer */}
-            <div className="px-4 py-3 border-t border-slate-100 bg-white flex items-center gap-2">
-              <button
-                type="button"
-                title="Tambah Rekomendasi Obat"
-                aria-label="Tambah Rekomendasi Obat"
-                onClick={() => setPickerOpen(true)}
-                className="w-10 h-10 rounded-xl bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 hover:border-[#0B57D0]/40 text-[#0B57D0] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-              <input
-                type="text"
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleSendReply()}
-                placeholder="Ketik balasan..."
-                className="flex-1 px-4 py-2.5 rounded-xl bg-[#F8FAFC] text-xs text-slate-900 placeholder:text-slate-400 border border-slate-200 focus:outline-none focus:border-[#0B57D0] focus:bg-white transition-colors"
-              />
-              <button
-                type="button"
-                disabled={sending || !replyText.trim()}
-                onClick={handleSendReply}
-                className="px-4 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold text-xs transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-              >
-                {sending ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Send className="w-3.5 h-3.5" />
-                )}
-                <span>Kirim</span>
-              </button>
-            </div>
+            {/* Bottom Composer (Pharmacist Only — SoD) */}
+            {isPharmacist ? (
+              <div className="px-4 py-3 border-t border-slate-100 bg-white flex items-center gap-2">
+                <button
+                  type="button"
+                  title="Tambah Rekomendasi Obat"
+                  aria-label="Tambah Rekomendasi Obat"
+                  onClick={() => setPickerOpen(true)}
+                  className="w-10 h-10 rounded-xl bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 hover:border-[#0B57D0]/40 text-[#0B57D0] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <input
+                  type="text"
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleSendReply()}
+                  placeholder="Ketik balasan..."
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-[#F8FAFC] text-xs text-slate-900 placeholder:text-slate-400 border border-slate-200 focus:outline-none focus:border-[#0B57D0] focus:bg-white transition-colors"
+                />
+                <button
+                  type="button"
+                  disabled={sending || !replyText.trim()}
+                  onClick={handleSendReply}
+                  className="px-4 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold text-xs transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  {sending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  <span>Kirim</span>
+                </button>
+              </div>
+            ) : (
+              <div className="px-4 py-3 border-t border-slate-100 bg-[#F8FAFC] flex items-center justify-center gap-2 text-xs text-slate-500">
+                <ShieldCheck className="w-4 h-4 text-slate-400 shrink-0" />
+                <span>
+                  Balasan klinis &amp; rekomendasi obat hanya dapat dikirim oleh Apoteker (SIPA).
+                </span>
+              </div>
+            )}
           </motion.div>
         )}
       </div>

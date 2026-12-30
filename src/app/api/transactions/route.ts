@@ -10,11 +10,13 @@ import { generateInvoiceNumber } from "@/lib/format";
 import { evaluatePromoCode } from "@/lib/promo";
 import { calculateGoSendShippingFee } from "@/lib/shipping";
 import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const createTransactionSchema = z.object({
   branchId: z.string().min(1),
   customerId: z.string().optional().nullable(),
   consultationId: z.string().optional().nullable(),
+  approvedByPharmacistId: z.string().trim().min(1).optional().nullable(),
   customerName: z.string().min(1).default("Pelanggan Walk-In"),
   customerPhone: z.string().optional().nullable(),
   deliveryAddress: z.string().optional().nullable(),
@@ -101,7 +103,6 @@ export async function GET(request: NextRequest) {
         invoiceNumber: t.invoiceNumber,
         branchId: t.branchId,
         customerName: t.customerName,
-        clinicalNotes: t.clinicalNotes,
         channel: t.channel,
         deliveryMethod: t.deliveryMethod,
         paymentMethod: t.paymentMethod,
@@ -120,30 +121,33 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ transactions: sanitized });
     }
 
-    if (session.role === "super_admin") {
+    const { session: authSession, errorResponse: getAuthErr } = await requireRoles([
+      "customer",
+      "cashier_admin",
+      "accounting_staff",
+      "super_admin",
+    ]);
+    if (getAuthErr) return getAuthErr;
+
+    if (authSession.role === "super_admin" || authSession.role === "accounting_staff") {
       if (branchId && branchId !== "all") where.branchId = branchId;
-    } else if (session.role === "cashier_admin") {
-      if (!session.branchId) {
+    } else if (authSession.role === "cashier_admin") {
+      if (!authSession.branchId) {
         return NextResponse.json(
           { error: "Akun kasir belum terhubung dengan cabang." },
           { status: 403 }
         );
       }
-      where.branchId = session.branchId;
-    } else if (session.role === "customer") {
-      where.customerId = session.userId;
+      where.branchId = authSession.branchId;
     } else {
-      return NextResponse.json(
-        { error: "Akses ditolak: Role Anda tidak berwenang mengakses daftar transaksi." },
-        { status: 403 }
-      );
+      where.customerId = authSession.userId;
     }
 
     if (channel && channel !== "all") where.channel = channel;
     if (status && status !== "all") where.status = status;
     if (invoiceNumber) where.invoiceNumber = invoiceNumber;
 
-    if (session.role === "customer") {
+    if (authSession.role === "customer") {
       const customerTransactions = await prisma.transaction.findMany({
         where,
         include: {
@@ -191,6 +195,18 @@ export async function GET(request: NextRequest) {
       take: 100,
     });
 
+    if (authSession.role === "cashier_admin") {
+      const sanitizedForCashier = transactions.map(
+        ({ totalHpp: _omitHpp, items, ...rest }) => ({
+          ...rest,
+          items: items.map(
+            ({ unitBuyHpp: _u, lineTotalHpp: _l, unitCost: _c, ...itemRest }) => itemRest
+          ),
+        })
+      );
+      return NextResponse.json({ transactions: sanitizedForCashier });
+    }
+
     return NextResponse.json({ transactions });
   } catch (error) {
     console.error("GET /api/transactions error:", error);
@@ -215,32 +231,25 @@ export async function POST(request: NextRequest) {
 
     const data = parsed.data;
 
-    // RBAC Segregation of Duties: POS Offline strictly for cashier_admin (own branch) or super_admin
+    // Explicit session split (SoD): POS Offline strictly for cashier_admin/super_admin, web_online strictly for customer
+    let posSession: Awaited<ReturnType<typeof requireRoles>>["session"] = null;
+    let customerSession: Awaited<ReturnType<typeof requireRoles>>["session"] = null;
+
     if (data.channel === "pos_offline") {
-      const { session, errorResponse } = await requireRoles([
-        "cashier_admin",
-        "super_admin",
-      ]);
-      if (errorResponse) return errorResponse;
-      const branchErr = assertBranchAccess(session, data.branchId);
+      const auth = await requireRoles(["cashier_admin", "super_admin"]);
+      if (auth.errorResponse) return auth.errorResponse;
+      const branchErr = assertBranchAccess(auth.session, data.branchId);
       if (branchErr) return branchErr;
+      posSession = auth.session;
+    } else {
+      const auth = await requireRoles(["customer"]);
+      if (auth.errorResponse) return auth.errorResponse;
+      customerSession = auth.session;
     }
 
-    const currentSession = await getSessionFromCookies();
-    if (data.channel === "web_online" && !currentSession) {
-      return NextResponse.json(
-        {
-          error:
-            "Silakan masuk ke akun Anda terlebih dahulu untuk melanjutkan checkout.",
-        },
-        { status: 401 }
-      );
-    }
-
-    const resolvedCustomerId =
-      currentSession?.role === "customer"
-        ? currentSession.userId
-        : data.customerId ?? null;
+    const resolvedCustomerId = customerSession
+      ? customerSession.userId
+      : data.customerId ?? null;
 
     const branch = await prisma.branch.findUnique({ where: { id: data.branchId } });
     if (!branch) {
@@ -347,64 +356,113 @@ export async function POST(request: NextRequest) {
 
       const invMap = new Map(inventories.map((inv) => [inv.productId, inv]));
 
-      // Hard drug (Obat Keras / Rx) verification for web_online orders
-      if (data.channel === "web_online") {
-        const kerasInventories = Array.from(qtyByProduct.keys())
-          .map((pid) => invMap.get(pid))
-          .filter((inv): inv is NonNullable<typeof inv> => Boolean(inv && inv.product.drugClassification === "keras"));
+      // Hard drug (Obat Keras / Rx) verification for both web_online and pos_offline
+      const kerasInventories = Array.from(qtyByProduct.keys())
+        .map((pid) => invMap.get(pid))
+        .filter((inv): inv is NonNullable<typeof inv> => Boolean(inv && inv.product.drugClassification === "keras"));
 
-        if (kerasInventories.length > 0) {
-          if (!data.consultationId) {
+      let verifiedPharmacistId: string | null = null;
+
+      if (data.channel === "web_online" && kerasInventories.length > 0) {
+        if (!data.consultationId) {
+          throw new Error(
+            "RX_ERROR:Pembelian Obat Keras (Rx) secara online wajib melalui konsultasi & verifikasi resep Apoteker (consultationId diperlukan)."
+          );
+        }
+
+        const consultation = await tx.consultation.findUnique({
+          where: { id: data.consultationId },
+          include: {
+            messages: {
+              where: { isRxApproved: true },
+            },
+          },
+        });
+
+        if (!consultation) {
+          throw new Error("RX_ERROR:Sesi konsultasi / resep dokter tidak ditemukan.");
+        }
+        if (consultation.branchId !== branch.id) {
+          throw new Error(
+            "RX_ERROR:Sesi konsultasi resep tidak sesuai dengan cabang tujuan pesanan."
+          );
+        }
+        if (
+          consultation.prescriptionStatus !== "APPROVED" &&
+          consultation.prescriptionStatus !== "approved"
+        ) {
+          throw new Error(
+            "RX_ERROR:Resep belum disetujui (APPROVED) oleh Apoteker SIPA."
+          );
+        }
+        if (
+          resolvedCustomerId &&
+          consultation.customerId &&
+          consultation.customerId !== resolvedCustomerId
+        ) {
+          throw new Error(
+            "RX_ERROR:Sesi resep tidak sesuai dengan akun pelanggan yang sedang login."
+          );
+        }
+
+        for (const kerasInv of kerasInventories) {
+          const approvedForProduct = consultation.messages.some(
+            (m) => m.isRxApproved && m.recommendedProductId === kerasInv.productId
+          );
+          if (!approvedForProduct) {
             throw new Error(
-              "RX_ERROR:Pembelian Obat Keras (Rx) secara online wajib melalui konsultasi & verifikasi resep Apoteker (consultationId diperlukan)."
+              `RX_ERROR:Obat Keras ${kerasInv.product.name} belum mendapat persetujuan Apoteker pada sesi konsultasi ini.`
             );
           }
-
+        }
+        verifiedPharmacistId = consultation.pharmacistId ?? null;
+      } else if (data.channel === "pos_offline" && !data.hold && kerasInventories.length > 0) {
+        if (data.approvedByPharmacistId) {
+          const pharmacist = await tx.user.findFirst({
+            where: {
+              id: data.approvedByPharmacistId,
+              role: "pharmacist",
+              isActive: true,
+              branchId: branch.id,
+            },
+            select: { id: true },
+          });
+          if (!pharmacist) {
+            throw new Error(
+              "RX_ERROR:Obat Keras (Rx) di POS wajib diverifikasi oleh Apoteker aktif yang bertugas di cabang ini."
+            );
+          }
+          verifiedPharmacistId = pharmacist.id;
+        } else if (data.consultationId) {
           const consultation = await tx.consultation.findUnique({
             where: { id: data.consultationId },
-            include: {
-              messages: {
-                where: { isRxApproved: true },
-              },
-            },
+            include: { messages: { where: { isRxApproved: true } } },
           });
-
-          if (!consultation) {
-            throw new Error("RX_ERROR:Sesi konsultasi / resep dokter tidak ditemukan.");
-          }
-          if (consultation.branchId !== branch.id) {
-            throw new Error(
-              "RX_ERROR:Sesi konsultasi resep tidak sesuai dengan cabang tujuan pesanan."
-            );
-          }
           if (
-            consultation.prescriptionStatus !== "APPROVED" &&
-            consultation.prescriptionStatus !== "approved"
+            !consultation ||
+            consultation.branchId !== branch.id ||
+            (consultation.prescriptionStatus !== "APPROVED" &&
+              consultation.prescriptionStatus !== "approved")
           ) {
             throw new Error(
-              "RX_ERROR:Resep belum disetujui (APPROVED) oleh Apoteker SIPA."
+              "RX_ERROR:Sesi konsultasi resep tidak valid atau belum berstatus APPROVED di cabang ini."
             );
           }
-          if (
-            resolvedCustomerId &&
-            consultation.customerId &&
-            consultation.customerId !== resolvedCustomerId
-          ) {
-            throw new Error(
-              "RX_ERROR:Sesi resep tidak sesuai dengan akun pelanggan yang sedang login."
-            );
-          }
-
           for (const kerasInv of kerasInventories) {
             const approvedForProduct = consultation.messages.some(
               (m) => m.isRxApproved && m.recommendedProductId === kerasInv.productId
             );
             if (!approvedForProduct) {
               throw new Error(
-                `RX_ERROR:Obat Keras ${kerasInv.product.name} belum mendapat persetujuan Apoteker pada sesi konsultasi ini.`
+                `RX_ERROR:Obat Keras ${kerasInv.product.name} belum disetujui pada sesi konsultasi yang ditautkan.`
               );
             }
           }
+          verifiedPharmacistId = consultation.pharmacistId ?? null;
+        } else {
+          throw new Error(
+            "RX_ERROR:Transaksi POS mengandung Obat Keras (Rx). Pilih Apoteker cabang yang memverifikasi resep atau tautkan sesi konsultasi APPROVED."
+          );
         }
       }
 
@@ -481,7 +539,15 @@ export async function POST(request: NextRequest) {
         throw new Error("MEMBER_ERROR:Pilih member terlebih dahulu untuk menukar poin.");
       }
 
-      // Authoritative discount: on web_online validate promoCode server-side; on pos_offline allow cashier discount
+      // Authoritative discount: on web_online validate promoCode server-side; on pos_offline cap cashier manual discount
+      if (data.channel === "pos_offline" && posSession?.role === "cashier_admin") {
+        const maxCashierDiscount = Math.min(Math.floor(subtotal * 0.1), 25000);
+        if (data.discount > maxCashierDiscount) {
+          throw new Error(
+            "FORBIDDEN_ERROR:Diskon manual kasir dibatasi maksimal 10% atau Rp 25.000. Hubungi Super Admin untuk diskon lebih besar."
+          );
+        }
+      }
       const promoDiscount =
         data.channel === "web_online" && data.promoCode
           ? evaluatePromoCode(data.promoCode, subtotal).promo?.discount ?? 0
@@ -553,13 +619,11 @@ export async function POST(request: NextRequest) {
           branchId: branch.id,
           customerId: resolvedCustomerId,
           consultationId: data.consultationId ?? null,
+          approvedByPharmacistId: verifiedPharmacistId,
           memberId: data.memberId ?? null,
           shiftId: resolvedShiftId,
           customerName: data.customerName,
-          cashierName:
-            currentSession && currentSession.role !== "customer"
-              ? currentSession.name
-              : null,
+          cashierName: posSession ? posSession.name : null,
           customerPhone: data.customerPhone ?? null,
           shippingAddress:
             data.deliveryMethod === "GOSEND" ? resolvedShippingAddress : null,
@@ -625,6 +689,8 @@ export async function POST(request: NextRequest) {
           discountAmount: discount,
           taxAmount,
           descriptionPrefix,
+          createdBy: posSession?.name ?? customerSession?.name ?? null,
+          createdById: posSession?.userId ?? customerSession?.userId ?? null,
         });
         journalsCount = journals.length;
 
@@ -667,17 +733,65 @@ export async function POST(request: NextRequest) {
     { maxWait: 15000, timeout: 30000 }
     );
 
+    if (posSession) {
+      void recordSecurityLogServer(
+        {
+          module: "Kasir POS",
+          action: data.hold
+            ? `Menahan Transaksi POS #${result.transaction.invoiceNumber}`
+            : `Menyelesaikan Transaksi POS #${result.transaction.invoiceNumber}`,
+          severity: "info",
+          actorName: posSession.name,
+          actorRole: posSession.role,
+          userId: posSession.userId,
+          metadata: {
+            invoiceNumber: result.transaction.invoiceNumber,
+            branch: branch.shortName,
+            paymentMethod: data.paymentMethod,
+            deliveryMethod: data.deliveryMethod,
+            itemCount: data.items.length,
+            total: result.transaction.totalSales,
+            approvedByPharmacistId: result.transaction.approvedByPharmacistId ?? null,
+          },
+        },
+        request
+      );
+    }
+
+    const shouldStripHpp =
+      Boolean(customerSession) || posSession?.role === "cashier_admin";
+    const responseTransaction = shouldStripHpp
+      ? (() => {
+          const { totalHpp: _omitHpp, items, ...rest } = result.transaction;
+          return {
+            ...rest,
+            items: items.map(
+              ({ unitBuyHpp: _u, lineTotalHpp: _l, unitCost: _c, ...itemRest }) =>
+                itemRest
+            ),
+          };
+        })()
+      : result.transaction;
+
     return NextResponse.json(
       {
         message: data.hold
           ? "Transaksi ditahan (Hold) tanpa memotong stok dan jurnal."
           : "Transaksi berhasil diproses, stok cabang dipotong, dan jurnal perpetual tercatat otomatis.",
-        ...result,
+        transaction: responseTransaction,
+        journalsCount: result.journalsCount,
+        earnedPoints: result.earnedPoints,
       },
       { status: 201 }
     );
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "";
+    if (msg.startsWith("FORBIDDEN_ERROR:")) {
+      return NextResponse.json(
+        { error: msg.split(":").slice(1).join(":") },
+        { status: 403 }
+      );
+    }
     if (
       msg.startsWith("STOCK_ERROR:") ||
       msg.startsWith("PAYMENT_ERROR:") ||

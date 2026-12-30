@@ -35,7 +35,6 @@ import {
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR, formatDateTimeWIB, formatTimeWIB } from "@/lib/format";
 import { getProductDetailMeta } from "@/lib/product-details";
-import { recordSecurityLog } from "@/lib/logger";
 import {
   FREE_SHIPPING_THRESHOLD,
   calculateGoSendShippingFee,
@@ -88,7 +87,7 @@ export function PosCashierPanel({
   onDataChanged,
   onWebQueueCountChange,
 }: PosCashierPanelProps) {
-  const { activeBranch, products, refreshProducts, showToast } = useHopeCare();
+  const { user, activeBranch, products, refreshProducts, showToast } = useHopeCare();
 
   const [activeSubTab, setActiveSubTab] = useState<PosSubTab>("cashier");
 
@@ -107,6 +106,37 @@ export function PosCashierPanel({
   const [showOpenShiftModal, setShowOpenShiftModal] = useState(false);
   const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
   const [nowRealtime, setNowRealtime] = useState<Date>(() => new Date());
+  const [branchPharmacists, setBranchPharmacists] = useState<
+    Array<{ id: string; name: string; branchId: string | null }>
+  >([]);
+  const [approvedByPharmacistId, setApprovedByPharmacistId] = useState("");
+  const isCashier = user?.role === "cashier_admin";
+
+  useEffect(() => {
+    if (!activeBranch?.id) {
+      setBranchPharmacists([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(
+      `/api/staff/users?scope=branch_pharmacists&branchId=${encodeURIComponent(
+        activeBranch.id
+      )}`,
+      { cache: "no-store" }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.pharmacists) {
+          setBranchPharmacists(data.pharmacists);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setBranchPharmacists([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBranch?.id]);
 
   useEffect(() => {
     const timer = setInterval(() => setNowRealtime(new Date()), 1000);
@@ -458,6 +488,11 @@ export function PosCashierPanel({
   const changeAmount = paymentMethod === "CASH" ? cashReceived - grandTotal : 0;
   const estimatedEarnedPoints = selectedMember ? Math.floor(dpp / 10000) : 0;
 
+  const hasKerasInCart = useMemo(
+    () => posCart.some((i) => i.product.drugClassification === "keras"),
+    [posCart]
+  );
+
   const resetCartState = () => {
     setPosCart([]);
     setResumedTxId(null);
@@ -469,6 +504,7 @@ export function PosCashierPanel({
     setRedeemPointsInput("");
     setPosDeliveryMethod("PICKUP");
     setResumedShippingAddress("");
+    setApprovedByPharmacistId("");
     setCustomDosageOpen({});
   };
 
@@ -517,6 +553,13 @@ export function PosCashierPanel({
     }
 
     if (!holdMode) {
+      if (hasKerasInCart && !approvedByPharmacistId) {
+        showToast(
+          "Pilih Apoteker cabang yang memverifikasi Obat Keras (Rx) sebelum pembayaran",
+          "error"
+        );
+        return;
+      }
       if (paymentMethod === "CASH" && !activeShift) {
         showToast("Buka shift kasir terlebih dahulu sebelum transaksi tunai", "error");
         setShowOpenShiftModal(true);
@@ -556,6 +599,10 @@ export function PosCashierPanel({
           discount: manualDiscount,
           applyTax: false,
           hold: holdMode,
+          approvedByPharmacistId:
+            hasKerasInCart && approvedByPharmacistId
+              ? approvedByPharmacistId
+              : null,
           resumeTransactionId: resumedTxId,
           shiftId: activeShift?.id ?? null,
           memberId: selectedMember?.id ?? null,
@@ -578,17 +625,6 @@ export function PosCashierPanel({
       }
 
       if (holdMode) {
-        void recordSecurityLog({
-          module: "Kasir POS",
-          action: `Menahan Transaksi POS #${data.transaction.invoiceNumber}`,
-          severity: "info",
-          metadata: {
-            invoiceNumber: data.transaction.invoiceNumber,
-            branch: activeBranch.shortName,
-            itemCount: posCart.length,
-            total: grandTotal,
-          },
-        });
         resetCartState();
         await loadPosOrders();
         showToast(
@@ -596,19 +632,6 @@ export function PosCashierPanel({
           "info"
         );
       } else {
-        void recordSecurityLog({
-          module: "Kasir POS",
-          action: `Menyelesaikan Transaksi POS #${data.transaction.invoiceNumber}`,
-          severity: "info",
-          metadata: {
-            invoiceNumber: data.transaction.invoiceNumber,
-            branch: activeBranch.shortName,
-            paymentMethod,
-            deliveryMethod: posDeliveryMethod,
-            itemCount: posCart.length,
-            total: data.transaction.totalSales ?? grandTotal,
-          },
-        });
         setReceiptTx(data.transaction);
         resetCartState();
         await Promise.all([refreshProducts(), loadPosOrders(), loadShift()]);
@@ -1462,13 +1485,18 @@ export function PosCashierPanel({
                   <input
                     type="number"
                     min={0}
-                    max={discountMode === "percent" ? 100 : undefined}
+                    max={discountMode === "percent" ? (isCashier ? 10 : 100) : isCashier ? 25000 : undefined}
                     value={discountInput}
                     onChange={(e) => setDiscountInput(e.target.value)}
                     placeholder="0"
                     className="w-28 px-2.5 py-1.5 rounded-lg bg-[#F8FAFC] border border-slate-200 text-right font-bold text-slate-900 tabular-nums outline-none focus:border-[#0B57D0]"
                   />
                 </div>
+                {isCashier && (
+                  <p className="text-[10px] text-slate-500 text-right -mt-1.5">
+                    Batas diskon kasir: maks. 10% atau Rp 25.000
+                  </p>
+                )}
 
                 <div className="space-y-1 pt-2 border-t border-slate-100 tabular-nums">
                   <div className="flex justify-between text-slate-500">
@@ -1664,6 +1692,33 @@ export function PosCashierPanel({
                         {formatIDR(Math.max(0, changeAmount))}
                       </span>
                     </div>
+                  </div>
+                )}
+
+                {/* RX PHARMACIST VERIFICATION (Required for Obat Keras / Rx) */}
+                {hasKerasInCart && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+                    <label className="text-[11px] font-bold text-amber-900 flex items-center gap-1.5">
+                      <Pill className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <span>Verifikasi Apoteker (Obat Keras / Rx) *</span>
+                    </label>
+                    <select
+                      value={approvedByPharmacistId}
+                      onChange={(e) => setApprovedByPharmacistId(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg bg-white border border-amber-300 text-xs text-slate-900 outline-none focus:border-[#0B57D0]"
+                    >
+                      <option value="">— Pilih Apoteker cabang yang memverifikasi —</option>
+                      {branchPharmacists.map((ph) => (
+                        <option key={ph.id} value={ph.id}>
+                          {ph.name}
+                        </option>
+                      ))}
+                    </select>
+                    {branchPharmacists.length === 0 && (
+                      <p className="text-[10px] text-rose-700">
+                        Belum ada Apoteker aktif terdaftar di cabang ini.
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -2142,18 +2197,23 @@ export function PosCashierPanel({
                   </div>
 
                   <div className="px-5 py-3.5 bg-[#F8FAFC] border-t border-slate-100 flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      disabled={updatingOrderId === order.id}
-                      onClick={() => {
-                        setSelectedWebOrderId(null);
-                        setCancelConfirmOrder(order);
-                      }}
-                      className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-600 font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Batalkan</span>
-                    </button>
+                    {!(
+                      isCashier &&
+                      (order.status === "COMPLETED" || order.status === "completed")
+                    ) && (
+                      <button
+                        type="button"
+                        disabled={updatingOrderId === order.id}
+                        onClick={() => {
+                          setSelectedWebOrderId(null);
+                          setCancelConfirmOrder(order);
+                        }}
+                        className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-600 font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Batalkan</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={updatingOrderId === order.id}

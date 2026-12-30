@@ -4,13 +4,14 @@ import { prisma } from "@/lib/prisma";
 import { postOperationalExpenseJournals } from "@/lib/accounting";
 import { generateJournalRef } from "@/lib/format";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const createExpenseSchema = z.object({
   branchId: z.string().min(1),
   category: z.string().min(2, "Jenis beban operasional wajib diisi"),
   amount: z.number().int().positive("Nominal beban harus lebih dari 0"),
-  paymentSource: z.enum(["kas", "bank"]),
-  notes: z.string().optional(),
+  paymentSource: z.enum(["kas", "bank", "1-101", "1-102"]),
+  notes: z.string().optional().nullable(),
 });
 
 export async function POST(request: NextRequest) {
@@ -39,18 +40,41 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Cabang tidak ditemukan" }, { status: 404 });
     }
 
+    const normalizedSource: "kas" | "bank" =
+      paymentSource === "kas" || paymentSource === "1-101" ? "kas" : "bank";
     const journalRef = generateJournalRef("EXP", branch.code);
 
     const journals = await prisma.$transaction(async (tx) => {
       return postOperationalExpenseJournals(tx, {
         journalRef,
         branchId,
-        paymentSource,
+        paymentSource: normalizedSource,
         amount,
-        category,
-        notes,
+        category: category.trim(),
+        notes: notes?.trim() || undefined,
+        createdBy: session.name,
+        createdById: session.userId,
       });
     });
+
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action: `Mencatat Beban Operasional: ${category.trim()}`,
+        severity: "info",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          journalRef,
+          branchId,
+          category: category.trim(),
+          amount,
+          paymentSource: normalizedSource,
+        },
+      },
+      request
+    );
 
     return NextResponse.json(
       {

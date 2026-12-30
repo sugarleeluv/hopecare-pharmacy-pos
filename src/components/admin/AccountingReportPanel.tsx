@@ -814,7 +814,7 @@ export function AccountingReportPanel({
 
     setSubmittingExp(true);
     try {
-      const res = await fetch("/api/admin/expenses", {
+      const res = await fetch("/api/accounting/expenses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

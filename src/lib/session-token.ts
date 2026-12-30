@@ -11,6 +11,7 @@ export interface SessionPayload {
   email: string;
   role: UserRole;
   branchId: string | null;
+  tokenVersion?: number;
   exp: number;
 }
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireRoles } from "@/lib/auth";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const ACCOUNT_CATEGORIES = [
   "ASET",
@@ -29,7 +30,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { errorResponse } = await requireRoles(["accounting_staff", "super_admin"]);
+    const { session, errorResponse } = await requireRoles(["super_admin"]);
     if (errorResponse) return errorResponse;
 
     const { id } = await context.params;
@@ -56,8 +57,6 @@ export async function PATCH(
 
     const data = parsed.data;
 
-    // Guardrail Akun Sistem (isSystem === true):
-    // Kode, kategori, saldo normal, isContra, dan status nonaktif TERKUNCI. Hanya nama akun yg boleh diubah.
     if (existing.isSystem) {
       if (data.isActive === false) {
         return NextResponse.json(
@@ -86,13 +85,24 @@ export async function PATCH(
           name: data.name ?? existing.name,
         },
       });
+      void recordSecurityLogServer(
+        {
+          module: "Keuangan",
+          action: `Memperbarui Nama Akun Sistem COA ${updated.code} · ${updated.name}`,
+          severity: "warning",
+          actorName: session.name,
+          actorRole: session.role,
+          userId: session.userId,
+          metadata: { accountId: updated.id, code: updated.code },
+        },
+        request
+      );
       return NextResponse.json({
         message: `Nama akun sistem ${updated.code} berhasil diperbarui.`,
         account: { ...updated, usageCount: existing._count.journalLines },
       });
     }
 
-    // Akun Kustom (isSystem === false)
     if (data.code && data.code !== existing.code) {
       const dup = await prisma.account.findUnique({ where: { code: data.code } });
       if (dup) {
@@ -115,6 +125,23 @@ export async function PATCH(
       },
     });
 
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action: `Memperbarui Akun COA ${updated.code} · ${updated.name}`,
+        severity: "warning",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          accountId: updated.id,
+          code: updated.code,
+          isActive: updated.isActive,
+        },
+      },
+      request
+    );
+
     return NextResponse.json({
       message: `Akun ${updated.code} · ${updated.name} berhasil diperbarui.`,
       account: { ...updated, usageCount: existing._count.journalLines },
@@ -129,11 +156,11 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { errorResponse } = await requireRoles(["accounting_staff", "super_admin"]);
+    const { session, errorResponse } = await requireRoles(["super_admin"]);
     if (errorResponse) return errorResponse;
 
     const { id } = await context.params;
@@ -162,6 +189,20 @@ export async function DELETE(
     }
 
     await prisma.account.delete({ where: { id: existing.id } });
+
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action: `Menghapus Akun COA ${existing.code} · ${existing.name}`,
+        severity: "critical",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: { accountId: existing.id, code: existing.code },
+      },
+      request
+    );
+
     return NextResponse.json({
       message: `Akun kustom ${existing.code} · ${existing.name} berhasil dihapus.`,
     });

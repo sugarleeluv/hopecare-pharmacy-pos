@@ -207,7 +207,8 @@ interface AccountingWorkspacePanelProps {
 }
 
 export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspacePanelProps) {
-  const { branches, activeBranch, showToast } = useHopeCare();
+  const { user, branches, activeBranch, showToast } = useHopeCare();
+  const isSuperAdmin = user?.role === "super_admin";
   const initialRange = getInitialWibRange();
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("journals");
@@ -1011,7 +1012,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
     }
     setSubmitting(true);
     try {
-      const res = await fetch("/api/admin/expenses", {
+      const res = await fetch("/api/accounting/expenses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1084,7 +1085,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
     setSubmitting(true);
     try {
       const res = await fetch(
-        `/api/admin/vendor-purchases/${encodeURIComponent(payTarget.id)}/payments`,
+        `/api/accounting/payables/${encodeURIComponent(payTarget.id)}/pay`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1271,15 +1272,17 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
               >
                 Simpan Draft
               </button>
-              <button
-                type="button"
-                disabled={submitting || totalJuDebit <= 0 || totalJuDebit !== totalJuCredit}
-                onClick={() => handleSaveManualJournal("POSTED")}
-                className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>Rekam Jurnal</span>
-              </button>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  disabled={submitting || totalJuDebit <= 0 || totalJuDebit !== totalJuCredit}
+                  onClick={() => handleSaveManualJournal("POSTED")}
+                  className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Rekam Jurnal</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -2943,14 +2946,16 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
             {/* Toolbar */}
             <div className="px-5 pb-4 flex flex-wrap items-center justify-between gap-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={openCreatePayableView}
-                  className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Catat Tagihan</span>
-                </button>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={openCreatePayableView}
+                    className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Catat Tagihan</span>
+                  </button>
+                )}
 
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -3163,7 +3168,8 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
             </button>
 
             <div className="flex items-center gap-2">
-              {editingAccount &&
+              {isSuperAdmin &&
+                editingAccount &&
                 !editingAccount.isSystem &&
                 (editingAccount.usageCount ?? 0) === 0 && (
                   <button
@@ -3176,14 +3182,16 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                     <span>Hapus Akun</span>
                   </button>
                 )}
-              <button
-                type="submit"
-                disabled={submitting}
-                className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>Simpan Akun</span>
-              </button>
+              {isSuperAdmin && (
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Simpan Akun</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -3386,14 +3394,16 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
             {/* Toolbar */}
             <div className="px-5 pb-4 flex flex-wrap items-center justify-between gap-2.5 text-xs border-b border-slate-100">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={openNewAccountEditor}
-                  className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Tambah Akun</span>
-                </button>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={openNewAccountEditor}
+                    className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Akun</span>
+                  </button>
+                )}
 
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />

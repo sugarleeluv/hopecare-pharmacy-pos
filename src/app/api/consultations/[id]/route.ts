@@ -6,7 +6,7 @@ import {
   generateJournalRef,
   parseJsonArray,
 } from "@/lib/format";
-import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
+import { assertBranchAccess, requireRoles } from "@/lib/auth";
 import { calculateGoSendShippingFee, getGoSendFlatFee } from "@/lib/shipping";
 import {
   postSalePerpetualJournals,
@@ -39,13 +39,12 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getSessionFromCookies();
-    if (!session) {
-      return NextResponse.json(
-        { error: "Autentikasi diperlukan untuk memperbarui sesi konsultasi." },
-        { status: 401 }
-      );
-    }
+    const { session, errorResponse: authError } = await requireRoles([
+      "customer",
+      "pharmacist",
+      "super_admin",
+    ]);
+    if (authError) return authError;
 
     const { id } = await context.params;
     const body = await request.json();
@@ -105,13 +104,10 @@ export async function PATCH(
     ) {
       const { session: staffSession, errorResponse } = await requireRoles([
         "pharmacist",
-        "super_admin",
       ]);
       if (errorResponse) return errorResponse;
-      if (staffSession.role === "pharmacist") {
-        const branchErr = assertBranchAccess(staffSession, consultation.branchId);
-        if (branchErr) return branchErr;
-      }
+      const branchErr = assertBranchAccess(staffSession, consultation.branchId);
+      if (branchErr) return branchErr;
       actingStaffId = staffSession.userId;
     }
 
@@ -335,6 +331,7 @@ export async function PATCH(
                 branchId: consultation.branchId,
                 customerId: consultation.customerId,
                 consultationId: consultation.id,
+                approvedByPharmacistId: actingStaffId,
                 customerName: consultation.customerName,
                 customerPhone: consultation.customerPhone,
                 shippingAddress:
@@ -396,6 +393,8 @@ export async function PATCH(
               discountAmount: 0,
               taxAmount: 0,
               descriptionPrefix: `Penjualan Resep (${consultation.rxCode ?? invoiceNumber}) - ${consultation.customerName}`,
+              createdBy: session.name,
+              createdById: actingStaffId,
             });
           }
 

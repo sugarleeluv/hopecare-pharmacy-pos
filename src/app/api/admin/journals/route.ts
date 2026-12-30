@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
 import { createBalancedJournal } from "@/lib/accounting";
 import { parseWibDateRange, resolveReportBranchScope } from "@/lib/reports";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const manualJournalSchema = z.object({
   branchId: z.string().min(1),
@@ -173,6 +174,10 @@ export async function POST(request: NextRequest) {
       resolvedPartnerName = p?.name ?? null;
     }
 
+    // SoD (Maker-Checker): Staf Akuntansi can only create DRAFT manual journals
+    const effectiveStatus: "DRAFT" | "POSTED" =
+      session.role === "accounting_staff" ? "DRAFT" : status;
+
     const entry = await prisma.$transaction(async (tx) => {
       return createBalancedJournal(tx, {
         date: entryDate,
@@ -180,12 +185,14 @@ export async function POST(request: NextRequest) {
         referenceType: "CORRECTION",
         referenceId: referenceId?.trim() || null,
         journalType: "JU",
-        status,
+        status: effectiveStatus,
         isManual: true,
         partnerId: partnerId || null,
         partnerName: resolvedPartnerName,
         description: description.trim(),
         createdBy: session.name,
+        createdById: session.userId,
+        postedById: effectiveStatus === "POSTED" ? session.userId : null,
         lines: filteredLines.map((l) => ({
           accountCode: l.accountCode,
           debit: l.debit,
@@ -195,9 +202,27 @@ export async function POST(request: NextRequest) {
       });
     });
 
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action: `Membuat Jurnal Manual ${entry.entryNumber} (${effectiveStatus})`,
+        severity: effectiveStatus === "POSTED" ? "warning" : "info",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          journalId: entry.id,
+          entryNumber: entry.entryNumber,
+          status: effectiveStatus,
+          branchId,
+        },
+      },
+      request
+    );
+
     return NextResponse.json(
       {
-        message: `Jurnal manual ${entry.entryNumber} berhasil disimpan (${status}).`,
+        message: `Jurnal manual ${entry.entryNumber} berhasil disimpan (${effectiveStatus}).`,
         entry,
       },
       { status: 201 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireRoles } from "@/lib/auth";
 import { resolveReportBranchScope } from "@/lib/reports";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const validateSchema = z.object({
   mode: z.enum(["single", "by_date", "bulk"]),
@@ -75,11 +76,38 @@ export async function POST(request: NextRequest) {
       where,
       select: {
         id: true,
+        entryNumber: true,
+        createdBy: true,
+        createdById: true,
         lines: { select: { debit: true, credit: true } },
       },
     });
 
-    const balancedIds = candidates
+    const isMakerEntry = (entry: { createdBy: string | null; createdById: string | null }) =>
+      Boolean(
+        (entry.createdById && entry.createdById === session.userId) ||
+          (!entry.createdById && entry.createdBy === session.name)
+      );
+
+    if (mode === "single" && session.role !== "super_admin") {
+      const target = candidates[0];
+      if (target && isMakerEntry(target)) {
+        return NextResponse.json(
+          {
+            error:
+              "Segregation of Duties (Maker-Checker): Pembuat jurnal tidak dapat memvalidasi/memposting jurnalnya sendiri.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
+    const eligibleCandidates =
+      session.role === "super_admin"
+        ? candidates
+        : candidates.filter((entry) => !isMakerEntry(entry));
+
+    const balancedIds = eligibleCandidates
       .filter((entry) => {
         if (entry.lines.length < 2) return false;
         const d = entry.lines.reduce((s, l) => s + l.debit, 0);
@@ -99,11 +127,32 @@ export async function POST(request: NextRequest) {
               status: "POSTED",
               postedAt: now,
               postedBy: session.name,
+              postedById: session.userId,
               validatedAt: now,
               validatedBy: session.name,
+              validatedById: session.userId,
             },
           })
         : { count: 0 };
+
+    if (result.count > 0) {
+      void recordSecurityLogServer(
+        {
+          module: "Keuangan",
+          action: `Memvalidasi & Memposting ${result.count} Jurnal`,
+          severity: "warning",
+          actorName: session.name,
+          actorRole: session.role,
+          userId: session.userId,
+          metadata: {
+            mode,
+            validatedCount: result.count,
+            entryIds: balancedIds.slice(0, 20),
+          },
+        },
+        request
+      );
+    }
 
     return NextResponse.json({
       message:

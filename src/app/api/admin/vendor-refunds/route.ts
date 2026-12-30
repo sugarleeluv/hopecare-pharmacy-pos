@@ -105,6 +105,7 @@ export async function POST(request: NextRequest) {
           referenceNotes: referenceNotes || null,
           status: "PENDING_REFUND_APPROVAL",
           requestedBy: session.name,
+          requestedById: session.userId,
         },
       });
 

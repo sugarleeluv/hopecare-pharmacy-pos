@@ -6,6 +6,7 @@ import {
   postVendorRefundJournal,
   recordStockMovement,
 } from "@/lib/accounting";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const reviewSchema = z.object({
   action: z.enum(["APPROVE", "REJECT"]),
@@ -17,7 +18,10 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { session, errorResponse } = await requireRoles(["super_admin"]);
+    const { session, errorResponse } = await requireRoles([
+      "accounting_staff",
+      "super_admin",
+    ]);
     if (errorResponse) return errorResponse;
 
     const { id } = await context.params;
@@ -60,6 +64,19 @@ export async function POST(
           );
         }
 
+        // SoD (Maker-Checker): requester cannot review their own refund (except Super Admin)
+        if (session.role !== "super_admin") {
+          const isMaker = Boolean(
+            (refund.requestedById && refund.requestedById === session.userId) ||
+              (!refund.requestedById && refund.requestedBy === session.name)
+          );
+          if (isMaker) {
+            throw new Error(
+              "FORBIDDEN:Segregation of Duties (Maker-Checker): Pemohon refund tidak dapat menyetujui atau menolak pengajuannya sendiri."
+            );
+          }
+        }
+
         const purchase = refund.vendorPurchase;
 
         if (action === "REJECT") {
@@ -69,6 +86,7 @@ export async function POST(
               status: "REJECTED",
               rejectionNote: rejectionNote!,
               reviewedBy: session.name,
+              reviewedById: session.userId,
               reviewedAt: new Date(),
             },
           });
@@ -140,6 +158,7 @@ export async function POST(
           supplierName: purchase.supplierName,
           reason: refund.refundReason,
           reviewedBy: session.name,
+          createdById: session.userId,
         });
 
         const nextRefundedQty = purchase.refundedQty + refund.qty;
@@ -151,6 +170,7 @@ export async function POST(
           data: {
             status: "APPROVED",
             reviewedBy: session.name,
+            reviewedById: session.userId,
             reviewedAt: new Date(),
             journalEntryId: journalEntry.id,
           },
@@ -173,9 +193,37 @@ export async function POST(
       { maxWait: 15000, timeout: 30000 }
     );
 
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action:
+          action === "APPROVE"
+            ? `Menyetujui Refund Vendor ${result.refund.refundRef}`
+            : `Menolak Refund Vendor ${result.refund.refundRef}`,
+        severity: "warning",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          refundId: result.refund.id,
+          refundRef: result.refund.refundRef,
+          action,
+          amount: result.refund.refundAmount,
+          rejectionNote: rejectionNote ?? null,
+        },
+      },
+      request
+    );
+
     return NextResponse.json(result);
   } catch (error) {
     const msg = error instanceof Error ? error.message : "";
+    if (msg.startsWith("FORBIDDEN:")) {
+      return NextResponse.json(
+        { error: msg.replace("FORBIDDEN:", "") },
+        { status: 403 }
+      );
+    }
     if (msg.startsWith("NOT_FOUND:")) {
       return NextResponse.json(
         { error: msg.replace("NOT_FOUND:", "") },

@@ -7,6 +7,7 @@ import {
   postSalePerpetualJournals,
   recordStockMovement,
 } from "@/lib/accounting";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const updateStatusSchema = z.object({
   status: z.enum([
@@ -60,6 +61,21 @@ export async function PATCH(
       );
     }
 
+    if (
+      nextStatus === "cancelled" &&
+      session.role === "cashier_admin" &&
+      (existingPreCheck.status === "COMPLETED" ||
+        existingPreCheck.status === "completed")
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Akses ditolak (Segregation of Duties): Kasir tidak dapat membatalkan transaksi yang sudah selesai (COMPLETED). Gunakan prosedur Retur atau hubungi Super Admin.",
+        },
+        { status: 403 }
+      );
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
       const existing = await tx.transaction.findUnique({
         where: { id },
@@ -74,6 +90,13 @@ export async function PATCH(
       }
       if (existing.status === "cancelled") {
         throw new Error("ALREADY_CANCELLED");
+      }
+      if (
+        nextStatus === "cancelled" &&
+        session.role === "cashier_admin" &&
+        (existing.status === "COMPLETED" || existing.status === "completed")
+      ) {
+        throw new Error("FORBIDDEN_CANCEL");
       }
       if (existing.status === nextStatus) {
         return existing;
@@ -99,6 +122,8 @@ export async function PATCH(
           totalHpp: existing.totalHpp,
           discountAmount: existing.discount,
           descriptionPrefix: `Pelunasan Kasir Click & Collect - ${existing.customerName}`,
+          createdBy: session.name,
+          createdById: session.userId,
         });
       }
 
@@ -164,6 +189,7 @@ export async function PATCH(
             isCorrection: true,
             description: `Reversal Pembatalan (${existing.invoiceNumber})`,
             createdBy: session.name,
+            createdById: session.userId,
             lines: orig.lines.map((l) => ({
               accountCode: l.account.code,
               debit: l.credit,
@@ -201,9 +227,38 @@ export async function PATCH(
     { maxWait: 15000, timeout: 30000 }
     );
 
+    if (nextStatus === "cancelled") {
+      void recordSecurityLogServer(
+        {
+          module: "Kasir POS",
+          action: `Membatalkan Transaksi #${updated.invoiceNumber}`,
+          severity: "warning",
+          actorName: session.name,
+          actorRole: session.role,
+          userId: session.userId,
+          metadata: {
+            transactionId: updated.id,
+            invoiceNumber: updated.invoiceNumber,
+            previousStatus: existingPreCheck.status,
+            totalSales: updated.totalSales,
+          },
+        },
+        request
+      );
+    }
+
     return NextResponse.json({ transaction: updated });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "";
+    if (msg === "FORBIDDEN_CANCEL") {
+      return NextResponse.json(
+        {
+          error:
+            "Akses ditolak (Segregation of Duties): Kasir tidak dapat membatalkan transaksi yang sudah selesai (COMPLETED).",
+        },
+        { status: 403 }
+      );
+    }
     if (msg === "NOT_FOUND") {
       return NextResponse.json({ error: "Transaksi tidak ditemukan" }, { status: 404 });
     }
@@ -228,7 +283,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -241,7 +296,7 @@ export async function DELETE(
     const { id } = await context.params;
     const existing = await prisma.transaction.findUnique({
       where: { id },
-      select: { id: true, branchId: true, status: true },
+      select: { id: true, branchId: true, status: true, invoiceNumber: true },
     });
 
     if (!existing) {
@@ -262,6 +317,23 @@ export async function DELETE(
     }
 
     await prisma.transaction.delete({ where: { id } });
+
+    void recordSecurityLogServer(
+      {
+        module: "Kasir POS",
+        action: `Menghapus Transaksi Ditahan #${existing.invoiceNumber}`,
+        severity: "info",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          transactionId: existing.id,
+          invoiceNumber: existing.invoiceNumber,
+        },
+      },
+      request
+    );
+
     return NextResponse.json({ message: "Transaksi ditahan berhasil dihapus." });
   } catch (error) {
     console.error("DELETE /api/transactions/[id] error:", error);

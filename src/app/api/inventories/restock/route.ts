@@ -54,6 +54,16 @@ export async function POST(request: NextRequest) {
     const branchErr = assertBranchAccess(session, branchId);
     if (branchErr) return branchErr;
 
+    if (session.role === "cashier_admin" && paymentMethod === "bank") {
+      return NextResponse.json(
+        {
+          error:
+            "Akses ditolak (Segregation of Duties): Kasir cabang tidak dapat membayar restock lewat Transfer Bank. Gunakan Kas Laci atau Utang PBF.",
+        },
+        { status: 403 }
+      );
+    }
+
     const [branch, product] = await Promise.all([
       prisma.branch.findUnique({ where: { id: branchId } }),
       prisma.product.findUnique({ where: { id: productId } }),
@@ -86,12 +96,25 @@ export async function POST(request: NextRequest) {
                 )
               : buyPriceHpp;
 
+          if (
+            session.role === "cashier_admin" &&
+            sellPrice !== undefined &&
+            sellPrice !== existingInv.sellPrice
+          ) {
+            throw new Error(
+              "FORBIDDEN_ERROR:Akses ditolak (Segregation of Duties): Kasir cabang tidak berwenang mengubah harga jual."
+            );
+          }
+
           updatedInv = await tx.branchInventory.update({
             where: { id: existingInv.id },
             data: {
               stockQty: { increment: qty },
               buyPriceHpp: newAvgHpp,
-              sellPrice: sellPrice ?? existingInv.sellPrice,
+              sellPrice:
+                session.role === "cashier_admin"
+                  ? existingInv.sellPrice
+                  : sellPrice ?? existingInv.sellPrice,
               batchNo: batchNo ?? existingInv.batchNo,
               expiredDate: expiredDate ?? existingInv.expiredDate,
             },
@@ -118,6 +141,8 @@ export async function POST(request: NextRequest) {
           productName: product.name,
           qty,
           supplierName,
+          createdBy: session.name,
+          createdById: session.userId,
         });
 
         await recordStockMovement(tx, {
@@ -147,6 +172,7 @@ export async function POST(request: NextRequest) {
             paymentStatus: paymentMethod === "utang" ? "UNPAID" : "PAID",
             refundStatus: "NONE",
             createdBy: session.name,
+            createdById: session.userId,
           },
         });
 
@@ -195,6 +221,12 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     const msg = error instanceof Error ? error.message : "";
+    if (msg.startsWith("FORBIDDEN_ERROR:")) {
+      return NextResponse.json(
+        { error: msg.split(":").slice(1).join(":") },
+        { status: 403 }
+      );
+    }
     if (msg.startsWith("PERIOD_CLOSED:") || msg.startsWith("JOURNAL_")) {
       return NextResponse.json(
         { error: msg.split(":").slice(1).join(":") },

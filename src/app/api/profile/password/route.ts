@@ -4,8 +4,10 @@ import { prisma } from "@/lib/prisma";
 import {
   getSessionFromCookies,
   hashPassword,
+  setSessionCookie,
   verifyPassword,
 } from "@/lib/auth";
+import type { UserRole } from "@/lib/session-token";
 
 const passwordSchema = z
   .object({
@@ -72,12 +74,30 @@ export async function PATCH(request: NextRequest) {
     const nextAuthProvider =
       user.authProvider === "google" ? "hybrid" : user.authProvider;
 
-    await prisma.user.update({
+    const updated = await prisma.user.update({
       where: { id: user.id },
       data: {
         passwordHash: hashPassword(parsed.data.newPassword),
         authProvider: nextAuthProvider,
+        tokenVersion: { increment: 1 },
       },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        branchId: true,
+        tokenVersion: true,
+      },
+    });
+
+    await setSessionCookie({
+      userId: updated.id,
+      name: updated.name,
+      email: updated.email,
+      role: updated.role as UserRole,
+      branchId: updated.branchId,
+      tokenVersion: updated.tokenVersion,
     });
 
     return NextResponse.json({

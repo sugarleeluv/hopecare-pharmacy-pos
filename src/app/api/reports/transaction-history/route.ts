@@ -28,7 +28,6 @@ export async function GET(request: NextRequest) {
     const { session, errorResponse } = await requireRoles([
       "accounting_staff",
       "super_admin",
-      "cashier_admin",
     ]);
     if (errorResponse) return errorResponse;
 

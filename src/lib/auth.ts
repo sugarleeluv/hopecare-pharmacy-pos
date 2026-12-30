@@ -143,6 +143,7 @@ export async function getAuthenticatedUser(portal?: "customer" | "staff") {
         role: true,
         branchId: true,
         isActive: true,
+        tokenVersion: true,
       },
     });
 
@@ -175,6 +176,7 @@ export async function getAuthenticatedUser(portal?: "customer" | "staff") {
   }
 
   if (!user || !user.isActive) return null;
+  if ((session.tokenVersion ?? 0) !== user.tokenVersion) return null;
   const branch = await getBranchSummaryById(user.branchId).catch(() => null);
   return {
     id: user.id,
@@ -246,19 +248,92 @@ export async function requireRoles(
     };
   }
 
-  if (!allowedRoles.includes(session.role)) {
+  const queryDbUser = () =>
+    prisma.user.findUnique({
+      where: { id: session.userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        branchId: true,
+        isActive: true,
+        tokenVersion: true,
+      },
+    });
+
+  let dbUser: Awaited<ReturnType<typeof queryDbUser>> | null = null;
+  try {
+    dbUser = await queryDbUser();
+  } catch (err) {
+    if (!isTransientDbConnectionError(err)) {
+      console.error("[auth] requireRoles DB error:", err);
+      return {
+        session: null,
+        errorResponse: NextResponse.json(
+          { error: "Gagal memverifikasi status keamanan sesi di server." },
+          { status: 503 }
+        ),
+      };
+    }
+    await new Promise((r) => setTimeout(r, 250));
+    try {
+      dbUser = await queryDbUser();
+    } catch (retryErr) {
+      console.error("[auth] requireRoles DB retry error:", retryErr);
+      return {
+        session: null,
+        errorResponse: NextResponse.json(
+          { error: "Koneksi verifikasi sesi terputus. Silakan coba lagi." },
+          { status: 503 }
+        ),
+      };
+    }
+  }
+
+  if (!dbUser || !dbUser.isActive) {
+    return {
+      session: null,
+      errorResponse: NextResponse.json(
+        { error: "Sesi tidak valid atau akun telah dinonaktifkan. Silakan login kembali." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  if ((session.tokenVersion ?? 0) !== dbUser.tokenVersion) {
+    return {
+      session: null,
+      errorResponse: NextResponse.json(
+        { error: "Sesi telah dicabut karena perubahan keamanan akun. Silakan login ulang." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const liveRole = dbUser.role as UserRole;
+  if (!allowedRoles.includes(liveRole)) {
     return {
       session: null,
       errorResponse: NextResponse.json(
         {
-          error: `Akses ditolak (Segregation of Duties). Role '${session.role}' tidak memiliki wewenang untuk aksi ini.`,
+          error: `Akses ditolak (Segregation of Duties). Role '${liveRole}' tidak memiliki wewenang untuk aksi ini.`,
         },
         { status: 403 }
       ),
     };
   }
 
-  return { session, errorResponse: null };
+  const liveSession: SessionPayload = {
+    ...session,
+    name: dbUser.name,
+    email: dbUser.email,
+    role: liveRole,
+    branchId: dbUser.branchId,
+    tokenVersion: dbUser.tokenVersion,
+  };
+
+  return { session: liveSession, errorResponse: null };
 }
 
 export function assertBranchAccess(

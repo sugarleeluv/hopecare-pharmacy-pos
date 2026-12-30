@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
 import { createBalancedJournal } from "@/lib/accounting";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const paySchema = z.object({
   amount: z.number().int().positive("Nominal bayar harus lebih dari Rp 0"),
@@ -61,6 +62,23 @@ export async function POST(
         { error: "Transaksi ini bukan tagihan pembelian kredit PBF." },
         { status: 400 }
       );
+    }
+
+    // SoD (Maker-Checker): creator of payable cannot pay it themselves (except Super Admin)
+    if (session.role !== "super_admin") {
+      const isMaker = Boolean(
+        (purchase.createdById && purchase.createdById === session.userId) ||
+          (!purchase.createdById && purchase.createdBy === session.name)
+      );
+      if (isMaker) {
+        return NextResponse.json(
+          {
+            error:
+              "Segregation of Duties (Maker-Checker): Pembuat tagihan utang PBF tidak dapat memproses pembayarannya sendiri.",
+          },
+          { status: 403 }
+        );
+      }
     }
 
     const totalAmount = Math.max(0, purchase.totalCost - (purchase.refundedAmount ?? 0));
@@ -122,6 +140,8 @@ export async function POST(
             notes?.trim() ? ` (${notes.trim()})` : ""
           }`,
           createdBy: session.name,
+          createdById: session.userId,
+          postedById: session.userId,
           lines: [
             {
               accountCode: "2-101",
@@ -141,6 +161,26 @@ export async function POST(
         return { payment, updatedPurchase, journal };
       },
       { maxWait: 15000, timeout: 30000 }
+    );
+
+    void recordSecurityLogServer(
+      {
+        module: "Keuangan",
+        action: `Melunasi Utang PBF ${purchase.purchaseRef}`,
+        severity: "warning",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          payableId: purchase.id,
+          purchaseRef: purchase.purchaseRef,
+          partnerName,
+          amount,
+          paymentSource: normalizedSourceLabel,
+          newPaymentStatus,
+        },
+      },
+      request
     );
 
     return NextResponse.json(

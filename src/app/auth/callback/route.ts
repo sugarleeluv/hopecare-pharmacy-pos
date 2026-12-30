@@ -110,6 +110,7 @@ export async function GET(request: NextRequest) {
       email: syncResult.user.email,
       role: "customer",
       branchId: null,
+      tokenVersion: syncResult.user.tokenVersion,
     });
 
     const destination = new URL(next, baseUrl);

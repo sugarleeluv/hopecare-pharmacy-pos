@@ -127,15 +127,14 @@ async function resolveAccountsByCode(
 
 /**
  * Tolak mutasi keuangan apabila periode akuntansi (tahun & bulan pada cabang)
- * sudah berstatus CLOSED, kecuali jurnal penyesuaian/koreksi (isCorrection = true).
+ * sudah berstatus CLOSED — termasuk jurnal koreksi/penyesuaian.
  */
 export async function assertPeriodOpen(
   tx: Prisma.TransactionClient,
   date: Date,
   branchId: string,
-  isCorrection = false
+  _isCorrection = false
 ) {
-  if (isCorrection) return;
   const { year, month } = getJakartaYearMonth(date);
 
   const period = await tx.accountingPeriod.findUnique({
@@ -152,7 +151,7 @@ export async function assertPeriodOpen(
   if (period?.status === "CLOSED") {
     const mm = String(month).padStart(2, "0");
     throw new Error(
-      `PERIOD_CLOSED:Periode akuntansi ${mm}/${year} pada cabang ini sudah ditutup (CLOSED). Gunakan jurnal koreksi.`
+      `PERIOD_CLOSED:Periode akuntansi ${mm}/${year} pada cabang ini sudah ditutup (CLOSED) dan tidak dapat menerima mutasi maupun koreksi.`
     );
   }
 }
@@ -179,6 +178,8 @@ export interface CreateBalancedJournalPayload {
   correctedJournalId?: string | null;
   isCorrection?: boolean;
   createdBy?: string | null;
+  createdById?: string | null;
+  postedById?: string | null;
   lines: JournalLineInput[];
 }
 
@@ -266,8 +267,11 @@ export async function createBalancedJournal(
       correctedJournalId: payload.correctedJournalId ?? null,
       postedAt: status === "POSTED" ? new Date() : null,
       postedBy: status === "POSTED" ? payload.createdBy ?? "Sistem" : null,
+      postedById:
+        status === "POSTED" ? payload.postedById ?? payload.createdById ?? null : null,
       isCorrection,
       createdBy: payload.createdBy ?? null,
+      createdById: payload.createdById ?? null,
       lines: {
         create: payload.lines.map((line) => ({
           accountId: accountMap.get(line.accountCode)!.id,
@@ -300,6 +304,7 @@ export interface RecordSaleJournalPayload {
   totalCogs: number;
   description?: string;
   createdBy?: string | null;
+  createdById?: string | null;
   isCorrection?: boolean;
 }
 
@@ -404,6 +409,7 @@ export async function recordSaleJournal(
       payload.description ?? `Penjualan (${payload.paymentMethod.toUpperCase()})`,
     isCorrection: payload.isCorrection,
     createdBy: payload.createdBy,
+    createdById: payload.createdById,
     lines,
   });
 }
@@ -421,6 +427,7 @@ export interface RecordSalesReturnJournalPayload {
   cogsReversed: number;
   reason?: string;
   createdBy?: string | null;
+  createdById?: string | null;
 }
 
 export async function recordSalesReturnJournal(
@@ -489,6 +496,7 @@ export async function recordSalesReturnJournal(
       ? `Retur Penjualan (${payload.transactionId}): ${payload.reason}`
       : `Retur Penjualan (${payload.transactionId})`,
     createdBy: payload.createdBy,
+    createdById: payload.createdById,
     lines,
   });
 }
@@ -502,6 +510,7 @@ export interface RecordShiftVarianceJournalPayload {
   expectedCash: number;
   actualCash: number;
   createdBy?: string | null;
+  createdById?: string | null;
 }
 
 export async function recordShiftVarianceJournal(
@@ -550,10 +559,12 @@ export async function recordShiftVarianceJournal(
     branchId: payload.branchId,
     referenceType: "SHIFT_VARIANCE",
     referenceId: payload.shiftId,
+    status: "DRAFT",
     description: isShortage
       ? `Selisih Kurang Tutup Shift Kasir (${payload.cashierName})`
       : `Selisih Lebih Tutup Shift Kasir (${payload.cashierName})`,
     createdBy: payload.createdBy ?? payload.cashierName,
+    createdById: payload.createdById ?? null,
     lines,
   });
 }
@@ -567,6 +578,7 @@ export interface RecordCreditPaymentJournalPayload {
   paymentMethod: string;
   amount: number;
   createdBy?: string | null;
+  createdById?: string | null;
 }
 
 export async function recordCreditPaymentJournal(
@@ -585,6 +597,7 @@ export async function recordCreditPaymentJournal(
     referenceId: payload.receivablePaymentId,
     description: `Pelunasan Piutang Usaha - ${payload.clientName}`,
     createdBy: payload.createdBy,
+    createdById: payload.createdById,
     lines: [
       {
         accountCode: settlementCode,
@@ -709,6 +722,8 @@ export async function postSalePerpetualJournals(
     discountAmount?: number;
     taxAmount?: number;
     descriptionPrefix: string;
+    createdBy?: string | null;
+    createdById?: string | null;
   }
 ) {
   const cashOrBankCode = getPaymentAccountCode(params.paymentMethod);
@@ -734,6 +749,8 @@ export async function postSalePerpetualJournals(
     totalAmount: params.totalSales,
     totalCogs: params.totalHpp,
     description: `${params.descriptionPrefix} (${params.journalRef})`,
+    createdBy: params.createdBy,
+    createdById: params.createdById,
   });
 
   // Legacy AccountingJournal mirror preserved for existing [id]/route.ts & audit trail compatibility
@@ -843,6 +860,8 @@ export async function postRestockPerpetualJournals(
     productName: string;
     qty: number;
     supplierName: string;
+    createdBy?: string | null;
+    createdById?: string | null;
   }
 ) {
   const creditCode = getPaymentAccountCode(params.paymentMethod);
@@ -859,6 +878,8 @@ export async function postRestockPerpetualJournals(
     referenceType: "RESTOCK",
     referenceId: params.journalRef,
     description: `Restock ${params.qty} unit ${params.productName} dari ${params.supplierName}`,
+    createdBy: params.createdBy,
+    createdById: params.createdById,
     lines: [
       {
         accountCode: "1-104",
@@ -913,6 +934,8 @@ export async function postOperationalExpenseJournals(
     amount: number;
     category: string;
     notes?: string;
+    createdBy?: string | null;
+    createdById?: string | null;
   }
 ) {
   const creditCode = getPaymentAccountCode(params.paymentSource);
@@ -926,6 +949,8 @@ export async function postOperationalExpenseJournals(
     referenceType: "EXPENSE",
     referenceId: params.journalRef,
     description: `Beban Operasional: ${detail}`,
+    createdBy: params.createdBy,
+    createdById: params.createdById,
     lines: [
       {
         accountCode: "5-201",
@@ -983,6 +1008,7 @@ export async function postVendorRefundJournal(
     supplierName: string;
     reason: string;
     reviewedBy?: string;
+    createdById?: string | null;
   }
 ) {
   const debitCode = getPaymentAccountCode(params.paymentMethod);
@@ -1000,6 +1026,7 @@ export async function postVendorRefundJournal(
     referenceId: params.refundRef,
     description: `Retur Pembelian Vendor ${params.qty} unit ${params.productName} ke ${params.supplierName}: ${params.reason}`,
     createdBy: params.reviewedBy,
+    createdById: params.createdById,
     lines: [
       {
         accountCode: debitCode,

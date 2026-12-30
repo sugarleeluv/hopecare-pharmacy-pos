@@ -9,6 +9,7 @@ export type SyncSupabaseUserResult =
         id: string;
         name: string;
         email: string;
+        tokenVersion: number;
       };
     }
   | {
@@ -142,6 +143,7 @@ export async function syncSupabaseUserToPrisma(
       id: user.id,
       name: user.name,
       email: user.email,
+      tokenVersion: user.tokenVersion,
     },
   };
 }

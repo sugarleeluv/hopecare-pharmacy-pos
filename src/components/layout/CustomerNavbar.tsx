@@ -100,13 +100,17 @@ export function CustomerNavbar() {
       ? `/login?callbackUrl=${encodeURIComponent(pathname)}`
       : "/login";
 
+  const displayName = customerUser
+    ? (customerUser.name || customerUser.email || "Akun").trim()
+    : "";
   const initials = customerUser
-    ? customerUser.name
+    ? displayName
         .split(/\s+/)
+        .filter(Boolean)
         .slice(0, 2)
         .map((p) => p[0])
         .join("")
-        .toUpperCase()
+        .toUpperCase() || "AK"
     : null;
 
   const handleLogout = async () => {
@@ -304,7 +308,7 @@ export function CustomerNavbar() {
                     )}
                   </span>
                   <span className="hidden sm:inline text-xs font-semibold max-w-[110px] truncate">
-                    {customerUser.name.split(" ")[0]}
+                    {displayName.split(/\s+/)[0] || "Akun"}
                   </span>
                   <ChevronDown
                     className={`hidden sm:block w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${

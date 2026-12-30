@@ -35,7 +35,10 @@ export default async function CustomerLoginPage({ searchParams }: LoginPageProps
     redirect(target);
   }
 
-  const user = await getAuthenticatedUser();
+  const user =
+    !isReportRoute(params.callbackUrl) && initialPortal === "customer"
+      ? await getAuthenticatedUser("customer")
+      : await getAuthenticatedUser();
   if (user && !params.error) {
     if (isReportRoute(params.callbackUrl) && canAccessReports(user.role)) {
       redirect(

@@ -23,7 +23,7 @@ export default async function CustomerRegisterPage({
   const params = await searchParams;
   const safeCallback = sanitizeCallbackUrl(params.callbackUrl, "/");
 
-  const user = await getAuthenticatedUser();
+  const user = await getAuthenticatedUser("customer");
   if (user && user.role === "customer" && !params.error) {
     redirect(safeCallback);
   }

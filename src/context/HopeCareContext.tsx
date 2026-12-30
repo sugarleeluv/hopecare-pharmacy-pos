@@ -1,8 +1,20 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import { usePathname } from "next/navigation";
 import type { AuthUserDTO, BranchDTO, CatalogProductDTO, CartItem } from "@/types/hopecare";
 import { getSwrCache, setSwrCache } from "@/lib/swr-cache";
+
+function isInternalPortalPath(path?: string | null): boolean {
+  if (!path) return false;
+  return (
+    path.startsWith("/admin") ||
+    path.startsWith("/staff") ||
+    path.startsWith("/laporan") ||
+    path.startsWith("/owner") ||
+    path.startsWith("/log-keamanan")
+  );
+}
 
 interface ToastState {
   visible: boolean;
@@ -74,6 +86,11 @@ const PROMO_STORAGE_KEY = "hopecare_promo_code";
 const BRANCH_STORAGE_KEY = "hopecare_branch_v1";
 
 export function HopeCareProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const authEpochRef = useRef(0);
+  const lastPathRef = useRef<string | null>(null);
+  const lastPortalRef = useRef<"staff" | "customer" | null>(null);
+
   const [user, setUser] = useState<AuthUserDTO | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
 
@@ -115,21 +132,22 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshAuth = useCallback(async (portalOverride?: "customer" | "staff"): Promise<AuthUserDTO | null> => {
+    const reqEpoch = ++authEpochRef.current;
     try {
+      const currentPath =
+        typeof window !== "undefined" ? window.location.pathname : pathname;
       const isStaffPath =
         portalOverride === "staff" ||
-        (portalOverride !== "customer" &&
-          typeof window !== "undefined" &&
-          (window.location.pathname.startsWith("/admin") ||
-            window.location.pathname.startsWith("/staff") ||
-            window.location.pathname.startsWith("/laporan")));
+        (portalOverride !== "customer" && isInternalPortalPath(currentPath));
       const portalQuery = isStaffPath ? "?portal=staff" : "?portal=customer";
       const res = await fetch(`/api/auth/me${portalQuery}`, { cache: "no-store" });
+      if (reqEpoch !== authEpochRef.current) return null;
       if (!res.ok) {
         setUser(null);
         return null;
       }
       const data = await res.json();
+      if (reqEpoch !== authEpochRef.current) return null;
       const loadedUser: AuthUserDTO | null = data.user || null;
       setUser(loadedUser);
 
@@ -143,14 +161,19 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
       }
       return loadedUser;
     } catch {
-      setUser(null);
+      if (reqEpoch === authEpochRef.current) {
+        setUser(null);
+      }
       return null;
     } finally {
-      setLoadingAuth(false);
+      if (reqEpoch === authEpochRef.current) {
+        setLoadingAuth(false);
+      }
     }
-  }, []);
+  }, [pathname]);
 
   const setAuthenticatedUser = useCallback((nextUser: AuthUserDTO | null) => {
+    authEpochRef.current += 1;
     setUser(nextUser);
     setLoadingAuth(false);
     if (
@@ -166,11 +189,10 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
     try {
       const isStaffPath =
         typeof window !== "undefined" &&
-        (window.location.pathname.startsWith("/admin") ||
-          window.location.pathname.startsWith("/staff") ||
-          window.location.pathname.startsWith("/laporan"));
+        isInternalPortalPath(window.location.pathname);
       const portalQuery = isStaffPath ? "?portal=staff" : "?portal=customer";
       await fetch(`/api/auth/logout${portalQuery}`, { method: "POST" });
+      authEpochRef.current += 1;
       setUser(null);
       showToast("Anda telah keluar dari sesi.", "info");
     } catch {
@@ -220,7 +242,6 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshAuth();
     refreshBranches();
     if (typeof window !== "undefined") {
       try {
@@ -235,7 +256,43 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
         // ignore storage error
       }
     }
-  }, [refreshAuth, refreshBranches]);
+  }, [refreshBranches]);
+
+  useEffect(() => {
+    const currentPortal: "staff" | "customer" = isInternalPortalPath(pathname)
+      ? "staff"
+      : "customer";
+    const prevPath = lastPathRef.current;
+    const prevPortal = lastPortalRef.current;
+    const leftAuthPage = Boolean(
+      prevPath &&
+        (prevPath.startsWith("/login") || prevPath.startsWith("/register")) &&
+        pathname &&
+        !pathname.startsWith("/login") &&
+        !pathname.startsWith("/register")
+    );
+
+    if (prevPortal === null || prevPortal !== currentPortal || leftAuthPage) {
+      void refreshAuth(currentPortal);
+    }
+
+    lastPortalRef.current = currentPortal;
+    lastPathRef.current = pathname ?? null;
+  }, [pathname, refreshAuth]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        const currentPortal = isInternalPortalPath(window.location.pathname)
+          ? "staff"
+          : "customer";
+        void refreshAuth(currentPortal);
+      }
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, [refreshAuth]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {

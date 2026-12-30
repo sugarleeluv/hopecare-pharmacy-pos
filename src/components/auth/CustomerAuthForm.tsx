@@ -284,6 +284,7 @@ export function CustomerAuthForm({
         );
       }
       router.push(targetPath);
+      router.refresh();
     } catch {
       setFormError("Gagal terhubung ke server. Periksa koneksi internet Anda.");
     } finally {

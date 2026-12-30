@@ -60,6 +60,11 @@ export async function GET(request: NextRequest) {
     const consultations = await prisma.consultation.findMany({
       where,
       include: {
+        customer: {
+          select: {
+            avatarUrl: true,
+          },
+        },
         branch: {
           select: {
             id: true,

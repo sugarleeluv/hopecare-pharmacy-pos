@@ -62,6 +62,7 @@ export interface TransactionDTO {
   cashierName?: string | null;
   customerPhone?: string | null;
   deliveryAddress?: string | null;
+  shippingAddress?: string | null;
   clinicalNotes?: string | null;
   channel: string;
   deliveryMethod: string;

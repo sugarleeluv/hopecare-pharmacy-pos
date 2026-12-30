@@ -26,10 +26,22 @@ export async function GET() {
         name: true,
         email: true,
         phone: true,
+        avatarUrl: true,
+        authProvider: true,
+        isActive: true,
         role: true,
         branchId: true,
         createdAt: true,
-        branch: { select: { id: true, code: true, shortName: true } },
+        branch: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            shortName: true,
+            address: true,
+            operationalHours: true,
+          },
+        },
       },
       orderBy: [{ role: "asc" }, { createdAt: "asc" }],
     });
@@ -88,10 +100,22 @@ export async function POST(request: NextRequest) {
         name: true,
         email: true,
         phone: true,
+        avatarUrl: true,
+        authProvider: true,
+        isActive: true,
         role: true,
         branchId: true,
         createdAt: true,
-        branch: { select: { id: true, code: true, shortName: true } },
+        branch: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            shortName: true,
+            address: true,
+            operationalHours: true,
+          },
+        },
       },
     });
 

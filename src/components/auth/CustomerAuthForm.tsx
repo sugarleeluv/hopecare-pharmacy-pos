@@ -12,6 +12,7 @@ import {
   Loader2,
   ArrowLeft,
   AlertCircle,
+  FileText,
   ShoppingBag,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
@@ -92,6 +93,8 @@ export function CustomerAuthForm({
   const reason = searchParams.get("reason");
   const isCheckoutFlow =
     reason === "checkout" || safeCallbackUrl.startsWith("/checkout");
+  const isRxGuideFlow =
+    reason === "rx" || safeCallbackUrl.startsWith("/panduan-resep");
   const isReportFlow = isReportRoute(safeCallbackUrl);
 
   const queryErrorCode = searchParams.get("error");
@@ -284,6 +287,20 @@ export function CustomerAuthForm({
                 {cartCount > 0
                   ? `Keranjang Anda (${cartCount} item) tetap tersimpan.`
                   : "Keranjang Anda tetap tersimpan setelah masuk."}
+              </span>
+            </div>
+          )}
+
+          {!isCheckoutFlow && isRxGuideFlow && (
+            <div className="mt-5 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200/70 dark:border-blue-500/20 text-slate-700 dark:text-slate-200 text-xs flex items-start gap-2.5">
+              <FileText
+                className="w-4 h-4 text-[#0B57D0] dark:text-blue-400 shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <span className="leading-relaxed">
+                {mode === "register"
+                  ? "Buat akun HopeCare terlebih dahulu. Setelah selesai, Anda akan langsung diarahkan ke Panduan Unggah Resep Online."
+                  : "Masuk ke akun HopeCare Anda untuk melanjutkan ke Panduan Unggah Resep Online."}
               </span>
             </div>
           )}

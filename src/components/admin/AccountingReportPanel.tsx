@@ -1046,6 +1046,13 @@ export function AccountingReportPanel({
             {activeTab === "income-statement" && (
               <IncomeStatementView
                 data={incomeStatement}
+                branchTitle={
+                  effectiveBranchId === "all"
+                    ? "Multi Cabang"
+                    : branches.find((b) => b.id === effectiveBranchId)?.shortName ||
+                      activeBranch?.shortName ||
+                      "Multi Cabang"
+                }
                 onOpenExpenseModal={openExpenseModal}
               />
             )}

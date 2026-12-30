@@ -7,6 +7,7 @@ import {
 } from "@/lib/accounting";
 import { generateJournalRef } from "@/lib/format";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const restockSchema = z.object({
   branchId: z.string().min(1),
@@ -68,89 +69,117 @@ export async function POST(request: NextRequest) {
     const totalCost = qty * buyPriceHpp;
     const journalRef = generateJournalRef("PBF", branch.code);
 
-    const result = await prisma.$transaction(async (tx) => {
-      const existingInv = await tx.branchInventory.findUnique({
-        where: { branchId_productId: { branchId, productId } },
-      });
-
-      let updatedInv;
-      if (existingInv) {
-        const totalUnits = existingInv.stockQty + qty;
-        const newAvgHpp =
-          totalUnits > 0
-            ? Math.round(
-                (existingInv.stockQty * existingInv.buyPriceHpp + qty * buyPriceHpp) /
-                  totalUnits
-              )
-            : buyPriceHpp;
-
-        updatedInv = await tx.branchInventory.update({
-          where: { id: existingInv.id },
-          data: {
-            stockQty: { increment: qty },
-            buyPriceHpp: newAvgHpp,
-            sellPrice: sellPrice ?? existingInv.sellPrice,
-            batchNo: batchNo ?? existingInv.batchNo,
-            expiredDate: expiredDate ?? existingInv.expiredDate,
-          },
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const existingInv = await tx.branchInventory.findUnique({
+          where: { branchId_productId: { branchId, productId } },
         });
-      } else {
-        updatedInv = await tx.branchInventory.create({
-          data: {
-            branchId,
-            productId,
-            stockQty: qty,
-            buyPriceHpp,
-            sellPrice: sellPrice ?? Math.round(buyPriceHpp * 1.35),
-            batchNo: batchNo ?? `${product.sku.slice(0, 4)}-NEW`,
-            expiredDate: expiredDate ?? "2028-12",
-          },
+
+        let updatedInv;
+        if (existingInv) {
+          const totalUnits = existingInv.stockQty + qty;
+          const newAvgHpp =
+            totalUnits > 0
+              ? Math.round(
+                  (existingInv.stockQty * existingInv.buyPriceHpp + qty * buyPriceHpp) /
+                    totalUnits
+                )
+              : buyPriceHpp;
+
+          updatedInv = await tx.branchInventory.update({
+            where: { id: existingInv.id },
+            data: {
+              stockQty: { increment: qty },
+              buyPriceHpp: newAvgHpp,
+              sellPrice: sellPrice ?? existingInv.sellPrice,
+              batchNo: batchNo ?? existingInv.batchNo,
+              expiredDate: expiredDate ?? existingInv.expiredDate,
+            },
+          });
+        } else {
+          updatedInv = await tx.branchInventory.create({
+            data: {
+              branchId,
+              productId,
+              stockQty: qty,
+              buyPriceHpp,
+              sellPrice: sellPrice ?? Math.round(buyPriceHpp * 1.35),
+              batchNo: batchNo ?? `${product.sku.slice(0, 4)}-NEW`,
+              expiredDate: expiredDate ?? "2028-12",
+            },
+          });
+        }
+
+        const journals = await postRestockPerpetualJournals(tx, {
+          journalRef,
+          branchId,
+          paymentMethod,
+          totalCost,
+          productName: product.name,
+          qty,
+          supplierName,
         });
-      }
 
-      const journals = await postRestockPerpetualJournals(tx, {
-        journalRef,
-        branchId,
-        paymentMethod,
-        totalCost,
-        productName: product.name,
-        qty,
-        supplierName,
-      });
-
-      await recordStockMovement(tx, {
-        branchId,
-        productId,
-        type: "RESTOCK",
-        qtyIn: qty,
-        unitCost: buyPriceHpp,
-        referenceId: journalRef,
-        notes: `Restock PBF: ${supplierName}`,
-        skipInventoryUpdate: true,
-      });
-
-      const vendorPurchase = await tx.vendorPurchase.create({
-        data: {
-          purchaseRef: journalRef,
+        await recordStockMovement(tx, {
           branchId,
           productId,
-          supplierName,
-          batchNo: batchNo ?? updatedInv.batchNo,
-          expiredDate: expiredDate ?? updatedInv.expiredDate,
-          qty,
-          unitBuyPrice: buyPriceHpp,
-          totalCost,
-          paymentMethod,
-          paidAmount: paymentMethod === "utang" ? 0 : totalCost,
-          paymentStatus: paymentMethod === "utang" ? "UNPAID" : "PAID",
-          refundStatus: "NONE",
-          createdBy: session.name,
-        },
-      });
+          type: "RESTOCK",
+          qtyIn: qty,
+          unitCost: buyPriceHpp,
+          referenceId: journalRef,
+          notes: `Restock PBF: ${supplierName}`,
+          skipInventoryUpdate: true,
+        });
 
-      return { inventory: updatedInv, journals, vendorPurchase };
-    },
-    { maxWait: 15000, timeout: 30000 }
+        const vendorPurchase = await tx.vendorPurchase.create({
+          data: {
+            purchaseRef: journalRef,
+            branchId,
+            productId,
+            supplierName,
+            batchNo: batchNo ?? updatedInv.batchNo,
+            expiredDate: expiredDate ?? updatedInv.expiredDate,
+            qty,
+            unitBuyPrice: buyPriceHpp,
+            totalCost,
+            paymentMethod,
+            paidAmount: paymentMethod === "utang" ? 0 : totalCost,
+            paymentStatus: paymentMethod === "utang" ? "UNPAID" : "PAID",
+            refundStatus: "NONE",
+            createdBy: session.name,
+          },
+        });
+
+        return {
+          inventory: updatedInv,
+          stockBefore: existingInv?.stockQty ?? 0,
+          journals,
+          vendorPurchase,
+        };
+      },
+      { maxWait: 15000, timeout: 30000 }
+    );
+
+    void recordSecurityLogServer(
+      {
+        module: "Inventori",
+        action: `Restock Stok ${product.name} (+${qty})`,
+        severity: "info",
+        actorName: session.name,
+        actorRole: session.role,
+        userId: session.userId,
+        metadata: {
+          journalRef,
+          produk: product.name,
+          cabang: branch.shortName,
+          stokSebelum: result.stockBefore,
+          stokSesudah: result.inventory.stockQty,
+          supplier: supplierName,
+          totalHpp: totalCost,
+          metodeBayar: paymentMethod,
+        },
+      },
+      request
     );
 
     return NextResponse.json(
@@ -158,7 +187,9 @@ export async function POST(request: NextRequest) {
         message: `Restock ${qty} unit ${product.name} berhasil dicatat dengan Auto-Jurnal (${journalRef})`,
         journalRef,
         totalCost,
-        ...result,
+        inventory: result.inventory,
+        journals: result.journals,
+        vendorPurchase: result.vendorPurchase,
       },
       { status: 201 }
     );

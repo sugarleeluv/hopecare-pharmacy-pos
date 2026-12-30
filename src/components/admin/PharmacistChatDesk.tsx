@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   MessageSquareText,
   Send,
@@ -22,6 +23,12 @@ import {
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR, formatFullDateTimeWIB } from "@/lib/format";
+import {
+  ADMIN_MODAL_BACKDROP_VARIANTS,
+  ADMIN_MODAL_CONTENT_VARIANTS,
+  ADMIN_SESSION_VARIANTS,
+  IOS_EASE,
+} from "@/lib/admin-motion";
 import {
   getPrescriptionStatusMeta,
   isPdfAttachmentUrl,
@@ -56,6 +63,7 @@ interface ConsultationDTO {
   branchId: string;
   customerName: string;
   customerPhone?: string | null;
+  customer?: { avatarUrl?: string | null } | null;
   mode: string;
   status: string;
   prescriptionImageUrl?: string | null;
@@ -91,30 +99,74 @@ function stripSipa(name?: string | null): string {
   return (name || "Apoteker").replace(/\s*\(SIPA[^)]*\)/gi, "").trim();
 }
 
+function getInitials(name: string): string {
+  const parts = (name || "Pasien").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "PA";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function hasRealConversation(c: ConsultationDTO): boolean {
+  return (
+    c.mode === "pharmacist_live" ||
+    c.messages.some((m) => m.sender === "user" || m.sender === "pharmacist")
+  );
+}
+
+function getLastChatPreview(c: ConsultationDTO): string {
+  const msgs = c.messages || [];
+  let msg: MessageDTO | undefined;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].sender !== "system" && msgs[i].sender !== "ai") {
+      msg = msgs[i];
+      break;
+    }
+  }
+  if (!msg) return "Belum ada pesan pasien";
+
+  const text = msg.content?.trim()
+    ? stripSipa(msg.content.trim())
+    : msg.recommendationItems?.length || msg.recommendedProduct
+    ? "Rekomendasi obat"
+    : msg.attachmentUrl
+    ? "Lampiran resep"
+    : "Pesan baru";
+
+  return msg.sender === "pharmacist" ? `Anda: ${text}` : text;
+}
+
 function formatCompactTimeWIB(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
+
+  const dateKey = getDateKeyWIB(iso);
   const now = new Date();
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
+  const todayKey = getDateKeyWIB(now.toISOString());
+  const yesterdayKey = getDateKeyWIB(new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString());
 
-  const time = new Intl.DateTimeFormat("id-ID", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
+  if (dateKey === todayKey) {
+    return new Intl.DateTimeFormat("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "Asia/Jakarta",
+    }).format(date);
+  }
+
+  if (dateKey === yesterdayKey) {
+    return "Yesterday";
+  }
+
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
     timeZone: "Asia/Jakarta",
-  }).format(date);
-
-  if (sameDay) return time;
-
-  const dayMonth = new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "short",
-    timeZone: "Asia/Jakarta",
-  }).format(date);
-  return `${dayMonth}, ${time}`;
+  }).formatToParts(date);
+  const day = parts.find((p) => p.type === "day")?.value ?? "";
+  const month = parts.find((p) => p.type === "month")?.value ?? "";
+  const year = parts.find((p) => p.type === "year")?.value ?? "";
+  return `${day}/${month}/${year}`;
 }
 
 function formatDateDividerWIB(iso: string): string {
@@ -276,7 +328,9 @@ export function PharmacistChatDesk({
       setConsultations(list);
 
       const rxList = list.filter(isPrescriptionSession);
-      const consultList = list.filter((c) => !isPrescriptionSession(c));
+      const consultList = list.filter(
+        (c) => !isPrescriptionSession(c) && hasRealConversation(c)
+      );
       onCountsChange?.({
         consultation: consultList.length,
         prescription: rxList.length,
@@ -319,7 +373,9 @@ export function PharmacistChatDesk({
   }, [products, rxProductId]);
 
   const visibleConsultations = consultations.filter((c) =>
-    mode === "prescriptions" ? isPrescriptionSession(c) : !isPrescriptionSession(c)
+    mode === "prescriptions"
+      ? isPrescriptionSession(c)
+      : !isPrescriptionSession(c) && hasRealConversation(c)
   );
 
   useEffect(() => {
@@ -482,46 +538,48 @@ export function PharmacistChatDesk({
     products[0] ||
     null;
 
-  // Deduplicate consecutive identical system handover messages
+  // Exclude AI bot messages & deduplicate consecutive identical system handover messages
   const dedupedMessages = activeSession
-    ? activeSession.messages.filter((m, idx, arr) => {
-        if (m.sender !== "system") return true;
-        const prev = idx > 0 ? arr[idx - 1] : null;
-        if (prev && prev.sender === "system" && prev.content.trim() === m.content.trim()) {
-          return false;
-        }
-        return true;
-      })
+    ? activeSession.messages
+        .filter((m) => m.sender !== "ai")
+        .filter((m, idx, arr) => {
+          if (m.sender !== "system") return true;
+          const prev = idx > 0 ? arr[idx - 1] : null;
+          if (prev && prev.sender === "system" && prev.content.trim() === m.content.trim()) {
+            return false;
+          }
+          return true;
+        })
     : [];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* LEFT: CLEAN PATIENT QUEUE WITH CIRCULAR UNREAD COUNTER */}
-      <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col h-[720px] overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h3 className="font-bold text-slate-900 text-base flex items-center">
+    <div className="w-full bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-row h-[calc(100dvh-148px)] min-h-[520px] max-h-[760px] overflow-hidden">
+      {/* LEFT: CLEAN WHATSAPP-STYLE PATIENT QUEUE (Always Side-by-Side) */}
+      <div className="w-[165px] sm:w-[225px] md:w-[235px] lg:w-[290px] xl:w-[320px] shrink-0 border-r border-slate-200/80 bg-white flex flex-col min-h-0 overflow-hidden">
+        <div className="px-3.5 sm:px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center">
               <span>Antrean</span>
-              <span className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#0B57D0] text-white text-xs font-bold tabular-nums">
+              <span className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-blue-50/90 text-blue-600 border border-blue-100/80 text-[11px] font-medium tabular-nums">
                 {visibleConsultations.length}
               </span>
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">
               {activeBranch?.shortName || "Cabang"} &middot; {visibleConsultations.length} sesi
             </p>
           </div>
           <button
             type="button"
             onClick={() => loadConsultations(false)}
-            className="w-8 h-8 rounded-full border border-slate-200 bg-[#F8FAFC] hover:bg-blue-50 text-slate-600 hover:text-[#0B57D0] flex items-center justify-center transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full border border-slate-200 bg-[#F8FAFC] hover:bg-blue-50 text-slate-600 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
             title="Refresh antrean"
             aria-label="Refresh antrean"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw strokeWidth={1.75} className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 space-y-2.5 bg-[#F8FAFC]/50">
+        <div className="flex-1 overflow-y-auto py-1 bg-white [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           {visibleConsultations.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-4 text-xs text-slate-400">
               <MessageSquareText className="w-8 h-8 text-slate-300 mb-2" />
@@ -533,50 +591,80 @@ export function PharmacistChatDesk({
             </div>
           ) : (
             visibleConsultations.map((c) => {
-              const lastMsg = c.messages[c.messages.length - 1];
               const isSelected = c.id === selectedId;
               const unreadCount = getUnreadCount(c);
               const badge = getQueueStatusBadge(c, mode);
-              const summaryText =
-                mode === "prescriptions"
-                  ? c.prescriptionNotes || lastMsg?.content || "Menunggu tinjauan resep dokter"
-                  : lastMsg?.content || "Sesi konsultasi baru";
+              const lastChatPreview = getLastChatPreview(c);
 
               return (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => handleSelectSession(c)}
-                  className={`w-full text-left rounded-xl p-4 transition-colors cursor-pointer ${
-                    isSelected
-                      ? "border-2 border-[#0B57D0] bg-[#0B57D0]/[0.04]"
-                      : "border border-slate-200 bg-white hover:bg-slate-50"
+                  className={`w-full text-left px-2.5 sm:px-3.5 py-2.5 transition-colors cursor-pointer flex items-center gap-2.5 sm:gap-3 ${
+                    isSelected ? "bg-blue-50/90" : "hover:bg-slate-50"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-sm text-slate-900 truncate">
-                      {c.customerName}
-                    </span>
-                    <span className="text-xs text-slate-500 shrink-0 tabular-nums">
-                      {formatCompactTimeWIB(c.updatedAt)}
-                    </span>
-                  </div>
-
-                  <div className="mt-1.5 flex items-center justify-between gap-2">
-                    <p className="text-xs text-slate-600 truncate">{summaryText}</p>
-                    {unreadCount > 0 && (
-                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#0B57D0] text-white text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">
-                        {unreadCount > 99 ? "99+" : unreadCount}
-                      </span>
+                  {/* Customer Profile Avatar */}
+                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-b from-[#2563EB] to-[#0B57D0] text-white flex items-center justify-center font-bold text-xs overflow-hidden shrink-0">
+                    {c.customer?.avatarUrl ? (
+                      <img
+                        src={c.customer.avatarUrl}
+                        alt={c.customerName}
+                        className="w-full h-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      getInitials(c.customerName)
                     )}
                   </div>
 
-                  <div className="mt-2.5 flex items-center gap-1.5">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badge.className}`}
-                    >
-                      {badge.label}
-                    </span>
+                  {/* Compact WhatsApp-Style 2-Line Body */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[13.5px] text-slate-900 truncate">
+                        {c.customerName}
+                      </span>
+                      <span
+                        className={`text-[11px] shrink-0 tabular-nums ${
+                          unreadCount > 0
+                            ? "text-[#16A34A] font-semibold"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        {formatCompactTimeWIB(c.updatedAt)}
+                      </span>
+                    </div>
+
+                    <div className="mt-0.5 flex items-center justify-between gap-2">
+                      <p
+                        className={`text-xs truncate ${
+                          unreadCount > 0
+                            ? "font-semibold text-slate-800"
+                            : "text-slate-500"
+                        }`}
+                      >
+                        {lastChatPreview}
+                      </p>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {mode === "prescriptions" && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                        )}
+                        {unreadCount > 0 && (
+                          <span
+                            aria-label={`${unreadCount} pesan belum dibaca`}
+                            title={`${unreadCount} pesan belum dibaca`}
+                            className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#25D366] text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 tabular-nums leading-none"
+                          >
+                            {unreadCount > 99 ? "99+" : unreadCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </button>
               );
@@ -586,9 +674,9 @@ export function PharmacistChatDesk({
       </div>
 
       {/* RIGHT: WORKSPACE (Chat Murni for Konsultasi | Verifikasi + Chat for Persetujuan Resep) */}
-      <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col h-[720px] overflow-hidden">
+      <div className="flex-1 min-w-0 bg-white flex flex-col min-h-0 overflow-hidden">
         {!activeSession ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-slate-400 gap-2 text-xs bg-[#F8FAFC]">
+          <div className="flex-1 flex flex-col items-center justify-center text-slate-400 gap-2 text-xs bg-[#F8FAFC] px-4 text-center">
             <MessageSquareText className="w-10 h-10 text-slate-300" />
             <span>
               {mode === "prescriptions"
@@ -597,23 +685,57 @@ export function PharmacistChatDesk({
             </span>
           </div>
         ) : (
-          <>
-            {mode === "prescriptions" && (
-              <>
-                {/* Top Workspace Header */}
-                <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-white">
-                  <h3 className="text-base font-bold text-slate-900 truncate">
-                    Sesi {activeSession.customerName} - Verifikasi &amp; Chat
-                  </h3>
-                  {activeBadge && (
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${activeBadge.className}`}
-                    >
-                      {activeBadge.label}
-                    </span>
+          <motion.div
+            key={`${mode}-${activeSession.id}`}
+            initial={{ opacity: 0.92, y: 3 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.09, ease: IOS_EASE }}
+            className="flex-1 flex flex-col min-h-0 overflow-hidden"
+          >
+            {/* HEADER SESI PASIEN (Paling Atas di Kedua Mode) */}
+            <div className="px-3.5 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2.5 sm:gap-3 bg-white shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-full bg-gradient-to-b from-[#2563EB] to-[#0B57D0] text-white flex items-center justify-center font-bold text-xs overflow-hidden shrink-0 shadow-[0_6px_14px_-4px_rgba(11,87,208,0.45),inset_0_2px_3px_rgba(255,255,255,0.4)]">
+                  {activeSession.customer?.avatarUrl ? (
+                    <img
+                      src={activeSession.customer.avatarUrl}
+                      alt={activeSession.customerName}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    getInitials(activeSession.customerName)
                   )}
                 </div>
+                <div className="min-w-0">
+                  <h4 className="font-semibold text-slate-900 text-sm truncate">
+                    {activeSession.customerName}
+                  </h4>
+                </div>
+              </div>
 
+              <div className="flex items-center gap-2 shrink-0">
+                {mode === "prescriptions" && activeBadge && (
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 ${activeBadge.className}`}
+                  >
+                    {activeBadge.label}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="px-2.5 sm:px-3.5 py-1.5 rounded-full border border-blue-100/80 bg-blue-50/90 hover:bg-blue-100/80 text-blue-600 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                >
+                  <Plus strokeWidth={1.75} className="w-3.5 h-3.5 text-blue-600" />
+                  <span className="hidden sm:inline">Rekomendasi Obat</span>
+                  <span className="sm:hidden">Obat</span>
+                </button>
+              </div>
+            </div>
+
+            {mode === "prescriptions" && (
+              <>
                 {/* PANEL ATAS — TINJAU RESEP DOKTER (Adaptif terhadap foto resep) */}
                 <div className="px-5 py-3.5 border-b border-slate-100 bg-[#F8FAFC]/60">
                   <p className="text-[11px] font-bold tracking-wider text-slate-500 uppercase mb-2">
@@ -625,16 +747,27 @@ export function PharmacistChatDesk({
                       <div className="w-full sm:w-32 shrink-0 flex flex-col">
                         <div className="relative w-full h-36 sm:h-32 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 group">
                           {isPdfAttachmentUrl(activeSession.prescriptionImageUrl) ? (
-                            <button
-                              type="button"
-                              onClick={openDetailModal}
-                              className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-600 hover:bg-slate-200/60 transition-colors cursor-pointer p-2 text-center"
-                            >
-                              <FileText className="w-7 h-7 text-[#0B57D0]" />
-                              <span className="text-[11px] font-semibold text-slate-800">
-                                Dokumen PDF
-                              </span>
-                            </button>
+                            <>
+                              <iframe
+                                src={`${activeSession.prescriptionImageUrl}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`}
+                                title="Pratinjau Dokumen PDF"
+                                className="w-full h-full border-0 bg-white pointer-events-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={openDetailModal}
+                                aria-label="Lihat pratinjau dokumen PDF"
+                                className="absolute inset-0 bg-transparent hover:bg-slate-900/5 transition-colors cursor-pointer"
+                              />
+                              <button
+                                type="button"
+                                onClick={openDetailModal}
+                                title="Lihat Detail Resep"
+                                className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/95 shadow-xs border border-slate-200 text-slate-700 hover:text-[#0B57D0] flex items-center justify-center transition-colors cursor-pointer"
+                              >
+                                <ZoomIn className="w-3.5 h-3.5" />
+                              </button>
+                            </>
                           ) : !imageLoadError ? (
                             <>
                               <img
@@ -680,18 +813,7 @@ export function PharmacistChatDesk({
                                 ? `Resep #${activeSession.rxCode}`
                                 : `Sesi #${activeSession.id.slice(0, 8).toUpperCase()}`}
                             </p>
-                            <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-700">
-                              {activeSession.deliveryMethod === "GOSEND" ? "GoSend" : "Pick Up"}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-700">
-                              {activeSession.paymentMethod === "CASH" ? "Cash / Tunai" : "QRIS"}
-                            </span>
                           </div>
-                          {activeSession.prescriptionNotes && (
-                            <p className="text-xs text-slate-500 mt-1 truncate">
-                              {activeSession.prescriptionNotes}
-                            </p>
-                          )}
                         </div>
 
                         <div className="flex items-center gap-2.5 shrink-0">
@@ -767,33 +889,6 @@ export function PharmacistChatDesk({
               </>
             )}
 
-            {/* HEADER SESI PASIEN */}
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-white">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-full bg-[#0B57D0] text-white flex items-center justify-center font-bold text-xs shrink-0">
-                  {activeSession.customerName.slice(0, 2).toUpperCase()}
-                </div>
-                <div className="min-w-0">
-                  <h4 className="font-semibold text-slate-900 text-sm truncate">
-                    {activeSession.customerName}
-                  </h4>
-                  <p className="text-xs text-emerald-600 font-medium flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
-                    <span>Sesi Aktif</span>
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setPickerOpen(true)}
-                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0B57D0] font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Rekomendasi Obat</span>
-              </button>
-            </div>
-
             {/* RIWAYAT CHAT (Scrollable, Deduplicated, Short Pharmacist Name without SIPA) */}
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3 bg-white">
               {dedupedMessages.map((m, idx) => {
@@ -814,7 +909,7 @@ export function PharmacistChatDesk({
                     <React.Fragment key={m.id}>
                       {dateDividerEl}
                       <div className="flex items-center justify-center py-0.5">
-                        <span className="px-3.5 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-medium text-center">
+                        <span className="px-3.5 py-1.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-semibold text-center shadow-[0_1px_3px_rgba(180,83,9,0.12)]">
                           {stripSipa(m.content)}
                         </span>
                       </div>
@@ -825,8 +920,6 @@ export function PharmacistChatDesk({
                 const isPharmacist = m.sender === "pharmacist";
                 const senderLabel = isPharmacist
                   ? stripSipa(activeBranch?.pharmacistName)
-                  : m.sender === "ai"
-                  ? "HopeCare AI"
                   : activeSession.customerName;
 
                 return (
@@ -944,17 +1037,29 @@ export function PharmacistChatDesk({
                 <span>Kirim</span>
               </button>
             </div>
-          </>
+          </motion.div>
         )}
       </div>
 
       {/* RX VERIFICATION MODAL (Approve / Perlu Diskusi / Tolak) */}
+      <AnimatePresence>
       {rxModalMode && activeSession && (
-        <div
+        <motion.div
+          key="rx-modal-backdrop"
+          variants={ADMIN_MODAL_BACKDROP_VARIANTS}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          transition={{ duration: 0.16, ease: IOS_EASE }}
           className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4"
           onClick={() => setRxModalMode(null)}
         >
-          <div
+          <motion.div
+            key="rx-modal-content"
+            variants={ADMIN_MODAL_CONTENT_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
             className="w-full max-w-lg max-h-[88vh] flex flex-col bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1212,17 +1317,30 @@ export function PharmacistChatDesk({
                 </div>
               )}
             </div>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* DETAIL RESEP MODAL (Preview + Zoom/Rotate Controls + Ringkasan Tanpa Harga) */}
+      <AnimatePresence>
       {detailModalOpen && activeSession && (
-        <div
+        <motion.div
+          key="detail-modal-backdrop"
+          variants={ADMIN_MODAL_BACKDROP_VARIANTS}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          transition={{ duration: 0.16, ease: IOS_EASE }}
           className="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
           onClick={() => setDetailModalOpen(false)}
         >
-          <div
+          <motion.div
+            key="detail-modal-content"
+            variants={ADMIN_MODAL_CONTENT_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
             className="w-full max-w-3xl max-h-[90vh] bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1451,17 +1569,30 @@ export function PharmacistChatDesk({
                 Tutup
               </button>
             </div>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* FULL-SCREEN PHOTO / PDF LIGHTBOX (for chat attachment thumbnails) */}
+      <AnimatePresence>
       {zoomImageUrl && (
-        <div
+        <motion.div
+          key="lightbox-backdrop"
+          variants={ADMIN_MODAL_BACKDROP_VARIANTS}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          transition={{ duration: 0.16, ease: IOS_EASE }}
           className="fixed inset-0 z-[60] bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setZoomImageUrl(null)}
         >
-          <div
+          <motion.div
+            key="lightbox-content"
+            variants={ADMIN_MODAL_CONTENT_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
             className="relative w-full max-w-3xl max-h-[90vh] bg-white rounded-2xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1505,9 +1636,10 @@ export function PharmacistChatDesk({
                 />
               )}
             </div>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       <PharmacistProductPickerModal
         open={pickerOpen}

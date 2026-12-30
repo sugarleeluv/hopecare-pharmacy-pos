@@ -44,7 +44,9 @@ async function detectPortalFromReferer(): Promise<"staff" | "customer" | undefin
     if (
       pathname.startsWith("/admin") ||
       pathname.startsWith("/staff") ||
-      pathname.startsWith("/laporan")
+      pathname.startsWith("/laporan") ||
+      pathname.startsWith("/log-keamanan") ||
+      pathname.startsWith("/owner")
     ) {
       return "staff";
     }

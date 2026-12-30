@@ -27,8 +27,8 @@ import {
 } from "@/components/ui/alert-dialog";
 
 const NAV_LINKS = [
-  { href: "/katalog", label: "Katalog" },
-  { href: "/lokasi", label: "Cabang" },
+  { href: "/katalog", label: "Katalog", matchPaths: ["/katalog"] },
+  { href: "/lokasi", label: "Cabang", matchPaths: ["/lokasi", "/cabang"] },
 ];
 
 export function CustomerNavbar() {
@@ -50,7 +50,14 @@ export function CustomerNavbar() {
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const accountDropdownRef = useRef<HTMLDivElement>(null);
 
-  const isHome = pathname === "/";
+  const isOverlayNav =
+    pathname === "/" ||
+    pathname === "/tentang" ||
+    pathname === "/faq" ||
+    pathname === "/kebijakan-privasi" ||
+    pathname === "/syarat-ketentuan";
+  const isCareersActive =
+    pathname === "/karier" || Boolean(pathname?.startsWith("/karier/"));
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -106,7 +113,7 @@ export function CustomerNavbar() {
     <>
       <header
         className={`${
-          isHome ? "fixed top-4 inset-x-0" : "sticky top-4 mt-4 mb-4"
+          isOverlayNav ? "fixed top-4 inset-x-0" : "sticky top-4 mt-4 mb-4"
         } z-40 px-4 sm:px-6 lg:px-8 print-hidden`}
       >
         <div className="max-w-7xl mx-auto rounded-full bg-white/95 dark:bg-[#11192B]/90 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.1] px-4 sm:px-5 lg:px-6 h-14 flex items-center justify-between gap-4 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.16)]">
@@ -114,6 +121,7 @@ export function CustomerNavbar() {
           <div className="flex items-center gap-5 lg:gap-7 min-w-0">
             <Link
               href="/"
+              prefetch={true}
               className="flex items-center gap-2.5 shrink-0 rounded-full pr-1"
             >
               <span className="w-8 h-8 rounded-full overflow-hidden bg-white border border-black/[0.08] flex items-center justify-center shrink-0">
@@ -133,28 +141,79 @@ export function CustomerNavbar() {
               className="hidden md:flex items-center gap-1 lg:gap-2"
             >
               {NAV_LINKS.map((item) => {
-                const active = pathname === item.href;
+                const active = item.matchPaths.includes(pathname || "");
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`min-h-[40px] px-3.5 rounded-full inline-flex items-center text-xs lg:text-[13px] font-medium whitespace-nowrap transition-colors duration-150 ${
+                    prefetch={true}
+                    className={`relative h-14 px-3.5 inline-flex items-center text-xs lg:text-[13px] whitespace-nowrap transition-colors duration-150 ${
                       active
-                        ? "bg-[var(--surface-subtle)] text-[var(--action-primary)] font-semibold"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]/70"
+                        ? "text-[#0B57D0] dark:text-blue-400 font-semibold"
+                        : "font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {item.label}
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-x-2.5 bottom-0 h-[2.5px] rounded-full bg-[#0B57D0] dark:bg-blue-400"
+                      />
+                    )}
                   </Link>
                 );
               })}
               <button
                 type="button"
                 onClick={() => openChat("pharmacist_live")}
-                className="min-h-[40px] px-3.5 rounded-full inline-flex items-center text-xs lg:text-[13px] font-medium whitespace-nowrap text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]/70 transition-colors duration-150"
+                className={`relative h-14 px-3.5 inline-flex items-center text-xs lg:text-[13px] whitespace-nowrap transition-colors duration-150 ${
+                  pathname === "/konsultasi"
+                    ? "text-[#0B57D0] dark:text-blue-400 font-semibold"
+                    : "font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
               >
                 Konsultasi
+                {pathname === "/konsultasi" && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-2.5 bottom-0 h-[2.5px] rounded-full bg-[#0B57D0] dark:bg-blue-400"
+                  />
+                )}
               </button>
+              <Link
+                href="/tentang"
+                prefetch={true}
+                className={`relative h-14 px-3.5 inline-flex items-center text-xs lg:text-[13px] whitespace-nowrap transition-colors duration-150 ${
+                  pathname === "/tentang"
+                    ? "text-[#0B57D0] dark:text-blue-400 font-semibold"
+                    : "font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Tentang
+                {pathname === "/tentang" && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-2.5 bottom-0 h-[2.5px] rounded-full bg-[#0B57D0] dark:bg-blue-400"
+                  />
+                )}
+              </Link>
+              <Link
+                href="/karier"
+                prefetch={true}
+                className={`relative h-14 px-3.5 inline-flex items-center text-xs lg:text-[13px] whitespace-nowrap transition-colors duration-150 ${
+                  isCareersActive
+                    ? "text-[#0B57D0] dark:text-blue-400 font-semibold"
+                    : "font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Karier
+                {isCareersActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-2.5 bottom-0 h-[2.5px] rounded-full bg-[#0B57D0] dark:bg-blue-400"
+                  />
+                )}
+              </Link>
             </nav>
           </div>
 
@@ -346,26 +405,59 @@ export function CustomerNavbar() {
             </div>
 
             <nav aria-label="Menu mobile" className="flex flex-col gap-1">
-              {NAV_LINKS.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="min-h-[44px] px-3 rounded-xl flex items-center text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
-                >
-                  {item.label}
-                </Link>
-              ))}
+              {NAV_LINKS.map((item) => {
+                const active = item.matchPaths.includes(pathname || "");
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`min-h-[44px] px-3 rounded-xl flex items-center text-sm hover:bg-[var(--surface-subtle)] ${
+                      active
+                        ? "font-semibold text-[#0B57D0] dark:text-blue-400 bg-blue-50/70 dark:bg-blue-500/10"
+                        : "font-medium text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   openChat("pharmacist_live");
                 }}
-                className="min-h-[44px] px-3 rounded-xl flex items-center text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] text-left"
+                className={`min-h-[44px] px-3 rounded-xl flex items-center text-sm hover:bg-[var(--surface-subtle)] text-left ${
+                  pathname === "/konsultasi"
+                    ? "font-semibold text-[#0B57D0] dark:text-blue-400 bg-blue-50/70 dark:bg-blue-500/10"
+                    : "font-medium text-[var(--text-primary)]"
+                }`}
               >
                 Konsultasi
               </button>
+              <Link
+                href="/tentang"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`min-h-[44px] px-3 rounded-xl flex items-center text-sm hover:bg-[var(--surface-subtle)] ${
+                  pathname === "/tentang"
+                    ? "font-semibold text-[#0B57D0] dark:text-blue-400 bg-blue-50/70 dark:bg-blue-500/10"
+                    : "font-medium text-[var(--text-primary)]"
+                }`}
+              >
+                Tentang
+              </Link>
+              <Link
+                href="/karier"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`min-h-[44px] px-3 rounded-xl flex items-center text-sm hover:bg-[var(--surface-subtle)] ${
+                  isCareersActive
+                    ? "font-semibold text-[#0B57D0] dark:text-blue-400 bg-blue-50/70 dark:bg-blue-500/10"
+                    : "font-medium text-[var(--text-primary)]"
+                }`}
+              >
+                Karier
+              </Link>
             </nav>
 
             {!customerUser && (

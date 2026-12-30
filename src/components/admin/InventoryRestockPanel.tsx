@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { LayoutGroup, motion } from "framer-motion";
 import {
   PackagePlus,
   Search,
@@ -13,9 +14,14 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
+  Wallet,
+  Boxes,
+  Package,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR } from "@/lib/format";
+import { IOS_SPRING_PILL } from "@/lib/admin-motion";
+import { AdminClayKpiCard } from "./AdminClayKpiCard";
 
 interface VendorRefundDTO {
   id: string;
@@ -87,11 +93,15 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const [activeTab, setActiveTab] = useState<"inventory" | "purchases">("inventory");
   const [vendorPurchases, setVendorPurchases] = useState<VendorPurchaseDTO[]>([]);
   const [loadingPurchases, setLoadingPurchases] = useState(false);
-  const [scopeBranch, setScopeBranch] = useState<string>("active");
+  const [scopeBranch, setScopeBranch] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [stockStatusFilter, setStockStatusFilter] = useState<"all" | "low" | "out">(
     "all"
   );
+  const [classificationFilter, setClassificationFilter] = useState<
+    "all" | "bebas" | "bebas_terbatas" | "keras"
+  >("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [rows, setRows] = useState<InventoryRowDTO[]>([]);
   const [branchInventoriesForModal, setBranchInventoriesForModal] = useState<
     InventoryRowDTO[]
@@ -122,8 +132,9 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const [rejectNote, setRejectNote] = useState("");
   const [submittingRefund, setSubmittingRefund] = useState(false);
 
-  const effectiveBranchId =
-    scopeBranch === "all" ? "all" : activeBranch?.id ?? "all";
+  const effectiveBranchId = isSuperAdmin
+    ? scopeBranch
+    : activeBranch?.id ?? "all";
 
   const loadInventories = useCallback(async () => {
     if (!effectiveBranchId) return;
@@ -147,7 +158,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     if (!effectiveBranchId) return;
     setLoadingPurchases(true);
     try {
-      const qs = effectiveBranchId !== "ALL" ? `?branchId=${encodeURIComponent(effectiveBranchId)}` : "";
+      const qs = effectiveBranchId !== "all" ? `?branchId=${encodeURIComponent(effectiveBranchId)}` : "";
       const res = await fetch(`/api/admin/vendor-purchases${qs}`, { cache: "no-store" });
       const data = await res.json();
       if (res.ok && data.purchases) {
@@ -183,7 +194,12 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   }, []);
 
   const openRestockForRow = async (row?: InventoryRowDTO) => {
-    const resolvedBranchId = row?.branchId || activeBranch?.id || branches[0]?.id || "";
+    const resolvedBranchId =
+      row?.branchId ||
+      (scopeBranch !== "all" ? scopeBranch : "") ||
+      activeBranch?.id ||
+      branches[0]?.id ||
+      "";
     setTargetBranchId(resolvedBranchId);
     await loadModalCatalog(resolvedBranchId);
 
@@ -374,119 +390,213 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     return Array.from(new Map(sourceList.map((r) => [r.productId, r])).values());
   }, [branchInventoriesForModal, rows]);
 
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const row of rows) {
+      if (row.category) set.add(row.category);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "id"));
+  }, [rows]);
+
+  const hasActiveInventoryFilter =
+    Boolean(search.trim()) ||
+    stockStatusFilter !== "all" ||
+    classificationFilter !== "all" ||
+    categoryFilter !== "all" ||
+    (isSuperAdmin && scopeBranch !== "all");
+
+  const handleResetInventoryFilters = () => {
+    setSearch("");
+    setStockStatusFilter("all");
+    setClassificationFilter("all");
+    setCategoryFilter("all");
+    if (isSuperAdmin) setScopeBranch("all");
+  };
+
   const displayedRows = useMemo(() => {
-    if (stockStatusFilter === "out") {
-      return rows.filter((r) => r.stockQty <= 0);
-    }
-    if (stockStatusFilter === "low") {
-      return rows.filter((r) => r.stockQty > 0 && r.isLowStock);
-    }
-    return rows;
-  }, [rows, stockStatusFilter]);
+    return rows.filter((r) => {
+      if (stockStatusFilter === "out" && r.stockQty > 0) return false;
+      if (stockStatusFilter === "low" && !(r.stockQty > 0 && r.isLowStock)) return false;
+      if (
+        classificationFilter !== "all" &&
+        r.drugClassification !== classificationFilter
+      ) {
+        return false;
+      }
+      if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
+      return true;
+    });
+  }, [rows, stockStatusFilter, classificationFilter, categoryFilter]);
 
   return (
     <div className="space-y-5">
-      {/* Compact Toolbar + KPI Cards */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          {isSuperAdmin && (
-            <select
-              value={scopeBranch}
-              onChange={(e) => setScopeBranch(e.target.value)}
-              className="text-xs px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 font-semibold focus:outline-none focus:border-[#0B57D0]"
-            >
-              <option value="active">Cabang {activeBranch?.shortName}</option>
-              <option value="all">Semua Cabang</option>
-            </select>
-          )}
+      {/* Sub-Tabs: Soft Pill Segmented Control */}
+      <LayoutGroup id="inventory-subtabs">
+        <div
+          role="tablist"
+          aria-label="Navigasi Inventori"
+          className="inline-flex w-fit flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-white/90 p-1 shadow-none"
+        >
+          {(
+            [
+              {
+                id: "inventory",
+                label: `Stok & Inventori Cabang (${displayedRows.length})`,
+                icon: Boxes,
+              },
+              {
+                id: "purchases",
+                label: `Pembelian Vendor & Refund (${vendorPurchases.length})`,
+                icon: Package,
+                hasPending: vendorPurchases.some(
+                  (p) => p.refundStatus === "PENDING_REFUND_APPROVAL"
+                ),
+              },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            const hasPending = "hasPending" in tab && tab.hasPending;
+            return (
+              <motion.button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                whileTap={{ scale: 0.975 }}
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs whitespace-nowrap transition-colors cursor-pointer ${
+                  isActive
+                    ? "text-blue-600 font-medium"
+                    : "text-slate-600 font-normal hover:bg-slate-100/70 hover:text-slate-900"
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="inventory-subtab-pill"
+                    transition={IOS_SPRING_PILL}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full bg-blue-50/90 border border-blue-100/80 shadow-none pointer-events-none"
+                  />
+                )}
+                <Icon
+                  strokeWidth={1.75}
+                  className={`relative z-10 w-3.5 h-3.5 shrink-0 ${
+                    isActive ? "text-blue-600" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="relative z-10">{tab.label}</span>
+                {hasPending && (
+                  <span className="relative z-10 px-1.5 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-800 border border-amber-200/80 font-medium">
+                    Pending
+                  </span>
+                )}
+              </motion.button>
+            );
+          })}
         </div>
-
-        {canRestock && (
-          <button
-            type="button"
-            onClick={() => openRestockForRow()}
-            className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold text-xs transition flex items-center gap-1.5 cursor-pointer"
-          >
-            <PackagePlus className="w-4 h-4" />
-            <span>Restock Stok</span>
-          </button>
-        )}
-      </div>
+      </LayoutGroup>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/80">
-          <span className="text-xs text-slate-500">Valuasi Persediaan</span>
-          <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
-            {formatIDR(kpi.totalValuation)}
-          </div>
-        </div>
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/80">
-          <span className="text-xs text-slate-500">Total SKU</span>
-          <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums">
-            {kpi.totalSku}
-          </div>
-        </div>
-        <div className="p-4 bg-white rounded-2xl border border-slate-200/80">
-          <span className="text-xs text-slate-500 flex items-center gap-1">
-            <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
-            Stok Menipis
-          </span>
-          <div className="mt-1 text-xl font-bold text-rose-600 tabular-nums">
-            {kpi.lowStockCount} Produk
-          </div>
-        </div>
-      </div>
-
-      {/* Sub-Tabs: Stok vs Riwayat Pembelian Vendor */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab("inventory")}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
-            activeTab === "inventory"
-              ? "bg-[#0B57D0] text-white"
-              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-          }`}
-        >
-          Stok & Inventori Cabang ({rows.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("purchases")}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${
-            activeTab === "purchases"
-              ? "bg-[#0B57D0] text-white"
-              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-          }`}
-        >
-          <span>Pembelian Vendor & Refund ({vendorPurchases.length})</span>
-          {vendorPurchases.some((p) => p.refundStatus === "PENDING_REFUND_APPROVAL") && (
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-400 text-amber-950 font-extrabold">
-              Pending
-            </span>
-          )}
-        </button>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
+        <AdminClayKpiCard
+          label="Valuasi Persediaan"
+          value={formatIDR(kpi.totalValuation)}
+          variant="ice"
+          icon={<Wallet className="w-4 h-4" />}
+        />
+        <AdminClayKpiCard
+          label="Total SKU"
+          value={kpi.totalSku}
+          variant="royal"
+          icon={<Boxes className="w-4 h-4" />}
+        />
+        <AdminClayKpiCard
+          label="Stok Menipis"
+          value={`${kpi.lowStockCount} Produk`}
+          variant="navy"
+          icon={<AlertTriangle className="w-4 h-4" />}
+        />
       </div>
 
       {activeTab === "inventory" ? (
       <>
-      {/* Inventory Table */}
+      {/* Unified Table Card (Odoo-Lite Toolbar + Table) */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[220px] max-w-sm">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama obat, SKU, atau nomor batch..."
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-[#F8FAFC] focus:outline-none focus:ring-1 focus:ring-[#0B57D0]/30 border border-slate-200 text-slate-900"
-            />
+        <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {canRestock && (
+              <button
+                type="button"
+                onClick={() => openRestockForRow()}
+                className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition"
+              >
+                <PackagePlus className="w-3.5 h-3.5" />
+                <span>Restock Stok</span>
+              </button>
+            )}
+
+            <div className="relative w-52 sm:w-60">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari obat, SKU, nomor batch..."
+                className="w-full pl-8 pr-3 py-2 text-xs rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
+              />
+            </div>
+
+            {isSuperAdmin && (
+              <select
+                value={scopeBranch}
+                onChange={(e) => setScopeBranch(e.target.value)}
+                aria-label="Filter Cabang"
+                className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0B57D0] cursor-pointer"
+              >
+                <option value="all">Semua Cabang ({branches.length})</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.shortName}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              value={classificationFilter}
+              onChange={(e) =>
+                setClassificationFilter(
+                  e.target.value as "all" | "bebas" | "bebas_terbatas" | "keras"
+                )
+              }
+              aria-label="Filter Golongan Obat"
+              className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#0B57D0] cursor-pointer"
+            >
+              <option value="all">Semua Golongan</option>
+              <option value="bebas">Bebas</option>
+              <option value="bebas_terbatas">Terbatas</option>
+              <option value="keras">Keras (Rx)</option>
+            </select>
+
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              aria-label="Filter Kategori"
+              className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#0B57D0] cursor-pointer"
+            >
+              <option value="all">Semua Kategori</option>
+              {availableCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="inline-flex items-center gap-1 p-1 bg-[#F8FAFC] rounded-xl border border-slate-200 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 p-1 bg-white rounded-full border border-slate-200/80 text-[11px]">
               {[
                 { key: "all", label: "Semua" },
                 { key: "low", label: "Stok Menipis" },
@@ -498,10 +608,10 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                   onClick={() =>
                     setStockStatusFilter(opt.key as "all" | "low" | "out")
                   }
-                  className={`px-2.5 py-1 rounded-lg font-semibold transition ${
+                  className={`px-3 py-1 rounded-full transition cursor-pointer ${
                     stockStatusFilter === opt.key
-                      ? "bg-[#0B57D0] text-white"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
+                      : "text-slate-600 font-normal border border-transparent hover:bg-slate-100/70 hover:text-slate-900"
                   }`}
                 >
                   {opt.label}
@@ -509,23 +619,34 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               ))}
             </div>
 
+            {hasActiveInventoryFilter && (
+              <button
+                type="button"
+                onClick={handleResetInventoryFilters}
+                className="px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 text-slate-600 hover:text-[#0B57D0] font-semibold text-xs inline-flex items-center gap-1 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={loadInventories}
-              className="p-2 rounded-xl bg-[#F8FAFC] hover:bg-[#EBF2FF] text-[#0B57D0] transition"
+              className="p-2 rounded-xl bg-[#F8FAFC] hover:bg-[#EBF2FF] border border-slate-200 text-[#0B57D0] transition cursor-pointer"
               title="Refresh stok"
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             </button>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="w-full overflow-x-auto admin-thin-scroll">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#F8FAFC] text-slate-900 font-bold uppercase tracking-wider text-[11px] border-b border-slate-200">
+            <thead className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
               <tr>
                 <th className="p-3.5">SKU &amp; Nama Obat</th>
-                {scopeBranch === "all" && <th className="p-3.5">Cabang</th>}
+                {effectiveBranchId === "all" && <th className="p-3.5">Cabang</th>}
                 <th className="p-3.5">Golongan</th>
                 <th className="p-3.5">No. Batch</th>
                 <th className="p-3.5">Exp. Date</th>
@@ -545,7 +666,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                       {r.sku} &bull; {r.brand}
                     </span>
                   </td>
-                  {scopeBranch === "all" && (
+                  {effectiveBranchId === "all" && (
                     <td className="p-3.5 font-semibold text-[#0B57D0]">{r.branchShortName}</td>
                   )}
                   <td className="p-3.5">
@@ -632,29 +753,53 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       </>
       ) : (
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/70">
-          <div>
-            <h4 className="text-sm font-bold text-slate-900">
-              Riwayat Pembelian dari Vendor (PBF) & Pengajuan Refund
-            </h4>
-            <p className="text-xs text-slate-500">
-              Retur/refund hanya berlaku untuk transaksi pembelian dari vendor dan memerlukan approval admin.
-            </p>
+        <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {canRestock && (
+              <button
+                type="button"
+                onClick={() => openRestockForRow()}
+                className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition"
+              >
+                <PackagePlus className="w-3.5 h-3.5" />
+                <span>Restock Stok</span>
+              </button>
+            )}
+            {isSuperAdmin && (
+              <select
+                value={scopeBranch}
+                onChange={(e) => setScopeBranch(e.target.value)}
+                aria-label="Filter Cabang Pembelian"
+                className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0B57D0] cursor-pointer"
+              >
+                <option value="all">Semua Cabang ({branches.length})</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.shortName}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="pl-1">
+              <h4 className="text-xs font-bold text-slate-900">
+                Riwayat Pembelian Vendor (PBF) &amp; Refund
+              </h4>
+            </div>
           </div>
           <button
             type="button"
             onClick={loadVendorPurchases}
-            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-[#0B57D0] cursor-pointer transition"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingPurchases ? "animate-spin" : ""}`} />
-            Refresh
+            <span>Refresh</span>
           </button>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="w-full overflow-x-auto admin-thin-scroll">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#F8FAFC] border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500 tracking-wider">
+              <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                 <th className="py-3 px-4">Ref / Tanggal</th>
                 <th className="py-3 px-4">Produk & Vendor</th>
                 <th className="py-3 px-4">Cabang</th>

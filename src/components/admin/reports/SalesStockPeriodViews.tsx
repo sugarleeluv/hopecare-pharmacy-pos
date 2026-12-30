@@ -132,7 +132,7 @@ export function SalesSummaryView({
           {subTab === "branch" && (
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#0B57D0] text-white">
+                <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                   <th className="text-left px-4 py-3 font-semibold">Cabang</th>
                   <th className="text-right px-4 py-3 font-semibold">Transaksi</th>
                   <th className="text-right px-4 py-3 font-semibold">Omzet Bruto</th>
@@ -182,7 +182,7 @@ export function SalesSummaryView({
           {subTab === "cashier" && (
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#0B57D0] text-white">
+                <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                   <th className="text-left px-4 py-3 font-semibold">Nama Kasir / Kanal</th>
                   <th className="text-right px-4 py-3 font-semibold">Jumlah Transaksi</th>
                   <th className="text-right px-4 py-3 font-semibold">Omzet Bruto</th>
@@ -219,7 +219,7 @@ export function SalesSummaryView({
           {subTab === "payment" && (
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#0B57D0] text-white">
+                <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                   <th className="text-left px-4 py-3 font-semibold">Metode Pembayaran</th>
                   <th className="text-right px-4 py-3 font-semibold">Jumlah Transaksi</th>
                   <th className="text-right px-4 py-3 font-semibold">Omzet Bruto</th>
@@ -248,7 +248,7 @@ export function SalesSummaryView({
           {subTab === "classification" && (
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#0B57D0] text-white">
+                <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                   <th className="text-left px-4 py-3 font-semibold">Golongan Obat / Produk</th>
                   <th className="text-right px-4 py-3 font-semibold">Unit Terjual</th>
                   <th className="text-right px-4 py-3 font-semibold">Penjualan Bruto</th>
@@ -389,7 +389,7 @@ export function StockAndCardView({
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-[#0B57D0] text-white">
+                  <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                     <th className="text-left px-4 py-3 font-semibold">Cabang</th>
                     <th className="text-left px-4 py-3 font-semibold">SKU &amp; Nama Produk</th>
                     <th className="text-left px-4 py-3 font-semibold">Batch &amp; Exp</th>
@@ -483,7 +483,7 @@ export function StockAndCardView({
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#0B57D0] text-white">
+                <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                   <th className="text-left px-4 py-3 font-semibold">Tanggal</th>
                   <th className="text-left px-4 py-3 font-semibold">Cabang</th>
                   <th className="text-left px-4 py-3 font-semibold">Tipe Mutasi</th>
@@ -712,7 +712,7 @@ export function PeriodsAndCorrectionView({
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="bg-[#0B57D0] text-white">
+              <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                 <th className="text-left px-4 py-3 font-semibold">Periode Bulan</th>
                 <th className="text-left px-4 py-3 font-semibold">Cabang</th>
                 <th className="text-center px-4 py-3 font-semibold">Status</th>

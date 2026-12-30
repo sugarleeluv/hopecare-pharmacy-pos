@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { LayoutGroup, motion } from "framer-motion";
 import * as XLSX from "xlsx";
 import {
   TrendingUp,
@@ -12,12 +13,16 @@ import {
   Printer,
   Loader2,
   Search,
-  History,
+  Wallet,
 } from "lucide-react";
+import { AdminClayKpiCard } from "./AdminClayKpiCard";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR } from "@/lib/format";
+import {
+  ADMIN_PANEL_TRANSITION,
+  IOS_SPRING_PILL,
+} from "@/lib/admin-motion";
 import { exportCorporateReportPdf } from "@/lib/pdf-report";
-import { TransactionHistoryReportPanel } from "./TransactionHistoryReportPanel";
 import type {
   BalanceSheetResponse,
   IncomeStatementResponse,
@@ -30,7 +35,6 @@ import {
 } from "./reports/AccountingStatementViews";
 
 type SakEmkmTab =
-  | "transaction-history"
   | "income-statement"
   | "balance-sheet"
   | "trial-balance"
@@ -167,6 +171,13 @@ export function FinancialReportsSakEmkmPanel({
       : branches.find((b) => b.id === branchFilter)?.name ||
         activeBranch?.name ||
         "HopeCare Apotek";
+
+  const incomeStatementBranchTitle =
+    branchFilter === "all"
+      ? "Multi Cabang"
+      : branches.find((b) => b.id === branchFilter)?.shortName ||
+        activeBranch?.shortName ||
+        "Multi Cabang";
 
   const branchAddress =
     branchFilter === "all"
@@ -472,12 +483,51 @@ export function FinancialReportsSakEmkmPanel({
 
   return (
     <div className="space-y-5">
-      {/* Tab Laporan (Histori Transaksi + 4 Laporan SAK EMKM) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Header Atas: Judul + Tombol Aksi Ekspor/Cetak (Di atas tab laporan) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+            Laporan Keuangan
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Laporan keuangan standar SAK EMKM PT HopeCare Farma Indonesia
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Ekspor Excel (.xlsx)</span>
+          </button>
+          <button
+            type="button"
+            disabled={exportingPdf}
+            onClick={handleExportPdf}
+            className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+          >
+            {exportingPdf ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Printer className="w-3.5 h-3.5" />
+            )}
+            <span>Cetak PDF A4</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Tab Laporan (4 Laporan SAK EMKM) with Soft Pill Segmented Control */}
+      <LayoutGroup id="sak-emkm-tabs">
+        <div
+          role="tablist"
+          aria-label="Navigasi Laporan Keuangan"
+          className="inline-flex w-fit flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-white/90 p-1 shadow-none"
+        >
           {(
             [
-              { id: "transaction-history", label: "Histori Transaksi", icon: History },
               { id: "income-statement", label: "Laba Rugi", icon: TrendingUp },
               { id: "balance-sheet", label: "Posisi Keuangan (Neraca)", icon: Landmark },
               { id: "trial-balance", label: "Neraca Saldo", icon: Scale },
@@ -487,55 +537,42 @@ export function FinancialReportsSakEmkmPanel({
             const Icon = t.icon;
             const active = activeTab === t.id;
             return (
-              <button
+              <motion.button
                 key={t.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
+                whileTap={{ scale: 0.975 }}
                 onClick={() => setActiveTab(t.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                className={`relative inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs whitespace-nowrap transition-colors cursor-pointer ${
                   active
-                    ? "bg-[#0B57D0] text-white"
-                    : "bg-[#F8FAFC] text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                    ? "text-blue-600 font-medium"
+                    : "text-slate-600 font-normal hover:bg-slate-100/70 hover:text-slate-900"
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{t.label}</span>
-              </button>
+                {active && (
+                  <motion.span
+                    layoutId="sak-emkm-tab-pill"
+                    transition={IOS_SPRING_PILL}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full bg-blue-50/90 border border-blue-100/80 shadow-none pointer-events-none"
+                  />
+                )}
+                <Icon
+                  strokeWidth={1.75}
+                  className={`relative z-10 w-3.5 h-3.5 shrink-0 ${
+                    active ? "text-blue-600" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="relative z-10">{t.label}</span>
+              </motion.button>
             );
           })}
         </div>
+      </LayoutGroup>
 
-        {activeTab !== "transaction-history" && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Ekspor Excel (.xlsx)</span>
-            </button>
-            <button
-              type="button"
-              disabled={exportingPdf}
-              onClick={handleExportPdf}
-              className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-            >
-              {exportingPdf ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Printer className="w-3.5 h-3.5" />
-              )}
-              <span>Cetak PDF A4</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {activeTab === "transaction-history" ? (
-        <TransactionHistoryReportPanel refreshSignal={refreshSignal} />
-      ) : (
-        <>
-          {/* Filter Bar: Cabang, Mode Periode (Bulan, Rentang, Tanggal, Tahun), Tampilkan & Segarkan */}
+      {/* Filter Bar: Cabang, Mode Periode (Bulan, Rentang, Tanggal, Tahun), Tampilkan & Segarkan */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-end gap-3 text-xs">
         <div>
           <label className="text-[11px] font-semibold text-slate-500 block mb-1">Cabang</label>
@@ -669,28 +706,34 @@ export function FinancialReportsSakEmkmPanel({
       </div>
 
       {/* Report Content */}
-      {loading ? (
+      {loading && !incomeStatement && !balanceSheet && !trialBalance ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0]" />
           <span>Menyusun Laporan Keuangan SAK EMKM...</span>
         </div>
       ) : (
-        <>
-          {activeTab === "income-statement" && incomeStatement && (
-            <IncomeStatementView
-              data={incomeStatement}
-              onOpenExpenseModal={() =>
-                showToast("Catat beban operasional melalui menu Akuntansi → Pintasan Kas", "info")
-              }
-            />
-          )}
-          {activeTab === "balance-sheet" && balanceSheet && (
-            <BalanceSheetView data={balanceSheet} />
-          )}
-          {activeTab === "trial-balance" && trialBalance && (
-            <TrialBalanceView data={trialBalance} />
-          )}
-          {activeTab === "calk" && (
+        <motion.div
+          key={activeTab}
+          initial={{ opacity: 0.92, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={ADMIN_PANEL_TRANSITION}
+        >
+            {activeTab === "income-statement" && incomeStatement && (
+              <IncomeStatementView
+                data={incomeStatement}
+                branchTitle={incomeStatementBranchTitle}
+                onOpenExpenseModal={() =>
+                  showToast("Catat beban operasional melalui menu Akuntansi → Pintasan Kas", "info")
+                }
+              />
+            )}
+            {activeTab === "balance-sheet" && balanceSheet && (
+              <BalanceSheetView data={balanceSheet} />
+            )}
+            {activeTab === "trial-balance" && trialBalance && (
+              <TrialBalanceView data={trialBalance} />
+            )}
+            {activeTab === "calk" && (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6 text-xs text-slate-700">
               <div className="border-b border-slate-200 pb-4">
                 <h2 className="text-base font-bold text-slate-900">
@@ -752,38 +795,36 @@ export function FinancialReportsSakEmkmPanel({
                 <h3 className="font-bold text-slate-900 text-sm">
                   4. Rincian Pos Utama Laporan Keuangan
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200">
-                    <span className="text-[11px] text-slate-500 block">Total Aset</span>
-                    <span className="text-base font-bold text-slate-900 tabular-nums">
-                      {formatIDR(balanceSheet?.totals.totalAssets ?? 0)}
-                    </span>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200">
-                    <span className="text-[11px] text-slate-500 block">Total Liabilitas</span>
-                    <span className="text-base font-bold text-slate-900 tabular-nums">
-                      {formatIDR(balanceSheet?.totals.totalLiabilities ?? 0)}
-                    </span>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200">
-                    <span className="text-[11px] text-slate-500 block">Penjualan Bersih</span>
-                    <span className="text-base font-bold text-[#0B57D0] tabular-nums">
-                      {formatIDR(incomeStatement?.statement.netSales ?? 0)}
-                    </span>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200">
-                    <span className="text-[11px] text-slate-500 block">Laba Bersih</span>
-                    <span className="text-base font-bold text-emerald-700 tabular-nums">
-                      {formatIDR(incomeStatement?.statement.netProfit ?? 0)}
-                    </span>
-                  </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+                  <AdminClayKpiCard
+                    label="Total Aset"
+                    value={formatIDR(balanceSheet?.totals.totalAssets ?? 0)}
+                    variant="ice"
+                    icon={<Landmark className="w-4 h-4" />}
+                  />
+                  <AdminClayKpiCard
+                    label="Total Liabilitas"
+                    value={formatIDR(balanceSheet?.totals.totalLiabilities ?? 0)}
+                    variant="royal"
+                    icon={<Scale className="w-4 h-4" />}
+                  />
+                  <AdminClayKpiCard
+                    label="Penjualan Bersih"
+                    value={formatIDR(incomeStatement?.statement.netSales ?? 0)}
+                    variant="royal"
+                    icon={<TrendingUp className="w-4 h-4" />}
+                  />
+                  <AdminClayKpiCard
+                    label="Laba Bersih"
+                    value={formatIDR(incomeStatement?.statement.netProfit ?? 0)}
+                    variant="navy"
+                    icon={<Wallet className="w-4 h-4" />}
+                  />
                 </div>
               </section>
             </div>
           )}
-        </>
-      )}
-        </>
+        </motion.div>
       )}
     </div>
   );

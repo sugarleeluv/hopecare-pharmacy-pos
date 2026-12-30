@@ -220,21 +220,9 @@ export function CloseShiftModal({
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-600">+ Penjualan Tunai (1-101)</span>
+            <span className="text-slate-600">+ Penjualan Tunai</span>
             <span className="font-semibold text-emerald-700 tabular-nums">
               +{formatIDR(breakdown.cashSales)}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-slate-600">+ Pelunasan Piutang Tunai</span>
-            <span className="font-semibold text-emerald-700 tabular-nums">
-              +{formatIDR(breakdown.cashReceivablePayments)}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-slate-600">- Retur Penjualan Tunai</span>
-            <span className="font-semibold text-rose-600 tabular-nums">
-              -{formatIDR(breakdown.cashReturns)}
             </span>
           </div>
           <div className="flex justify-between pt-2 border-t border-slate-200 font-bold text-sm text-slate-900">
@@ -259,34 +247,42 @@ export function CloseShiftModal({
           </div>
 
           <div
-            className={`p-3 rounded-xl border flex items-center justify-between ${
+            className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 ${
               variance === 0
-                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                : "bg-amber-50 border-amber-200 text-amber-900"
+                ? "bg-blue-50/70 border-blue-100 text-slate-800"
+                : "bg-slate-50 border-slate-200/80 text-slate-800"
             }`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               {variance === 0 ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
               ) : (
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
               )}
-              <div>
-                <p className="font-bold">
+              <div className="min-w-0">
+                <p className="font-semibold text-slate-900">
                   {variance === 0
-                    ? "Kas Laci Sesuai (Zero Variance)"
+                    ? "Kas Laci Sesuai"
                     : variance < 0
-                    ? "Selisih Kurang (Jurnal 5-209 Debit)"
-                    : "Selisih Lebih (Jurnal 5-209 Kredit)"}
+                    ? "Selisih Kurang"
+                    : "Selisih Lebih"}
                 </p>
                 {variance !== 0 && (
-                  <p className="text-[11px] opacity-85">
-                    Otomatis menjurnal selisih ke akun 5-209 Selisih Kas vs 1-101 Kas Laci.
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Selisih kas akan dicatat otomatis pada penutupan shift.
                   </p>
                 )}
               </div>
             </div>
-            <span className="font-extrabold text-sm tabular-nums">
+            <span
+              className={`font-semibold text-sm tabular-nums shrink-0 ${
+                variance === 0
+                  ? "text-blue-600"
+                  : variance < 0
+                  ? "text-rose-600"
+                  : "text-emerald-600"
+              }`}
+            >
               {variance > 0 ? `+${formatIDR(variance)}` : formatIDR(variance)}
             </span>
           </div>
@@ -492,6 +488,16 @@ export function JournalViewerModal({
   );
 }
 
+function resolveRealPatientName(tx: TransactionDTO): string {
+  const raw = (tx.customerName || "").trim();
+  if (raw && raw.toLowerCase() !== "pelanggan walk-in") return raw;
+  const memberName = (tx.member?.name || "").trim();
+  if (memberName && memberName.toLowerCase() !== "pelanggan walk-in") {
+    return memberName;
+  }
+  return "";
+}
+
 /* ============================================================================
  * 4. DOSAGE LABELS PRINT MODAL ("Cetak Etiket")
  * ========================================================================== */
@@ -504,9 +510,19 @@ export function DosageLabelsModal({
   branchName: string;
   onClose: () => void;
 }) {
+  const [patientName, setPatientName] = useState(() =>
+    resolveRealPatientName(transaction)
+  );
+
+  useEffect(() => {
+    setPatientName(resolveRealPatientName(transaction));
+  }, [transaction.id, transaction.customerName, transaction.member?.name]);
+
+  const trimmedPatientName = patientName.trim();
+
   return (
-    <div className="fixed inset-0 z-[80] bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col border border-slate-200 shadow-xl overflow-hidden">
+    <div className="fixed inset-0 z-[80] bg-slate-950/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-xl w-full max-h-[85dvh] sm:max-h-[90dvh] flex flex-col border border-slate-200 shadow-xl overflow-hidden pb-[env(safe-area-inset-bottom)]">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 print-hidden">
           <div className="flex items-center gap-2">
             <Tag className="w-4 h-4 text-[#0B57D0]" />
@@ -521,6 +537,23 @@ export function DosageLabelsModal({
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        <div className="px-6 py-3 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center gap-2 print-hidden">
+          <label
+            htmlFor="etiket-patient-name"
+            className="text-xs font-medium text-slate-600 shrink-0"
+          >
+            Nama Pasien
+          </label>
+          <input
+            id="etiket-patient-name"
+            type="text"
+            value={patientName}
+            onChange={(e) => setPatientName(e.target.value)}
+            placeholder="Masukkan nama pasien untuk etiket (kosongkan jika tulis tangan)..."
+            className="flex-1 px-3 py-1.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B57D0]"
+          />
         </div>
 
         <div className="p-6 overflow-y-auto bg-slate-50 flex-1">
@@ -548,9 +581,15 @@ export function DosageLabelsModal({
                 <div className="grid grid-cols-2 gap-2 text-[11px] pt-0.5">
                   <div>
                     <span className="text-slate-500 text-[10px] block">Nama Pasien</span>
-                    <span className="font-bold text-slate-900">
-                      {transaction.customerName}
-                    </span>
+                    {trimmedPatientName ? (
+                      <span className="font-bold text-slate-900">
+                        {trimmedPatientName}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 tracking-wider font-normal">
+                        .................................
+                      </span>
+                    )}
                   </div>
                   <div className="text-right">
                     <span className="text-slate-500 text-[10px] block">Jumlah</span>
@@ -954,14 +993,15 @@ export function PosReceiptModal({
   const taxAmt = transaction.taxAmount ?? 0;
   const discAmt = transaction.discountAmount ?? transaction.discount ?? 0;
   const totalAmt = transaction.totalAmount ?? transaction.totalSales;
+  const realCustomerName = resolveRealPatientName(transaction);
 
   return (
     <div
-      className={`fixed inset-0 z-[70] bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 ${
+      className={`fixed inset-0 z-[70] bg-slate-950/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 ${
         hideForPrint ? "print-hidden" : ""
       }`}
     >
-      <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 border border-slate-200 shadow-2xl max-h-[85dvh] sm:max-h-[92dvh] overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center justify-between print-hidden">
           <h4 className="font-bold text-slate-900 text-sm">Struk Transaksi POS</h4>
           <button
@@ -1001,12 +1041,12 @@ export function PosReceiptModal({
               No: <strong>{transaction.invoiceNumber}</strong>
             </p>
             <p>Tanggal: {formatDateTimeWIB(transaction.createdAt)}</p>
-            <p>Pelanggan: {transaction.customerName}</p>
+            {realCustomerName && <p>Pelanggan: {realCustomerName}</p>}
             {transaction.cashierName && <p>Kasir: {transaction.cashierName}</p>}
             <p>
               Metode:{" "}
               {transaction.paymentMethod.toUpperCase() === "CASH"
-                ? "Cash / Tunai"
+                ? "Tunai"
                 : transaction.paymentMethod.toUpperCase() === "QRIS"
                 ? "QRIS"
                 : transaction.paymentMethod.toUpperCase()}

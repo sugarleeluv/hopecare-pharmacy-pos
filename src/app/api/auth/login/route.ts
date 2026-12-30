@@ -4,12 +4,31 @@ import { prisma } from "@/lib/prisma";
 import { setSessionCookie, verifyPassword } from "@/lib/auth";
 import { UserRole, canAccessReports, isStaffRole } from "@/lib/session-token";
 import { isReportRoute, sanitizeCallbackUrl } from "@/lib/callback-url";
+import {
+  AUDIT_ACCEPT_CH_HEADER,
+  recordSecurityLogServer,
+} from "@/lib/security-log-server";
+
+const AUDIT_HEADERS = { "Accept-CH": AUDIT_ACCEPT_CH_HEADER };
+
+const clientContextSchema = z
+  .object({
+    deviceType: z.string().trim().max(40),
+    deviceModel: z.string().trim().max(120).nullable().optional(),
+    os: z.string().trim().max(80),
+    browser: z.string().trim().max(80),
+    screenResolution: z.string().trim().max(40).nullable().optional(),
+    timezone: z.string().trim().max(80).nullable().optional(),
+    architecture: z.string().trim().max(40).nullable().optional(),
+  })
+  .optional();
 
 const loginSchema = z.object({
   email: z.string().email("Format email tidak valid"),
   password: z.string().min(1, "Password wajib diisi"),
   portal: z.enum(["customer", "staff"]).optional(),
   callbackUrl: z.string().optional().nullable(),
+  clientContext: clientContextSchema,
 });
 
 export async function POST(request: NextRequest) {
@@ -42,7 +61,31 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    const clientContext = parsed.data.clientContext
+      ? {
+          deviceType: parsed.data.clientContext.deviceType,
+          deviceModel: parsed.data.clientContext.deviceModel ?? null,
+          os: parsed.data.clientContext.os,
+          browser: parsed.data.clientContext.browser,
+          screenResolution: parsed.data.clientContext.screenResolution ?? null,
+          timezone: parsed.data.clientContext.timezone ?? null,
+          architecture: parsed.data.clientContext.architecture ?? null,
+        }
+      : undefined;
+
     if (!user) {
+      void recordSecurityLogServer(
+        {
+          module: "Auth",
+          action: `Login Gagal (${emailNormalized})`,
+          severity: "warning",
+          actorName: emailNormalized,
+          actorRole: parsed.data.portal === "staff" ? "Staf" : "Pelanggan",
+          metadata: { reason: "Akun tidak ditemukan", portal: parsed.data.portal ?? "auto" },
+          clientContext,
+        },
+        request
+      );
       return NextResponse.json(
         { error: "Email atau password salah." },
         { status: 401 }
@@ -61,6 +104,19 @@ export async function POST(request: NextRequest) {
 
     const pwdOk = await verifyPassword(parsed.data.password, user.passwordHash);
     if (!pwdOk) {
+      void recordSecurityLogServer(
+        {
+          module: "Auth",
+          action: `Login Gagal (${user.email})`,
+          severity: "warning",
+          actorName: user.name,
+          actorRole: user.role,
+          userId: user.id,
+          metadata: { reason: "Password salah", portal: parsed.data.portal ?? "auto" },
+          clientContext,
+        },
+        request
+      );
       return NextResponse.json(
         { error: "Email atau password salah." },
         { status: 401 }
@@ -68,6 +124,19 @@ export async function POST(request: NextRequest) {
     }
 
     if (!user.isActive) {
+      void recordSecurityLogServer(
+        {
+          module: "Auth",
+          action: `Login Ditolak — Akun Nonaktif (${user.email})`,
+          severity: "critical",
+          actorName: user.name,
+          actorRole: user.role,
+          userId: user.id,
+          metadata: { reason: "Akun dinonaktifkan" },
+          clientContext,
+        },
+        request
+      );
       return NextResponse.json(
         {
           error:
@@ -127,20 +196,43 @@ export async function POST(request: NextRequest) {
       branchId: user.branchId,
     });
 
-    return NextResponse.json({
-      redirectTo,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        avatarUrl: user.avatarUrl,
-        authProvider: user.authProvider,
-        role,
-        branchId: user.branchId,
-        branch: user.branch,
+    if (isStaffRole(role)) {
+      void recordSecurityLogServer(
+        {
+          module: "Auth",
+          action: "Login Berhasil",
+          severity: "info",
+          actorName: user.name,
+          actorRole: role,
+          userId: user.id,
+          metadata: {
+            email: user.email,
+            branch: user.branch?.shortName ?? "Semua Cabang (Pusat)",
+            portal: parsed.data.portal ?? "staff",
+          },
+          clientContext,
+        },
+        request
+      );
+    }
+
+    return NextResponse.json(
+      {
+        redirectTo,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+          avatarUrl: user.avatarUrl,
+          authProvider: user.authProvider,
+          role,
+          branchId: user.branchId,
+          branch: user.branch,
+        },
       },
-    });
+      { headers: AUDIT_HEADERS }
+    );
   } catch (error) {
     console.error("POST /api/auth/login error:", error);
     return NextResponse.json(

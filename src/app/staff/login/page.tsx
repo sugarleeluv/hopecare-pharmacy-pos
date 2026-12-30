@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { sanitizeCallbackUrl } from "@/lib/callback-url";
+import { collectClientDeviceContext } from "@/lib/logger";
 
 function StaffLoginInner() {
   const router = useRouter();
@@ -35,10 +36,16 @@ function StaffLoginInner() {
     setSubmitting(true);
 
     try {
+      const clientContext = await collectClientDeviceContext();
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, portal: "staff" }),
+        body: JSON.stringify({
+          email,
+          password,
+          portal: "staff",
+          clientContext,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {

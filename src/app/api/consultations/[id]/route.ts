@@ -12,6 +12,7 @@ import {
   postSalePerpetualJournals,
   recordStockMovement,
 } from "@/lib/accounting";
+import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const patchConsultationSchema = z.object({
   action: z.enum([
@@ -415,6 +416,25 @@ export async function PATCH(
         { maxWait: 15000, timeout: 30000 }
       );
 
+      void recordSecurityLogServer(
+        {
+          module: "Persetujuan Resep",
+          action: `Menyetujui Resep ${consultation.rxCode ?? id}`,
+          severity: "info",
+          actorName: session.name,
+          actorRole: session.role,
+          userId: session.userId,
+          metadata: {
+            consultationId: id,
+            rxCode: consultation.rxCode ?? "—",
+            pasien: consultation.customerName,
+            invoice: txResult.transaction?.invoiceNumber ?? "—",
+            cabang: consultation.branch.shortName,
+          },
+        },
+        request
+      );
+
       return NextResponse.json(txResult);
     }
 
@@ -464,6 +484,24 @@ export async function PATCH(
         },
         include: { branch: true, messages: { orderBy: { createdAt: "asc" } } },
       });
+      void recordSecurityLogServer(
+        {
+          module: "Persetujuan Resep",
+          action: `Menolak Resep ${consultation.rxCode ?? id}`,
+          severity: "warning",
+          actorName: session.name,
+          actorRole: session.role,
+          userId: session.userId,
+          metadata: {
+            consultationId: id,
+            rxCode: consultation.rxCode ?? "—",
+            pasien: consultation.customerName,
+            cabang: consultation.branch.shortName,
+          },
+        },
+        request
+      );
+
       return NextResponse.json({ consultation: updated });
     }
 

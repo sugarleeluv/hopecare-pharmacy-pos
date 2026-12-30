@@ -98,7 +98,7 @@ export function GeneralJournalView({
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="bg-[#0B57D0] text-white">
+              <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                 <th className="text-left px-4 py-3 font-semibold">Tanggal</th>
                 <th className="text-left px-4 py-3 font-semibold">No. Jurnal &amp; Tipe</th>
                 <th className="text-left px-4 py-3 font-semibold">Cabang</th>
@@ -240,7 +240,7 @@ export function GeneralLedgerView({
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="bg-[#0B57D0] text-white">
+              <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                 <th className="text-left px-4 py-3 font-semibold">Tanggal</th>
                 <th className="text-left px-4 py-3 font-semibold">No. Jurnal</th>
                 <th className="text-left px-4 py-3 font-semibold">Cabang</th>
@@ -358,7 +358,7 @@ export function TrialBalanceView({ data }: { data: TrialBalanceResponse | null }
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="bg-[#0B57D0] text-white">
+              <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                 <th className="text-left px-4 py-3 font-semibold">Kode</th>
                 <th className="text-left px-4 py-3 font-semibold">Nama Akun COA</th>
                 <th className="text-left px-4 py-3 font-semibold">Kategori</th>
@@ -422,13 +422,16 @@ export function TrialBalanceView({ data }: { data: TrialBalanceResponse | null }
  * ========================================================================== */
 export function IncomeStatementView({
   data,
+  branchTitle,
   onOpenExpenseModal,
 }: {
   data: IncomeStatementResponse | null;
+  branchTitle?: string;
   onOpenExpenseModal: () => void;
 }) {
   if (!data) return null;
   const st = data.statement;
+  const resolvedBranchTitle = branchTitle?.trim() || "Multi Cabang";
 
   return (
     <div className="space-y-4">
@@ -439,12 +442,8 @@ export function IncomeStatementView({
           </div>
           <div>
             <h4 className="font-bold text-slate-900 text-sm">
-              Laporan Laba Rugi Multi-Step (Apotek Dagang)
+              Laporan Laba Rugi {resolvedBranchTitle}
             </h4>
-            <p className="text-[11px] text-slate-500 tabular-nums">
-              Gross Margin: <strong>{st.grossMarginPct}%</strong> • Net Margin:{" "}
-              <strong>{st.netMarginPct}%</strong>
-            </p>
           </div>
         </div>
 
@@ -461,7 +460,7 @@ export function IncomeStatementView({
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
         <table className="w-full text-xs">
           <thead>
-            <tr className="bg-[#0B57D0] text-white">
+            <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
               <th className="text-left px-5 py-3 font-semibold">Pos Akun &amp; Komponen</th>
               <th className="text-left px-5 py-3 font-semibold">Kode COA</th>
               <th className="text-right px-5 py-3 font-semibold">Nilai (IDR)</th>
@@ -481,16 +480,16 @@ export function IncomeStatementView({
               </td>
             </tr>
             <tr>
-              <td className="px-5 py-2.5 pl-8 text-rose-700">(-) Diskon Penjualan</td>
+              <td className="px-5 py-2.5 pl-8 text-slate-700">(-) Diskon Penjualan</td>
               <td className="px-5 py-2.5 font-mono text-[#0B57D0]">4-102</td>
-              <td className="px-5 py-2.5 text-right font-semibold text-rose-600">
+              <td className="px-5 py-2.5 text-right font-semibold text-slate-900">
                 ({formatIDR(st.salesDiscount)})
               </td>
             </tr>
             <tr>
-              <td className="px-5 py-2.5 pl-8 text-rose-700">(-) Retur Penjualan</td>
+              <td className="px-5 py-2.5 pl-8 text-slate-700">(-) Retur Penjualan</td>
               <td className="px-5 py-2.5 font-mono text-[#0B57D0]">4-103</td>
-              <td className="px-5 py-2.5 text-right font-semibold text-rose-600">
+              <td className="px-5 py-2.5 text-right font-semibold text-slate-900">
                 ({formatIDR(st.salesReturn)})
               </td>
             </tr>
@@ -501,11 +500,11 @@ export function IncomeStatementView({
             </tr>
 
             <tr>
-              <td className="px-5 py-2.5 pl-8 text-rose-700">
+              <td className="px-5 py-2.5 pl-8 text-slate-700">
                 (-) Beban Pokok Penjualan / HPP Obat
               </td>
               <td className="px-5 py-2.5 font-mono text-[#0B57D0]">5-101</td>
-              <td className="px-5 py-2.5 text-right font-semibold text-rose-600">
+              <td className="px-5 py-2.5 text-right font-semibold text-slate-900">
                 ({formatIDR(st.cogs)})
               </td>
             </tr>
@@ -523,7 +522,7 @@ export function IncomeStatementView({
             <tr>
               <td className="px-5 py-2.5 pl-8">(-) Beban Operasional Toko</td>
               <td className="px-5 py-2.5 font-mono text-[#0B57D0]">5-201</td>
-              <td className="px-5 py-2.5 text-right font-semibold text-rose-600">
+              <td className="px-5 py-2.5 text-right font-semibold text-slate-900">
                 ({formatIDR(st.operatingExpenses)})
               </td>
             </tr>
@@ -544,8 +543,8 @@ export function IncomeStatementView({
             <tr
               className={`border-t-2 border-[#0B57D0]/20 font-extrabold text-sm ${
                 st.netProfit >= 0
-                  ? "bg-emerald-50 text-emerald-800"
-                  : "bg-rose-50 text-rose-800"
+                  ? "bg-[#F4F8FF] text-[#0B57D0]"
+                  : "bg-[#F8FAFC] text-slate-900"
               }`}
             >
               <td className="px-5 py-4">LABA BERSIH (NET PROFIT)</td>
@@ -839,11 +838,11 @@ export function CashFlowView({
         {sections.map((sec, secIdx) => (
           <table key={sec.title} className="w-full border-collapse">
             <thead>
-              <tr className="bg-[#1B365D] text-white">
-                <th className="text-left px-3 py-2 font-bold uppercase tracking-wide">
+              <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                <th className="text-left px-3 py-2 font-medium">
                   {sec.title}
                 </th>
-                <th className="text-left px-3 py-2 font-bold uppercase w-48">
+                <th className="text-left px-3 py-2 font-medium w-48">
                   {secIdx === 0 ? "JUMLAH" : ""}
                 </th>
               </tr>

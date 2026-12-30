@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { LayoutGroup, motion } from "framer-motion";
 import {
   BookOpen,
   CreditCard,
@@ -25,9 +26,16 @@ import {
   ChevronRight,
   ArrowLeft,
   Check,
+  Wallet,
+  Landmark,
+  FileCheck2,
+  FileEdit,
+  AlertTriangle,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR, formatDateTimeWIB } from "@/lib/format";
+import { IOS_SPRING_PILL } from "@/lib/admin-motion";
+import { AdminClayKpiCard } from "./AdminClayKpiCard";
 
 type WorkspaceTab = "journals" | "payables" | "coa-periods";
 
@@ -1175,32 +1183,57 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
 
   return (
     <div className="space-y-5">
-      {/* 3 Sub-Tabs Navigation (Clean Editorial Underline Tabs) */}
-      <div className="border-b border-slate-200 flex flex-wrap items-center gap-6 px-1">
-        {(
-          [
-            { id: "journals", label: "Entri Jurnal" },
-            { id: "payables", label: "Utang PBF" },
-            { id: "coa-periods", label: "Bagan Akun" },
-          ] as const
-        ).map((t) => {
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id)}
-              className={`pb-3 text-xs font-semibold transition cursor-pointer border-b-2 -mb-px ${
-                active
-                  ? "border-[#0B57D0] text-[#0B57D0]"
-                  : "border-transparent text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* 3 Sub-Tabs Navigation (Soft Pill Segmented Control) */}
+      <LayoutGroup id="accounting-subtabs">
+        <div
+          role="tablist"
+          aria-label="Navigasi Akuntansi"
+          className="inline-flex w-fit flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-white/90 p-1 shadow-none"
+        >
+          {(
+            [
+              { id: "journals", label: "Entri Jurnal", icon: BookOpen },
+              { id: "payables", label: "Utang PBF", icon: Wallet },
+              { id: "coa-periods", label: "Bagan Akun", icon: Landmark },
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <motion.button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                whileTap={{ scale: 0.975 }}
+                onClick={() => setActiveTab(t.id)}
+                className={`relative inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? "text-blue-600 font-medium"
+                    : "text-slate-600 font-normal hover:bg-slate-100/70 hover:text-slate-900"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="accounting-subtab-pill"
+                    transition={IOS_SPRING_PILL}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full bg-blue-50/90 border border-blue-100/80 shadow-none pointer-events-none"
+                  />
+                )}
+                <Icon
+                  strokeWidth={1.75}
+                  className={`relative z-10 w-3.5 h-3.5 shrink-0 ${
+                    active ? "text-blue-600" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="relative z-10">{t.label}</span>
+              </motion.button>
+            );
+          })}
+        </div>
+      </LayoutGroup>
 
       {/* ====================================================================
           SUB-TAB 1: ENTRI JURNAL — FULL-PAGE EDIT DRAFT VIEW (NON-MODAL)
@@ -1316,145 +1349,17 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
               </div>
             </div>
 
-            {/* Borderless ITEM JURNAL Table */}
+            {/* Clean Framed ITEM JURNAL Card */}
             <div className="space-y-3">
-              <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                Item Jurnal
-              </p>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-600">
-                      <th className="text-left py-2.5 pr-3 font-semibold min-w-[210px]">
-                        Akun COA
-                      </th>
-                      <th className="text-left py-2.5 px-3 font-semibold min-w-[160px]">
-                        Rekanan
-                      </th>
-                      <th className="text-left py-2.5 px-3 font-semibold min-w-[200px]">
-                        Keterangan
-                      </th>
-                      <th className="text-right py-2.5 px-3 font-semibold w-36">Debit (Rp)</th>
-                      <th className="text-right py-2.5 px-3 font-semibold w-36">Kredit (Rp)</th>
-                      <th className="w-10" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {juLines.map((line, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/50">
-                        <td className="py-2.5 pr-3">
-                          <select
-                            aria-label="Akun COA"
-                            value={line.accountCode}
-                            onChange={(e) =>
-                              setJuLines((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx ? { ...row, accountCode: e.target.value } : row
-                                )
-                              )
-                            }
-                            className="w-full bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-900 font-medium py-1 cursor-pointer"
-                          >
-                            {accounts
-                              .filter((acc) => acc.isActive !== false)
-                              .map((acc) => (
-                                <option key={acc.code} value={acc.code}>
-                                  {acc.code} · {acc.name}
-                                </option>
-                              ))}
-                          </select>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <select
-                            aria-label="Rekanan"
-                            value={line.partnerId}
-                            onChange={(e) =>
-                              setJuLines((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx ? { ...row, partnerId: e.target.value } : row
-                                )
-                              )
-                            }
-                            className="w-full bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-700 py-1 cursor-pointer"
-                          >
-                            <option value="">—</option>
-                            {partners.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <input
-                            type="text"
-                            value={line.memo}
-                            onChange={(e) =>
-                              setJuLines((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx ? { ...row, memo: e.target.value } : row
-                                )
-                              )
-                            }
-                            placeholder="Keterangan baris..."
-                            className="w-full bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-slate-800 placeholder:text-slate-400 py-1"
-                          />
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <input
-                            type="number"
-                            min={0}
-                            value={line.debit}
-                            onChange={(e) =>
-                              setJuLines((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx ? { ...row, debit: e.target.value, credit: "" } : row
-                                )
-                              )
-                            }
-                            placeholder="0"
-                            className="w-full bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-right text-slate-900 font-medium tabular-nums py-1"
-                          />
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <input
-                            type="number"
-                            min={0}
-                            value={line.credit}
-                            onChange={(e) =>
-                              setJuLines((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx ? { ...row, credit: e.target.value, debit: "" } : row
-                                )
-                              )
-                            }
-                            placeholder="0"
-                            className="w-full bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-right text-slate-900 font-medium tabular-nums py-1"
-                          />
-                        </td>
-                        <td className="py-2.5 pl-2 text-right">
-                          {juLines.length > 2 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setJuLines((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              title="Hapus baris"
-                              className="p-1 text-rose-500 hover:text-rose-700 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* + Tambah Baris & Totals + Solid Seimbang Badge */}
-              <div className="pt-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <p className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+                    Item Jurnal
+                  </p>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold tabular-nums">
+                    {juLines.length} baris
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -1463,36 +1368,177 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                       { accountCode: "1-101", partnerId: "", memo: "", debit: "", credit: "" },
                     ])
                   }
-                  className="text-[#0B57D0] hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#0B57D0] text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Tambah Baris</span>
                 </button>
+              </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-slate-600">
-                    Total Debit:{" "}
-                    <strong className="text-slate-900 tabular-nums">
-                      {formatIDR(totalJuDebit)}
-                    </strong>
-                  </span>
-                  <span className="text-slate-300">&bull;</span>
-                  <span className="text-slate-600">
-                    Total Kredit:{" "}
-                    <strong className="text-slate-900 tabular-nums">
-                      {formatIDR(totalJuCredit)}
-                    </strong>
-                  </span>
-                  {totalJuDebit > 0 && totalJuDebit === totalJuCredit ? (
-                    <span className="px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1">
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Seimbang</span>
+              <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
+                <div className="w-full overflow-x-auto admin-thin-scroll">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                        <th className="text-left py-2.5 pl-4 pr-2 min-w-[220px] font-medium">
+                          Akun COA
+                        </th>
+                        <th className="text-left py-2.5 px-2 min-w-[165px]">
+                          Rekanan
+                        </th>
+                        <th className="text-left py-2.5 px-2 min-w-[210px]">
+                          Keterangan
+                        </th>
+                        <th className="text-right py-2.5 px-2 w-36">Debit (Rp)</th>
+                        <th className="text-right py-2.5 px-2 w-36">Kredit (Rp)</th>
+                        <th className="w-11 pr-3" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {juLines.map((line, idx) => (
+                        <tr key={idx} className="hover:bg-[#F8FAFC]/60 transition-colors">
+                          <td className="py-2.5 pl-4 pr-2">
+                            <select
+                              aria-label="Akun COA"
+                              value={line.accountCode}
+                              onChange={(e) =>
+                                setJuLines((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, accountCode: e.target.value } : row
+                                  )
+                                )
+                              }
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-white focus:bg-white border border-slate-200/80 focus:border-[#0B57D0] outline-none text-xs text-slate-900 font-medium transition cursor-pointer"
+                            >
+                              {accounts
+                                .filter((acc) => acc.isActive !== false)
+                                .map((acc) => (
+                                  <option key={acc.code} value={acc.code}>
+                                    {acc.code} · {acc.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </td>
+                          <td className="py-2.5 px-2">
+                            <select
+                              aria-label="Rekanan"
+                              value={line.partnerId}
+                              onChange={(e) =>
+                                setJuLines((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, partnerId: e.target.value } : row
+                                  )
+                                )
+                              }
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-white focus:bg-white border border-slate-200/80 focus:border-[#0B57D0] outline-none text-xs text-slate-700 transition cursor-pointer"
+                            >
+                              <option value="">— Tanpa Rekanan —</option>
+                              {partners.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2.5 px-2">
+                            <input
+                              type="text"
+                              value={line.memo}
+                              onChange={(e) =>
+                                setJuLines((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, memo: e.target.value } : row
+                                  )
+                                )
+                              }
+                              placeholder="Keterangan baris..."
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-white focus:bg-white border border-slate-200/80 focus:border-[#0B57D0] outline-none text-xs text-slate-800 placeholder:text-slate-400 transition"
+                            />
+                          </td>
+                          <td className="py-2.5 px-2">
+                            <input
+                              type="number"
+                              min={0}
+                              value={line.debit}
+                              onChange={(e) =>
+                                setJuLines((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, debit: e.target.value, credit: "" } : row
+                                  )
+                                )
+                              }
+                              placeholder="0"
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-white focus:bg-white border border-slate-200/80 focus:border-[#0B57D0] outline-none text-xs text-right text-slate-900 font-semibold tabular-nums transition"
+                            />
+                          </td>
+                          <td className="py-2.5 px-2">
+                            <input
+                              type="number"
+                              min={0}
+                              value={line.credit}
+                              onChange={(e) =>
+                                setJuLines((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, credit: e.target.value, debit: "" } : row
+                                  )
+                                )
+                              }
+                              placeholder="0"
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-white focus:bg-white border border-slate-200/80 focus:border-[#0B57D0] outline-none text-xs text-right text-slate-900 font-semibold tabular-nums transition"
+                            />
+                          </td>
+                          <td className="py-2.5 pr-3 text-right">
+                            {juLines.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setJuLines((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                title="Hapus baris"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Calm Summary Footer Strip */}
+                <div className="px-4 py-3 bg-[#F8FAFC] border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    {totalJuDebit > 0 && totalJuDebit === totalJuCredit ? (
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold inline-flex items-center gap-1">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Seimbang</span>
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold inline-flex items-center gap-1 tabular-nums">
+                        <span>
+                          Selisih {formatIDR(Math.abs(totalJuDebit - totalJuCredit))}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4 tabular-nums">
+                    <span className="text-slate-600">
+                      Total Debit:{" "}
+                      <strong className="text-slate-900 font-bold">
+                        {formatIDR(totalJuDebit)}
+                      </strong>
                     </span>
-                  ) : (
-                    <span className="px-3 py-1 rounded-full bg-rose-600 text-white text-xs font-semibold">
-                      Belum Seimbang
+                    <span className="text-slate-300">|</span>
+                    <span className="text-slate-600">
+                      Total Kredit:{" "}
+                      <strong className="text-slate-900 font-bold">
+                        {formatIDR(totalJuCredit)}
+                      </strong>
                     </span>
-                  )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1735,23 +1781,23 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
 
               {showCorrectForm ? (
                 <>
-                  <div className="overflow-x-auto">
+                  <div className="w-full overflow-x-auto admin-thin-scroll">
                     <table className="w-full text-xs">
                       <thead>
-                        <tr className="border-b border-slate-200 text-slate-600">
-                          <th className="text-left py-2.5 pr-3 font-semibold min-w-[210px]">
+                        <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                          <th className="text-left py-2.5 pr-3 font-medium min-w-[210px]">
                             Akun COA
                           </th>
-                          <th className="text-left py-2.5 px-3 font-semibold min-w-[160px]">
+                          <th className="text-left py-2.5 px-3 font-medium min-w-[160px]">
                             Rekanan
                           </th>
-                          <th className="text-left py-2.5 px-3 font-semibold min-w-[200px]">
+                          <th className="text-left py-2.5 px-3 font-medium min-w-[200px]">
                             Keterangan
                           </th>
-                          <th className="text-right py-2.5 px-3 font-semibold w-36">
+                          <th className="text-right py-2.5 px-3 font-medium w-36">
                             Debit (Rp)
                           </th>
-                          <th className="text-right py-2.5 px-3 font-semibold w-36">
+                          <th className="text-right py-2.5 px-3 font-medium w-36">
                             Kredit (Rp)
                           </th>
                           <th className="w-10" />
@@ -1918,17 +1964,17 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                 </>
               ) : (
                 <>
-                  <div className="overflow-x-auto">
+                  <div className="w-full overflow-x-auto admin-thin-scroll">
                     <table className="w-full text-xs">
                       <thead>
-                        <tr className="border-b border-slate-200 text-slate-600">
-                          <th className="text-left py-2.5 pr-3 font-semibold">Akun COA</th>
-                          <th className="text-left py-2.5 px-3 font-semibold">Rekanan</th>
-                          <th className="text-left py-2.5 px-3 font-semibold">Keterangan</th>
-                          <th className="text-right py-2.5 px-3 font-semibold w-36">
+                        <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                          <th className="text-left py-2.5 pr-3 font-medium">Akun COA</th>
+                          <th className="text-left py-2.5 px-3 font-medium">Rekanan</th>
+                          <th className="text-left py-2.5 px-3 font-medium">Keterangan</th>
+                          <th className="text-right py-2.5 px-3 font-medium w-36">
                             Debit (Rp)
                           </th>
-                          <th className="text-right py-2.5 pl-3 font-semibold w-36">
+                          <th className="text-right py-2.5 pl-3 font-medium w-36">
                             Kredit (Rp)
                           </th>
                         </tr>
@@ -1998,40 +2044,36 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
          ================================================================== */}
       {activeTab === "journals" && !juModalOpen && !detailEntry && (
         <div className="space-y-4">
-          {/* 4 KPI Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4">
-              <span className="text-xs font-medium text-slate-500">Total Jurnal</span>
-              <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
-                {journalSummary.total}
-              </p>
-              <span className="text-[11px] text-slate-400 mt-0.5 block">
-                {startDate} s/d {endDate}
-              </span>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4">
-              <span className="text-xs font-medium text-slate-500">Terekam (POSTED)</span>
-              <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
-                {journalSummary.posted}
-              </p>
-              <span className="text-[11px] text-slate-400 mt-0.5 block">
-                Auto-posted &amp; Manual
-              </span>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4">
-              <span className="text-xs font-medium text-slate-500">Draft (Rancangan)</span>
-              <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
-                {journalSummary.draft}
-              </p>
-              <span className="text-[11px] text-slate-400 mt-0.5 block">Belum Terposting</span>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4">
-              <span className="text-xs font-medium text-slate-500">Koreksi / Dibatalkan</span>
-              <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
-                {journalSummary.reversed + journalSummary.jkCount}
-              </p>
-              <span className="text-[11px] text-slate-400 mt-0.5 block">Reversed &amp; JK</span>
-            </div>
+          {/* 4 KPI Cards (3D Claymorphism) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+            <AdminClayKpiCard
+              label="Total Jurnal"
+              value={journalSummary.total}
+              subtitle={`${startDate} s/d ${endDate}`}
+              variant="ice"
+              icon={<BookOpen className="w-4 h-4" />}
+            />
+            <AdminClayKpiCard
+              label="Terekam (POSTED)"
+              value={journalSummary.posted}
+              subtitle="Auto-posted & Manual"
+              variant="royal"
+              icon={<FileCheck2 className="w-4 h-4" />}
+            />
+            <AdminClayKpiCard
+              label="Draft (Rancangan)"
+              value={journalSummary.draft}
+              subtitle="Belum Terposting"
+              variant="royal"
+              icon={<FileEdit className="w-4 h-4" />}
+            />
+            <AdminClayKpiCard
+              label="Koreksi / Dibatalkan"
+              value={journalSummary.reversed + journalSummary.jkCount}
+              subtitle="Reversed & JK"
+              variant="navy"
+              icon={<RotateCcw className="w-4 h-4" />}
+            />
           </div>
 
           {/* Unified Table Card: Toolbar + 8-Column Table + Footer Pagination */}
@@ -2106,10 +2148,10 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                         key={pill.id}
                         type="button"
                         onClick={() => setStatusFilter(pill.id)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-full text-xs transition cursor-pointer ${
                           active
-                            ? "bg-[#0B57D0] text-white"
-                            : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+                            ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
+                            : "bg-white text-slate-600 font-normal border border-slate-200 hover:bg-slate-100/70 hover:text-slate-900"
                         }`}
                       >
                         {pill.label}
@@ -2140,17 +2182,17 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
               </div>
             ) : (
               <>
-                <div className="overflow-x-auto">
+                <div className="w-full overflow-x-auto admin-thin-scroll">
                   <table className="w-full text-xs">
                     <thead>
-                      <tr className="bg-[#F8FAFC] border-b border-slate-200 text-slate-600">
-                        <th className="text-left py-3 px-4 font-semibold">Tanggal</th>
-                        <th className="text-left py-3 px-4 font-semibold">Nomor Jurnal</th>
-                        <th className="text-left py-3 px-4 font-semibold">Rekanan</th>
-                        <th className="text-left py-3 px-4 font-semibold">Referensi</th>
-                        <th className="text-left py-3 px-4 font-semibold">Jenis</th>
-                        <th className="text-right py-3 px-4 font-semibold">Total</th>
-                        <th className="text-center py-3 px-4 font-semibold">Status</th>
+                      <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                        <th className="text-left py-3 px-4 font-medium">Tanggal</th>
+                        <th className="text-left py-3 px-4 font-medium">Nomor Jurnal</th>
+                        <th className="text-left py-3 px-4 font-medium">Rekanan</th>
+                        <th className="text-left py-3 px-4 font-medium">Referensi</th>
+                        <th className="text-left py-3 px-4 font-medium">Jenis</th>
+                        <th className="text-right py-3 px-4 font-medium">Total</th>
+                        <th className="text-center py-3 px-4 font-medium">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -2387,13 +2429,13 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
           <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#F8FAFC] border-b border-slate-200 text-slate-600">
-                  <th className="text-left py-3 px-5 font-semibold">Kode</th>
-                  <th className="text-left py-3 px-4 font-semibold">Nama Supplier PBF</th>
-                  <th className="text-left py-3 px-4 font-semibold">No. Telp &amp; PIC</th>
-                  <th className="text-left py-3 px-4 font-semibold">Rekening Bank</th>
-                  <th className="text-center py-3 px-4 font-semibold">Default Termin</th>
-                  <th className="text-center py-3 px-5 font-semibold">Status</th>
+                <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                  <th className="text-left py-3 px-5 font-medium">Kode</th>
+                  <th className="text-left py-3 px-4 font-medium">Nama Supplier PBF</th>
+                  <th className="text-left py-3 px-4 font-medium">No. Telp &amp; PIC</th>
+                  <th className="text-left py-3 px-4 font-medium">Rekening Bank</th>
+                  <th className="text-center py-3 px-4 font-medium">Default Termin</th>
+                  <th className="text-center py-3 px-5 font-medium">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -2699,14 +2741,14 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                     Belum ada riwayat pembayaran untuk faktur ini.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="w-full overflow-x-auto admin-thin-scroll">
                     <table className="w-full text-xs">
                       <thead>
-                        <tr className="bg-[#F8FAFC] border-b border-slate-200 text-slate-600">
-                          <th className="text-left py-2.5 px-4 font-semibold">Tanggal</th>
-                          <th className="text-left py-2.5 px-4 font-semibold">Sumber Dana</th>
-                          <th className="text-left py-2.5 px-4 font-semibold">Catatan</th>
-                          <th className="text-right py-2.5 px-4 font-semibold">Nominal</th>
+                        <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                          <th className="text-left py-2.5 px-4 font-medium">Tanggal</th>
+                          <th className="text-left py-2.5 px-4 font-medium">Sumber Dana</th>
+                          <th className="text-left py-2.5 px-4 font-medium">Catatan</th>
+                          <th className="text-right py-2.5 px-4 font-medium">Nominal</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -2856,37 +2898,31 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
          ================================================================== */}
       {activeTab === "payables" && payablesView === "list" && (
         <div className="space-y-5">
-          {/* 3 KPI Cards */}
+          {/* 3 KPI Cards (3D Claymorphism) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <span className="text-xs font-medium text-slate-500">Total Utang Aktif</span>
-              <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1.5">
-                {formatIDR(payableSummary.totalActiveDebt)}
-              </p>
-              <span className="text-xs text-slate-400 mt-1 block">
-                {payableSummary.unpaidCount} faktur belum lunas
-              </span>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <span className="text-xs font-medium text-slate-500">Jatuh Tempo (Overdue)</span>
-              <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1.5">
-                {formatIDR(payableSummary.overdueAmount)}
-              </p>
-              <span className="text-xs text-rose-600 font-medium mt-1 block">
-                {payableSummary.overdueCount} faktur lewat jatuh tempo
-              </span>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <span className="text-xs font-medium text-slate-500">Terbayar (Des 2026)</span>
-              <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1.5">
-                {formatIDR(payableSummary.paidThisMonth)}
-              </p>
-              <span className="text-xs text-emerald-600 font-medium mt-1 block">
-                Auto-posted ke Jurnal
-              </span>
-            </div>
+            <AdminClayKpiCard
+              label="Total Utang Aktif"
+              value={formatIDR(payableSummary.totalActiveDebt)}
+              subtitle={`${payableSummary.unpaidCount} faktur belum lunas`}
+              variant="ice"
+              icon={<Wallet className="w-4 h-4" />}
+            />
+            <AdminClayKpiCard
+              label="Jatuh Tempo (Overdue)"
+              value={formatIDR(payableSummary.overdueAmount)}
+              subtitle={`${payableSummary.overdueCount} faktur lewat jatuh tempo`}
+              subtitleTone="danger"
+              variant="royal"
+              icon={<AlertTriangle className="w-4 h-4" />}
+            />
+            <AdminClayKpiCard
+              label="Terbayar (Des 2026)"
+              value={formatIDR(payableSummary.paidThisMonth)}
+              subtitle="Auto-posted ke Jurnal"
+              subtitleTone="success"
+              variant="navy"
+              icon={<CheckCircle2 className="w-4 h-4" />}
+            />
           </div>
 
           {/* Card: Daftar Utang PBF */}
@@ -2964,10 +3000,10 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                       setPayableStatusFilter(pill.id);
                       setPayablePage(1);
                     }}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-full text-xs transition cursor-pointer ${
                       payableStatusFilter === pill.id
-                        ? "bg-[#0B57D0] text-white"
-                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
+                        : "bg-white border border-slate-200 text-slate-600 font-normal hover:bg-slate-100/70 hover:text-slate-900"
                     }`}
                   >
                     {pill.label}
@@ -2991,17 +3027,17 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
               </div>
             ) : (
               <>
-                <div className="overflow-x-auto">
+                <div className="w-full overflow-x-auto admin-thin-scroll">
                   <table className="w-full text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200 text-slate-600">
-                        <th className="text-left py-3 px-5 font-semibold">No. Faktur</th>
-                        <th className="text-left py-3 px-4 font-semibold">Supplier PBF</th>
-                        <th className="text-left py-3 px-4 font-semibold">Tgl Faktur</th>
-                        <th className="text-left py-3 px-4 font-semibold">Jatuh Tempo</th>
-                        <th className="text-right py-3 px-4 font-semibold">Total Tagihan</th>
-                        <th className="text-right py-3 px-4 font-semibold">Sisa Utang</th>
-                        <th className="text-center py-3 px-5 font-semibold">Status</th>
+                      <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                        <th className="text-left py-3 px-5 font-medium">No. Faktur</th>
+                        <th className="text-left py-3 px-4 font-medium">Supplier PBF</th>
+                        <th className="text-left py-3 px-4 font-medium">Tgl Faktur</th>
+                        <th className="text-left py-3 px-4 font-medium">Jatuh Tempo</th>
+                        <th className="text-right py-3 px-4 font-medium">Total Tagihan</th>
+                        <th className="text-right py-3 px-4 font-medium">Sisa Utang</th>
+                        <th className="text-center py-3 px-5 font-medium">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -3392,10 +3428,10 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                       setCoaCategoryFilter(cat.id);
                       setCoaPage(1);
                     }}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-full text-xs transition cursor-pointer ${
                       coaCategoryFilter === cat.id
-                        ? "bg-[#0B57D0] text-white"
-                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
+                        : "bg-white border border-slate-200 text-slate-600 font-normal hover:bg-slate-100/70 hover:text-slate-900"
                     }`}
                   >
                     {cat.label}
@@ -3405,16 +3441,16 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
             </div>
 
             {/* Table TANPA kolom Aksi — seluruh baris dapat diklik */}
-            <div className="overflow-x-auto">
+            <div className="w-full overflow-x-auto admin-thin-scroll">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-[#F8FAFC] border-b border-slate-200 text-slate-600">
-                    <th className="text-left py-3 px-5 font-semibold w-28">Kode</th>
-                    <th className="text-left py-3 px-4 font-semibold">Nama Akun</th>
-                    <th className="text-left py-3 px-4 font-semibold w-36">Kategori</th>
-                    <th className="text-left py-3 px-4 font-semibold w-32">Saldo Normal</th>
-                    <th className="text-center py-3 px-4 font-semibold w-28">Tipe</th>
-                    <th className="text-center py-3 px-5 font-semibold w-28">Status</th>
+                  <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                    <th className="text-left py-3 px-5 font-medium w-28">Kode</th>
+                    <th className="text-left py-3 px-4 font-medium">Nama Akun</th>
+                    <th className="text-left py-3 px-4 font-medium w-36">Kategori</th>
+                    <th className="text-left py-3 px-4 font-medium w-32">Saldo Normal</th>
+                    <th className="text-center py-3 px-4 font-medium w-28">Tipe</th>
+                    <th className="text-center py-3 px-5 font-medium w-28">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">

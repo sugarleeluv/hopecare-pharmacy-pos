@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import {
   Search,
   Receipt,
@@ -29,13 +30,25 @@ import {
   Banknote,
   Percent,
   Pill,
+  MapPin,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR, formatDateTimeWIB, formatTimeWIB } from "@/lib/format";
 import { getProductDetailMeta } from "@/lib/product-details";
+import { recordSecurityLog } from "@/lib/logger";
+import {
+  FREE_SHIPPING_THRESHOLD,
+  calculateGoSendShippingFee,
+  isFreeShippingEligible,
+} from "@/lib/shipping";
 import type { CatalogProductDTO } from "@/types/hopecare";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  ADMIN_PANEL_TRANSITION,
+  ADMIN_PANEL_VARIANTS,
+  IOS_EASE,
+  IOS_SPRING_PILL,
+} from "@/lib/admin-motion";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -85,6 +98,7 @@ export function PosCashierPanel({
   const [showWebQueue, setShowWebQueue] = useState(true);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [cancelConfirmOrder, setCancelConfirmOrder] = useState<TransactionDTO | null>(null);
+  const [selectedWebOrderId, setSelectedWebOrderId] = useState<string | null>(null);
 
   // Shift state
   const [activeShift, setActiveShift] = useState<ShiftDTO | null>(null);
@@ -99,30 +113,29 @@ export function PosCashierPanel({
     return () => clearInterval(timer);
   }, []);
 
-  const realtimeWibLabel = useMemo(() => {
-    const datePart = new Intl.DateTimeFormat("id-ID", {
-      timeZone: "Asia/Jakarta",
-      weekday: "long",
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    }).format(nowRealtime);
-    const timePart = new Intl.DateTimeFormat("id-ID", {
-      timeZone: "Asia/Jakarta",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    })
-      .format(nowRealtime)
-      .replace(/\./g, ":");
-    return `${datePart} · ${timePart} WIB`;
-  }, [nowRealtime]);
+  const shiftDurationLabel = useMemo(() => {
+    if (!activeShift?.openedAt) return "Durasi Buka: Belum aktif";
+    const openedMs = new Date(activeShift.openedAt).getTime();
+    if (Number.isNaN(openedMs)) return "Durasi Buka: —";
+    const elapsedSec = Math.max(0, Math.floor((nowRealtime.getTime() - openedMs) / 1000));
+    const hours = Math.floor(elapsedSec / 3600);
+    const minutes = Math.floor((elapsedSec % 3600) / 60);
+    const seconds = elapsedSec % 60;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    if (hours > 0) {
+      return `Durasi Buka: ${hours} jam ${pad(minutes)} mnt ${pad(seconds)} dtk`;
+    }
+    return `Durasi Buka: ${minutes} mnt ${pad(seconds)} dtk`;
+  }, [activeShift?.openedAt, nowRealtime]);
 
   // POS Transactions (Held + History)
   const [posOrders, setPosOrders] = useState<TransactionDTO[]>([]);
   const [loadingPosOrders, setLoadingPosOrders] = useState(false);
   const [deletingHeldId, setDeletingHeldId] = useState<string | null>(null);
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyPaymentFilter, setHistoryPaymentFilter] = useState<
+    "ALL" | "CASH" | "QRIS"
+  >("ALL");
 
   // POS Cart & Catalog
   const [posSearch, setPosSearch] = useState("");
@@ -130,10 +143,9 @@ export function PosCashierPanel({
   const [resumedTxId, setResumedTxId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PosPaymentMethod>("CASH");
   const [posDeliveryMethod, setPosDeliveryMethod] = useState<"PICKUP" | "GOSEND">("PICKUP");
-  const [posShippingAddress, setPosShippingAddress] = useState("");
+  const [resumedShippingAddress, setResumedShippingAddress] = useState("");
   const [discountMode, setDiscountMode] = useState<"nominal" | "percent">("nominal");
   const [discountInput, setDiscountInput] = useState<string>("");
-  const [applyTax, setApplyTax] = useState(false);
   const [cashReceivedInput, setCashReceivedInput] = useState<string>("");
   const [customerName, setCustomerName] = useState("Pelanggan Walk-In");
   const [submittingPos, setSubmittingPos] = useState(false);
@@ -279,6 +291,11 @@ export function PosCashierPanel({
     [webOrders]
   );
 
+  const selectedWebOrder = useMemo(
+    () => activeQueue.find((o) => o.id === selectedWebOrderId) ?? null,
+    [activeQueue, selectedWebOrderId]
+  );
+
   const heldOrders = useMemo(
     () => posOrders.filter((o) => o.status === "PENDING"),
     [posOrders]
@@ -288,6 +305,68 @@ export function PosCashierPanel({
     () => posOrders.filter((o) => o.status !== "PENDING"),
     [posOrders]
   );
+
+  const isWalkInCustomer = (name?: string | null) => {
+    const trimmed = (name || "").trim().toLowerCase();
+    return !trimmed || trimmed === "pelanggan walk-in";
+  };
+
+  const filteredCompletedPosOrders = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return completedPosOrders.filter((tx) => {
+      if (
+        historyPaymentFilter !== "ALL" &&
+        tx.paymentMethod.toUpperCase() !== historyPaymentFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const inInvoice = tx.invoiceNumber.toLowerCase().includes(q);
+      const inCashier = (tx.cashierName || "").toLowerCase().includes(q);
+      const inCustomer =
+        !isWalkInCustomer(tx.customerName) &&
+        tx.customerName.toLowerCase().includes(q);
+      const inItems = tx.items.some((it) =>
+        it.productName.toLowerCase().includes(q)
+      );
+      return inInvoice || inCashier || inCustomer || inItems;
+    });
+  }, [completedPosOrders, historySearch, historyPaymentFilter]);
+
+  // Derive the customer's checkout shipping address automatically from existing orders
+  const autoCheckoutAddress = useMemo(() => {
+    const getAddr = (o: TransactionDTO) =>
+      (o.shippingAddress || o.deliveryAddress || "").trim();
+
+    if (selectedMember) {
+      const normalizedPhone = selectedMember.phone.replace(/\D+/g, "");
+      const memberOrders = [...webOrders, ...posOrders];
+      const match = memberOrders.find((o) => {
+        const addr = getAddr(o);
+        if (!addr) return false;
+        const orderPhone = (o.customerPhone || "").replace(/\D+/g, "");
+        return (
+          (normalizedPhone && orderPhone && orderPhone === normalizedPhone) ||
+          o.customerName.trim().toLowerCase() ===
+            selectedMember.name.trim().toLowerCase()
+        );
+      });
+      if (match) return getAddr(match);
+    }
+
+    const latestActiveWeb = activeQueue.find((o) => Boolean(getAddr(o)));
+    if (latestActiveWeb) return getAddr(latestActiveWeb);
+
+    const latestAnyWeb = webOrders.find((o) => Boolean(getAddr(o)));
+    return latestAnyWeb ? getAddr(latestAnyWeb) : "";
+  }, [selectedMember, webOrders, posOrders, activeQueue]);
+
+  const resolvedShippingAddress =
+    resumedShippingAddress.trim() || autoCheckoutAddress;
+
+  useEffect(() => {
+    setResumedShippingAddress("");
+  }, [selectedMember?.id]);
 
   const filteredPosProducts = useMemo(() => {
     const q = posSearch.trim().toLowerCase();
@@ -351,7 +430,7 @@ export function PosCashierPanel({
     );
   };
 
-  // Calculations: Subtotal, Discount (Rp / % + Member Points), PPN 11%, Grand Total
+  // Calculations: Subtotal, Discount (Rp / % + Member Points), GoSend Free >= Rp 300.000, Grand Total
   const subtotal = posCart.reduce((s, i) => s + i.product.sellPrice * i.qty, 0);
   const rawInputVal = Math.max(0, Number(discountInput) || 0);
   const manualDiscount =
@@ -370,9 +449,10 @@ export function PosCashierPanel({
   const pointDiscount = requestedRedeemPoints * 100;
   const totalDiscount = Math.min(subtotal, manualDiscount + pointDiscount);
   const dpp = Math.max(0, subtotal - totalDiscount);
-  const taxAmount = applyTax ? Math.round(dpp * 0.11) : 0;
-  const posShippingFee = posDeliveryMethod === "GOSEND" ? 10000 : 0;
-  const grandTotal = dpp + taxAmount + posShippingFee;
+  const isGoSendFree = isFreeShippingEligible(subtotal);
+  const posShippingFee =
+    posDeliveryMethod === "GOSEND" ? calculateGoSendShippingFee(subtotal) : 0;
+  const grandTotal = dpp + posShippingFee;
 
   const cashReceived = Number(cashReceivedInput) || 0;
   const changeAmount = paymentMethod === "CASH" ? cashReceived - grandTotal : 0;
@@ -382,14 +462,13 @@ export function PosCashierPanel({
     setPosCart([]);
     setResumedTxId(null);
     setDiscountInput("");
-    setApplyTax(false);
     setCashReceivedInput("");
     setCustomerName("Pelanggan Walk-In");
     setSelectedMember(null);
     setMemberQuery("");
     setRedeemPointsInput("");
     setPosDeliveryMethod("PICKUP");
-    setPosShippingAddress("");
+    setResumedShippingAddress("");
     setCustomDosageOpen({});
   };
 
@@ -448,8 +527,11 @@ export function PosCashierPanel({
         return;
       }
     }
-    if (posDeliveryMethod === "GOSEND" && !posShippingAddress.trim()) {
-      showToast("Alamat lengkap pengiriman wajib diisi untuk opsi GoSend", "error");
+    if (posDeliveryMethod === "GOSEND" && !resolvedShippingAddress) {
+      showToast(
+        "GoSend hanya berlaku untuk pelanggan yang sudah mengisi alamat pengiriman",
+        "error"
+      );
       return;
     }
 
@@ -467,12 +549,12 @@ export function PosCashierPanel({
           channel: "pos_offline",
           deliveryMethod: posDeliveryMethod,
           shippingAddress:
-            posDeliveryMethod === "GOSEND" ? posShippingAddress.trim() : null,
+            posDeliveryMethod === "GOSEND" ? resolvedShippingAddress : null,
           deliveryAddress:
-            posDeliveryMethod === "GOSEND" ? posShippingAddress.trim() : null,
+            posDeliveryMethod === "GOSEND" ? resolvedShippingAddress : null,
           paymentMethod,
           discount: manualDiscount,
-          applyTax,
+          applyTax: false,
           hold: holdMode,
           resumeTransactionId: resumedTxId,
           shiftId: activeShift?.id ?? null,
@@ -496,6 +578,17 @@ export function PosCashierPanel({
       }
 
       if (holdMode) {
+        void recordSecurityLog({
+          module: "Kasir POS",
+          action: `Menahan Transaksi POS #${data.transaction.invoiceNumber}`,
+          severity: "info",
+          metadata: {
+            invoiceNumber: data.transaction.invoiceNumber,
+            branch: activeBranch.shortName,
+            itemCount: posCart.length,
+            total: grandTotal,
+          },
+        });
         resetCartState();
         await loadPosOrders();
         showToast(
@@ -503,6 +596,19 @@ export function PosCashierPanel({
           "info"
         );
       } else {
+        void recordSecurityLog({
+          module: "Kasir POS",
+          action: `Menyelesaikan Transaksi POS #${data.transaction.invoiceNumber}`,
+          severity: "info",
+          metadata: {
+            invoiceNumber: data.transaction.invoiceNumber,
+            branch: activeBranch.shortName,
+            paymentMethod,
+            deliveryMethod: posDeliveryMethod,
+            itemCount: posCart.length,
+            total: data.transaction.totalSales ?? grandTotal,
+          },
+        });
         setReceiptTx(data.transaction);
         resetCartState();
         await Promise.all([refreshProducts(), loadPosOrders(), loadShift()]);
@@ -552,8 +658,12 @@ export function PosCashierPanel({
     setCustomerName(order.customerName || "Pelanggan Walk-In");
     setDiscountMode("nominal");
     setDiscountInput(order.discount > 0 ? String(order.discount) : "");
-    setApplyTax((order.taxAmount ?? 0) > 0);
     setSelectedMember(order.member ?? null);
+    const heldAddress = (order.shippingAddress || order.deliveryAddress || "").trim();
+    if (order.deliveryMethod === "GOSEND") {
+      setPosDeliveryMethod("GOSEND");
+      setResumedShippingAddress(heldAddress);
+    }
     setActiveSubTab("cashier");
     showToast(`Keranjang ${order.invoiceNumber} dimuat kembali.`, "info");
   };
@@ -643,7 +753,7 @@ export function PosCashierPanel({
       {/* 1. SHIFT KASIR CARD (BUKA SHIFT, TUTUP SHIFT & WAKTU REAL-TIME) */}
       <div className="rounded-2xl p-4 sm:p-5 border border-slate-200 bg-white text-slate-900 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[#EBF2FF] text-[#0B57D0] flex items-center justify-center shrink-0">
+          <div className="clay-icon-well w-11 h-11 rounded-2xl text-[#0B57D0] flex items-center justify-center shrink-0">
             <Wallet className="w-5 h-5" />
           </div>
           <div className="min-w-0 space-y-1">
@@ -663,9 +773,15 @@ export function PosCashierPanel({
             </div>
 
             <div className="flex items-center gap-2 flex-wrap text-xs text-slate-600 tabular-nums">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#0B57D0]">
-                <Clock className="w-3.5 h-3.5 shrink-0" />
-                <span>{realtimeWibLabel}</span>
+              <span
+                className={`inline-flex items-center gap-1.5 ${
+                  activeShift
+                    ? "font-medium text-slate-800"
+                    : "font-normal text-slate-500"
+                }`}
+              >
+                <Clock strokeWidth={1.75} className="w-3.5 h-3.5 shrink-0" />
+                <span>{shiftDurationLabel}</span>
               </span>
               {loadingShift ? (
                 <span className="text-slate-400">· Memeriksa shift...</span>
@@ -715,50 +831,90 @@ export function PosCashierPanel({
         </div>
       </div>
 
-      {/* 2. POS SUB-TABS NAVIGATION (shadcn Tabs) */}
-      <Tabs
-        value={activeSubTab}
-        onValueChange={(v) => setActiveSubTab(v as PosSubTab)}
-        className="w-full"
-      >
-        <TabsList>
-          <TabsTrigger value="cashier">
-            <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Kasir POS &amp; Antrean</span>
-          </TabsTrigger>
-          <TabsTrigger value="held">
-            <PauseCircle className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Transaksi Ditahan ({heldOrders.length})</span>
-          </TabsTrigger>
-          <TabsTrigger value="history">
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Riwayat &amp; Retur POS</span>
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      {/* 2. SOFT PILL SEGMENTED-CONTROL SUB-TABS */}
+      <LayoutGroup id="pos-subtabs">
+        <div
+          role="tablist"
+          aria-label="Navigasi Kasir POS"
+          className="inline-flex w-fit flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-white/90 p-1 shadow-none"
+        >
+          {(
+            [
+              { id: "cashier", label: "Kasir POS & Antrean", icon: Receipt },
+              {
+                id: "held",
+                label: `Transaksi Ditahan (${heldOrders.length})`,
+                icon: PauseCircle,
+              },
+              { id: "history", label: "Riwayat & Retur POS", icon: RotateCcw },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeSubTab === tab.id;
+            return (
+              <motion.button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                whileTap={{ scale: 0.975 }}
+                onClick={() => setActiveSubTab(tab.id)}
+                className={`relative inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs whitespace-nowrap transition-colors cursor-pointer ${
+                  isActive
+                    ? "text-blue-600 font-medium"
+                    : "text-slate-600 font-normal hover:bg-slate-100/70 hover:text-slate-900"
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="pos-subtab-pill"
+                    transition={IOS_SPRING_PILL}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full bg-blue-50/90 border border-blue-100/80 shadow-none pointer-events-none"
+                  />
+                )}
+                <Icon
+                  strokeWidth={1.75}
+                  className={`relative z-10 w-3.5 h-3.5 shrink-0 ${
+                    isActive ? "text-blue-600" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="relative z-10">{tab.label}</span>
+              </motion.button>
+            );
+          })}
+        </div>
+      </LayoutGroup>
 
       {/* ====================================================================
           SUB-TAB 1: KASIR POS & ANTREAN WEBSITE
          ================================================================== */}
       {activeSubTab === "cashier" && (
-        <div className="space-y-5">
+        <motion.div
+          key="pos-tab-cashier"
+          initial={{ opacity: 0.92, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={ADMIN_PANEL_TRANSITION}
+          className="space-y-5"
+        >
           {/* COLLAPSIBLE WEB ORDER QUEUE STRIP */}
           <div className="bg-white rounded-2xl p-4 shadow-xs border border-slate-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => setShowWebQueue((v) => !v)}
-                className="flex items-center gap-2 text-left"
+                className="flex items-center gap-2 text-left cursor-pointer"
               >
                 <span className="w-2.5 h-2.5 rounded-full bg-[#0B57D0] animate-pulse" />
                 <h3 className="font-bold text-slate-900 text-sm">
                   Antrean Pesanan Website ({activeQueue.length} Aktif)
                 </h3>
-                {showWebQueue ? (
-                  <ChevronUp className="w-4 h-4 text-slate-400" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-400" />
-                )}
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    showWebQueue ? "rotate-180" : "rotate-0"
+                  }`}
+                />
               </button>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-slate-500">
@@ -767,7 +923,7 @@ export function PosCashierPanel({
                 <button
                   type="button"
                   onClick={loadWebQueue}
-                  className="p-1.5 rounded-lg bg-[#F8FAFC] hover:bg-slate-200/70 text-[#0B57D0] transition"
+                  className="p-1.5 rounded-lg bg-[#F8FAFC] hover:bg-slate-200/70 text-[#0B57D0] transition cursor-pointer"
                   title="Muat ulang antrean"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingQueue ? "animate-spin" : ""}`} />
@@ -775,95 +931,108 @@ export function PosCashierPanel({
               </div>
             </div>
 
-            {showWebQueue &&
-              (activeQueue.length === 0 ? (
-                <div className="py-4 text-center bg-[#F8FAFC] rounded-xl text-xs text-slate-500">
-                  Semua pesanan website cabang {activeBranch?.shortName} telah selesai diproses.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <AnimatePresence initial={false}>
+              {showWebQueue && (
+                <motion.div
+                  key="web-queue-body"
+                  initial={{ opacity: 0, height: 0, scale: 0.99 }}
+                  animate={{ opacity: 1, height: "auto", scale: 1 }}
+                  exit={{ opacity: 0, height: 0, scale: 0.99 }}
+                  transition={{ duration: 0.12, ease: IOS_EASE }}
+                  className="overflow-hidden"
+                >
+                  {activeQueue.length === 0 ? (
+                    <div className="py-4 text-center bg-[#F8FAFC] rounded-xl text-xs text-slate-500">
+                      Semua pesanan website cabang {activeBranch?.shortName} telah selesai diproses.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
                   {activeQueue.map((order) => {
                     const st = getStatusMeta(order.status);
-                    const itemsText = order.items
-                      .map((it) => `${it.productName} (${it.qty})`)
-                      .join(", ");
+                    const previewItems = order.items.slice(0, 2);
+                    const remainingItems = order.items.length - previewItems.length;
 
                     return (
                       <div
                         key={order.id}
-                        className="p-4 bg-white rounded-2xl border border-slate-200 flex flex-col justify-between gap-3 text-xs"
+                        className="pos-queue-card rounded-2xl bg-[#E4EEFF] border border-[#9EC5FE] p-3 flex flex-col justify-between gap-2 shadow-[0_6px_14px_-10px_rgba(11,87,208,0.25),inset_0_1px_2px_rgba(255,255,255,0.85)]"
                       >
-                        {/* Header Row: Invoice + Solid Status Badge | Time */}
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                            <span className="font-mono font-bold text-slate-900 tabular-nums">
-                              {order.invoiceNumber}
-                            </span>
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${st.badge}`}
-                            >
-                              {st.label}
-                            </span>
+                        {/* Row 1: Header (clickable -> full detail modal) */}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedWebOrderId(order.id)}
+                          className="w-full text-left flex items-start justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-xs text-[#0F2B66] truncate">
+                              {order.customerName}
+                            </p>
+                            <p className="text-[10px] text-[#47689E] truncate tabular-nums mt-0.5">
+                              {formatTimeWIB(order.createdAt)} &middot;{" "}
+                              {getDeliveryLabel(order.deliveryMethod)} &middot;{" "}
+                              {getWebPaymentLabel(order.paymentMethod)}
+                            </p>
                           </div>
-                          <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
-                            {formatTimeWIB(order.createdAt)}
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${st.badge}`}
+                          >
+                            {st.label}
                           </span>
-                        </div>
+                        </button>
 
-                        {/* Middle: Customer + Items + Meta */}
-                        <div className="space-y-1">
-                          <p className="font-semibold text-slate-900">
-                            {order.customerName}
-                            {order.customerPhone ? (
-                              <span className="font-normal text-slate-500">
-                                {" "}
-                                · {order.customerPhone}
+                        {/* Row 2: Inline Drug Preview (clickable -> full detail modal) */}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedWebOrderId(order.id)}
+                          className="pos-queue-items w-full text-left rounded-xl bg-white hover:bg-[#F8FBFF] border border-[#BFDBFE] px-3 py-2 space-y-1 shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition cursor-pointer"
+                        >
+                          {previewItems.map((it) => (
+                            <div
+                              key={it.id}
+                              className="flex items-center justify-between gap-2 text-[11px]"
+                            >
+                              <span className="text-slate-900 font-normal truncate">
+                                {it.productName}
                               </span>
-                            ) : null}
-                          </p>
-                          <p className="text-[11px] text-slate-600 line-clamp-1">
-                            {itemsText}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            {getDeliveryLabel(order.deliveryMethod)} (
-                            {order.shippingFee === 0
-                              ? "Ongkir Rp 0"
-                              : `Ongkir ${formatIDR(order.shippingFee)}`}
-                            ) · {getWebPaymentLabel(order.paymentMethod)}
-                          </p>
-                        </div>
+                              <span className="px-1.5 py-0.5 rounded-md bg-blue-50 text-[#0B57D0] font-medium text-[10px] tabular-nums shrink-0">
+                                &times;{it.qty}
+                              </span>
+                            </div>
+                          ))}
+                          {remainingItems > 0 && (
+                            <p className="text-[10px] font-semibold text-[#0B57D0] pt-0.5">
+                              +{remainingItems} obat lainnya &middot; lihat detail
+                            </p>
+                          )}
+                        </button>
 
-                        {/* Footer: Total + Actions */}
-                        <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                          <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                        {/* Row 3: Direct 1-Click Cashier Action Footer */}
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-xs font-medium text-[#0F2B66] tabular-nums">
                             {formatIDR(order.totalSales)}
                           </span>
-
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              disabled={updatingOrderId === order.id}
-                              onClick={() => setCancelConfirmOrder(order)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-600 font-semibold text-[11px] inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                              onClick={() => setSelectedWebOrderId(order.id)}
+                              className="px-2.5 py-1 rounded-lg bg-white/80 hover:bg-white border border-[#C7DCFF] text-[#0F2B66] text-[11px] font-normal transition cursor-pointer"
                             >
-                              <XCircle className="w-3.5 h-3.5" />
-                              <span>Batalkan</span>
+                              Detail
                             </button>
-
                             <button
                               type="button"
                               disabled={updatingOrderId === order.id}
                               onClick={() => advanceOrderStatus(order)}
-                              className="px-3.5 py-1.5 rounded-lg bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold text-[11px] inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                              className="px-3 py-1 rounded-lg bg-[#0B57D0] hover:bg-[#0842A0] text-white font-normal text-[11px] inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
                             >
                               {updatingOrderId === order.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <Loader2 className="w-3 h-3 animate-spin" />
                               ) : order.status === "ready" ? (
-                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <CheckCircle2 className="w-3 h-3" />
                               ) : order.status === "preparing" ? (
-                                <PackageCheck className="w-3.5 h-3.5" />
+                                <PackageCheck className="w-3 h-3" />
                               ) : (
-                                <Clock className="w-3.5 h-3.5" />
+                                <Clock className="w-3 h-3" />
                               )}
                               <span>{st.nextAction}</span>
                             </button>
@@ -872,8 +1041,11 @@ export function PosCashierPanel({
                       </div>
                     );
                   })}
-                </div>
-              ))}
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* SPLIT LAYOUT: CATALOG + POS CART */}
@@ -911,15 +1083,15 @@ export function PosCashierPanel({
                     <div
                       key={product.id}
                       onClick={() => setSelectedDetailProduct(product)}
-                      className={`group p-3 rounded-2xl border text-left transition cursor-pointer flex flex-col justify-between ${
+                      className={`group p-3 rounded-[20px] text-left transition-all duration-200 cursor-pointer flex flex-col justify-between ${
                         outOfStock
-                          ? "bg-slate-50 border-slate-200"
-                          : "bg-white border-slate-200 hover:border-[#0B57D0] hover:shadow-sm"
+                          ? "clay-inset opacity-85"
+                          : "clay-btn-soft hover:-translate-y-0.5 hover:shadow-[0_14px_24px_-12px_rgba(11,61,145,0.22),inset_0_2px_4px_rgba(255,255,255,0.95)]"
                       }`}
                     >
                       <div>
                         {/* Foto Produk seperti Frontstore */}
-                        <div className="relative h-24 rounded-xl bg-[#F4F8FF] p-2 flex items-center justify-center overflow-hidden">
+                        <div className="relative h-24 rounded-2xl clay-inset p-2 flex items-center justify-center overflow-hidden">
                           {product.imageUrl && !failedImages[product.id] ? (
                             <img
                               src={product.imageUrl}
@@ -957,10 +1129,10 @@ export function PosCashierPanel({
                         </div>
 
                         {/* Nama & Harga Bersih Tanpa Teks Kecil Mengganggu */}
-                        <p className="font-bold text-slate-900 group-hover:text-[#0B57D0] text-xs line-clamp-2 mt-2.5 leading-snug transition-colors">
+                        <p className="font-normal text-slate-800 group-hover:text-[#0B57D0] text-xs line-clamp-2 mt-2.5 leading-snug transition-colors">
                           {product.name}
                         </p>
-                        <p className="font-extrabold text-slate-900 text-sm tabular-nums mt-1">
+                        <p className="font-medium text-slate-900 text-sm tabular-nums mt-1">
                           {formatIDR(product.sellPrice)}
                         </p>
                       </div>
@@ -973,7 +1145,7 @@ export function PosCashierPanel({
                               e.stopPropagation();
                               setAlternativeSource(product);
                             }}
-                            className="w-full py-1.5 rounded-xl bg-[#EBF2FF] hover:bg-[#0B57D0] text-[#0B57D0] hover:text-white text-[11px] font-bold flex items-center justify-center gap-1 transition cursor-pointer"
+                            className="w-full py-1.5 rounded-xl bg-[#EBF2FF] hover:bg-[#0B57D0] text-[#0B57D0] hover:text-white text-[11px] font-medium flex items-center justify-center gap-1 transition cursor-pointer"
                           >
                             <Sparkles className="w-3 h-3" />
                             <span>Cari Pengganti</span>
@@ -985,7 +1157,7 @@ export function PosCashierPanel({
                               e.stopPropagation();
                               addPosItem(product);
                             }}
-                            className="w-full py-1.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-[11px] font-bold transition cursor-pointer"
+                            className="w-full py-1.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-[11px] font-medium transition cursor-pointer"
                           >
                             + Tambah
                           </button>
@@ -997,7 +1169,7 @@ export function PosCashierPanel({
               </div>
             </div>
 
-            {/* RIGHT 5 COLS: MEMBER + CART + DISCOUNT/PPN + PAYMENT */}
+            {/* RIGHT 5 COLS: MEMBER + CART + DISCOUNT + PAYMENT */}
             <div className="lg:col-span-5 bg-white rounded-2xl p-5 shadow-xs border border-slate-200 space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
@@ -1152,15 +1324,6 @@ export function PosCashierPanel({
                 )}
               </div>
 
-              {/* CUSTOMER NAME */}
-              <input
-                type="text"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Nama Pelanggan / Pasien"
-                className="w-full px-3.5 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs outline-none focus:border-[#0B57D0]"
-              />
-
               {/* CART ITEMS + ATURAN PAKAI */}
               <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
                 {posCart.length === 0 ? (
@@ -1260,22 +1423,22 @@ export function PosCashierPanel({
                 )}
               </div>
 
-              {/* DISCOUNT, PPN 11%, TOTALS */}
+              {/* DISCOUNT & TOTALS */}
               <div className="space-y-2.5 pt-2 border-t border-slate-100 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <span className="text-slate-600 font-semibold">Diskon</span>
-                    <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden bg-[#F8FAFC]">
+                    <div className="inline-flex rounded-full border border-slate-200/80 overflow-hidden bg-white p-0.5 gap-0.5">
                       <button
                         type="button"
                         onClick={() => {
                           setDiscountMode("nominal");
                           setDiscountInput("");
                         }}
-                        className={`px-2 py-0.5 text-[10px] font-bold ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] transition cursor-pointer ${
                           discountMode === "nominal"
-                            ? "bg-[#0B57D0] text-white"
-                            : "text-slate-600"
+                            ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
+                            : "text-slate-600 font-normal border border-transparent hover:bg-slate-100/70 hover:text-slate-900"
                         }`}
                       >
                         Rp
@@ -1286,13 +1449,13 @@ export function PosCashierPanel({
                           setDiscountMode("percent");
                           setDiscountInput("");
                         }}
-                        className={`px-2 py-0.5 text-[10px] font-bold flex items-center ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] flex items-center transition cursor-pointer ${
                           discountMode === "percent"
-                            ? "bg-[#0B57D0] text-white"
-                            : "text-slate-600"
+                            ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
+                            : "text-slate-600 font-normal border border-transparent hover:bg-slate-100/70 hover:text-slate-900"
                         }`}
                       >
-                        <Percent className="w-2.5 h-2.5" />
+                        <Percent className="w-2.5 h-2.5" strokeWidth={1.75} />
                       </button>
                     </div>
                   </div>
@@ -1307,19 +1470,6 @@ export function PosCashierPanel({
                   />
                 </div>
 
-                {/* PPN 11% Toggle */}
-                <label className="flex items-center justify-between cursor-pointer select-none">
-                  <span className="text-slate-600 font-semibold">
-                    Kenakan PPN 11% (2-102 Utang PPN)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={applyTax}
-                    onChange={(e) => setApplyTax(e.target.checked)}
-                    className="w-4 h-4 accent-[#0B57D0] rounded"
-                  />
-                </label>
-
                 <div className="space-y-1 pt-2 border-t border-slate-100 tabular-nums">
                   <div className="flex justify-between text-slate-500">
                     <span>Subtotal</span>
@@ -1328,8 +1478,8 @@ export function PosCashierPanel({
                   {totalDiscount > 0 && (
                     <div className="flex justify-between text-rose-600">
                       <span>
-                        Diskon (4-102)
-                        {pointDiscount > 0 && ` incl. ${requestedRedeemPoints} poin`}
+                        Diskon
+                        {pointDiscount > 0 && ` (incl. ${requestedRedeemPoints} poin)`}
                       </span>
                       <span>-{formatIDR(totalDiscount)}</span>
                     </div>
@@ -1343,10 +1493,10 @@ export function PosCashierPanel({
                       <button
                         type="button"
                         onClick={() => setPosDeliveryMethod("PICKUP")}
-                        className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition flex items-center justify-between ${
+                        className={`py-2 px-2.5 rounded-xl text-[11px] border transition flex items-center justify-between cursor-pointer ${
                           posDeliveryMethod === "PICKUP"
-                            ? "bg-[#0B57D0] text-white border-[#0B57D0]"
-                            : "bg-white text-slate-600 border-slate-200 hover:border-[#0B57D0]"
+                            ? "bg-blue-50/90 text-blue-600 font-medium border-blue-200/80"
+                            : "bg-white text-slate-600 font-normal border-slate-200 hover:bg-slate-100/70 hover:text-slate-900"
                         }`}
                       >
                         <span>Pick Up</span>
@@ -1355,39 +1505,75 @@ export function PosCashierPanel({
                       <button
                         type="button"
                         onClick={() => setPosDeliveryMethod("GOSEND")}
-                        className={`py-2 px-2.5 rounded-xl text-[11px] font-bold border transition flex items-center justify-between ${
+                        className={`py-2 px-2.5 rounded-xl text-[11px] border transition flex items-center justify-between cursor-pointer ${
                           posDeliveryMethod === "GOSEND"
-                            ? "bg-[#0B57D0] text-white border-[#0B57D0]"
-                            : "bg-white text-slate-600 border-slate-200 hover:border-[#0B57D0]"
+                            ? "bg-blue-50/90 text-blue-600 font-medium border-blue-200/80"
+                            : "bg-white text-slate-600 font-normal border-slate-200 hover:bg-slate-100/70 hover:text-slate-900"
                         }`}
                       >
                         <span>GoSend</span>
-                        <span className="tabular-nums opacity-85">+{formatIDR(10000)}</span>
+                        <span className="tabular-nums opacity-85">
+                          {isGoSendFree ? "Gratis" : `+${formatIDR(10000)}`}
+                        </span>
                       </button>
                     </div>
-                    {posDeliveryMethod === "GOSEND" && (
-                      <input
-                        type="text"
-                        value={posShippingAddress}
-                        onChange={(e) => setPosShippingAddress(e.target.value)}
-                        placeholder="Alamat lengkap pengiriman GoSend *"
-                        className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs text-slate-900 outline-none focus:border-[#0B57D0]"
-                      />
-                    )}
+                    {posDeliveryMethod === "GOSEND" &&
+                      (resolvedShippingAddress ? (
+                        <div className="rounded-2xl bg-[#EEF4FF] border border-[#C7DCFF] px-3.5 py-3 flex items-start gap-3">
+                          <span className="w-7 h-7 rounded-xl bg-[#0B57D0] text-white flex items-center justify-center shrink-0 mt-0.5">
+                            <MapPin className="w-3.5 h-3.5" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-[#0F2B66]">
+                                Alamat Pengiriman
+                              </span>
+                              <span
+                                className={
+                                  isGoSendFree
+                                    ? "px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shrink-0"
+                                    : "px-2 py-0.5 rounded-full bg-white text-[#0B57D0] border border-[#BFDBFE] text-[10px] font-semibold shrink-0"
+                                }
+                              >
+                                {isGoSendFree ? "Gratis Ongkir" : "Gratis ≥ 300rb"}
+                              </span>
+                            </div>
+                            <p className="text-xs font-medium text-[#1E3A5F] leading-snug line-clamp-2 mt-1">
+                              {resolvedShippingAddress}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-3 flex items-start gap-3">
+                          <span className="w-7 h-7 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+                            <MapPin className="w-3.5 h-3.5" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[11px] font-bold text-amber-950">
+                              Alamat pelanggan belum tersedia
+                            </p>
+                            <p className="text-[11px] text-amber-800 leading-snug mt-0.5">
+                              GoSend otomatis aktif setelah pelanggan mengisi alamat.
+                            </p>
+                          </div>
+                        </div>
+                      ))}
                   </div>
 
-                  {applyTax && (
-                    <div className="flex justify-between text-slate-600">
-                      <span>PPN 11% (DPP {formatIDR(dpp)})</span>
-                      <span>{formatIDR(taxAmount)}</span>
-                    </div>
-                  )}
                   <div className="flex justify-between text-slate-600">
                     <span>
                       Ongkos Kirim ({posDeliveryMethod === "PICKUP" ? "Pick Up" : "GoSend"})
                     </span>
-                    <span className="tabular-nums font-semibold text-slate-900">
-                      {formatIDR(posShippingFee)}
+                    <span
+                      className={`tabular-nums font-semibold ${
+                        posDeliveryMethod === "GOSEND" && posShippingFee === 0
+                          ? "text-emerald-700"
+                          : "text-slate-900"
+                      }`}
+                    >
+                      {posDeliveryMethod === "GOSEND" && posShippingFee === 0
+                        ? "Gratis (Rp 0)"
+                        : formatIDR(posShippingFee)}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-sm font-extrabold text-slate-900 pt-1 border-t border-slate-100">
@@ -1405,7 +1591,7 @@ export function PosCashierPanel({
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   {(
                     [
-                      { id: "CASH", label: "Cash / Tunai", icon: Banknote },
+                      { id: "CASH", label: "Tunai", icon: Banknote },
                       { id: "QRIS", label: "QRIS", icon: QrCode },
                     ] as const
                   ).map((m) => {
@@ -1415,13 +1601,18 @@ export function PosCashierPanel({
                         key={m.id}
                         type="button"
                         onClick={() => setPaymentMethod(m.id)}
-                        className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${
+                        className={`py-2.5 px-3 rounded-xl text-xs border transition flex items-center justify-center gap-1.5 cursor-pointer ${
                           paymentMethod === m.id
-                            ? "bg-[#0B57D0] text-white border-[#0B57D0]"
-                            : "bg-white text-slate-600 border-slate-200 hover:border-[#0B57D0]"
+                            ? "bg-blue-50/90 text-blue-600 font-medium border-blue-200/80"
+                            : "bg-white text-slate-600 font-normal border-slate-200 hover:bg-slate-100/70 hover:text-slate-900"
                         }`}
                       >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <Icon
+                          strokeWidth={1.75}
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            paymentMethod === m.id ? "text-blue-600" : ""
+                          }`}
+                        />
                         <span>{m.label}</span>
                       </button>
                     );
@@ -1510,14 +1701,22 @@ export function PosCashierPanel({
               </div>
             </div>
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* ====================================================================
           SUB-TAB 2: TRANSAKSI DITAHAN (PENDING / HOLD)
          ================================================================== */}
       {activeSubTab === "held" && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <motion.div
+          key="pos-tab-held"
+          variants={ADMIN_PANEL_VARIANTS}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          transition={ADMIN_PANEL_TRANSITION}
+          className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
+        >
           <div className="p-4 border-b border-slate-100 flex items-center justify-between">
             <div>
               <h3 className="font-bold text-slate-900 text-sm">
@@ -1559,7 +1758,9 @@ export function PosCashierPanel({
                         {formatDateTimeWIB(order.createdAt)}
                       </span>
                     </div>
-                    <p className="font-semibold text-slate-800">{order.customerName}</p>
+                    {!isWalkInCustomer(order.customerName) && (
+                      <p className="font-semibold text-slate-800">{order.customerName}</p>
+                    )}
                     <p className="text-[11px] text-slate-500">
                       {order.items.map((it) => `${it.productName} (${it.qty})`).join(", ")}
                     </p>
@@ -1595,128 +1796,391 @@ export function PosCashierPanel({
               ))}
             </div>
           )}
-        </div>
+        </motion.div>
       )}
 
       {/* ====================================================================
-          SUB-TAB 3: RIWAYAT TRANSAKSI POS & RETUR PENJUALAN
+          SUB-TAB 3: RIWAYAT TRANSAKSI POS & RETUR PENJUALAN (EDITORIAL TABLE)
          ================================================================== */}
       {activeSubTab === "history" && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <div>
-              <h3 className="font-bold text-slate-900 text-sm">
-                Riwayat Transaksi POS &amp; Retur ({activeBranch?.shortName})
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Lihat jurnal debit-kredit, cetak ulang struk/etiket obat, atau proses retur tanpa
-                menghapus nota asli
-              </p>
+        <motion.div
+          key="pos-tab-history"
+          initial={{ opacity: 0.92, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={ADMIN_PANEL_TRANSITION}
+          className="bg-white rounded-2xl border border-slate-200 overflow-hidden"
+        >
+          {/* Odoo-style Unified Toolbar */}
+          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-56 sm:w-64">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Cari invoice, obat, atau kasir..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B57D0]"
+                />
+              </div>
+
+              <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white border border-slate-200/80 text-[11px]">
+                {(
+                  [
+                    { id: "ALL", label: "Semua" },
+                    { id: "CASH", label: "Tunai" },
+                    { id: "QRIS", label: "QRIS" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setHistoryPaymentFilter(opt.id)}
+                    className={`px-3 py-1 rounded-full transition cursor-pointer ${
+                      historyPaymentFilter === opt.id
+                        ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
+                        : "text-slate-600 font-normal border border-transparent hover:bg-slate-100/70 hover:text-slate-900"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={loadPosOrders}
-              className="p-2 rounded-xl bg-[#F8FAFC] text-[#0B57D0]"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingPosOrders ? "animate-spin" : ""}`} />
-            </button>
+
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                {filteredCompletedPosOrders.length} transaksi
+              </span>
+              <button
+                type="button"
+                onClick={loadPosOrders}
+                title="Refresh riwayat POS"
+                className="p-2 rounded-xl bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 text-[#0B57D0] transition cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${loadingPosOrders ? "animate-spin" : ""}`}
+                />
+              </button>
+            </div>
           </div>
 
-          {completedPosOrders.length === 0 ? (
+          {filteredCompletedPosOrders.length === 0 ? (
             <div className="py-12 text-center text-xs text-slate-500">
-              Belum ada transaksi POS selesai di cabang ini.
+              {completedPosOrders.length === 0
+                ? "Belum ada transaksi POS selesai di cabang ini."
+                : "Tidak ada transaksi yang cocok dengan pencarian atau filter."}
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {completedPosOrders.map((tx) => {
-                const statusBadge =
-                  tx.status === "RETURNED"
-                    ? "bg-rose-100 text-rose-800"
-                    : tx.status === "PARTIAL_RETURN"
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-emerald-100 text-emerald-800";
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                    <th className="text-left py-3 px-4 whitespace-nowrap">
+                      Invoice &amp; Waktu
+                    </th>
+                    <th className="text-left py-3 px-3 whitespace-nowrap">Kasir</th>
+                    <th className="text-left py-3 px-3">Item Obat</th>
+                    <th className="text-left py-3 px-3 whitespace-nowrap">
+                      Metode &amp; Status
+                    </th>
+                    <th className="text-right py-3 px-3 whitespace-nowrap">Total</th>
+                    <th className="text-right py-3 px-4 whitespace-nowrap">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredCompletedPosOrders.map((tx) => {
+                    const isReturned = tx.status === "RETURNED";
+                    const isPartialReturn = tx.status === "PARTIAL_RETURN";
+                    const statusLabel = isReturned
+                      ? "Diretur"
+                      : isPartialReturn
+                      ? "Retur Sebagian"
+                      : "Lunas";
+                    const statusClass = isReturned
+                      ? "bg-rose-100 text-rose-800 border border-rose-200"
+                      : isPartialReturn
+                      ? "bg-amber-100 text-amber-800 border border-amber-200"
+                      : "bg-emerald-100 text-emerald-800 border border-emerald-200";
+                    const previewItems = tx.items.slice(0, 2);
+                    const extraCount = tx.items.length - previewItems.length;
+                    const showCustomer = !isWalkInCustomer(tx.customerName);
+                    const totalReturned =
+                      tx.salesReturns?.reduce((s, r) => s + r.refundAmount, 0) ?? 0;
 
-                return (
-                  <div
-                    key={tx.id}
-                    className="p-4 flex flex-wrap items-center justify-between gap-4 hover:bg-slate-50/70 text-xs"
-                  >
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-slate-900 font-mono">
-                          {tx.invoiceNumber}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${statusBadge}`}
-                        >
-                          {tx.status}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
-                          {tx.paymentMethod.toUpperCase()}
-                        </span>
-                        <span className="text-[11px] text-slate-400">
-                          {formatDateTimeWIB(tx.createdAt)}
-                        </span>
-                      </div>
-                      <p className="font-semibold text-slate-800">
-                        {tx.customerName}
-                        {tx.cashierName ? ` • Kasir: ${tx.cashierName}` : ""}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {tx.items.map((it) => `${it.productName} (${it.qty})`).join(", ")}
-                      </p>
-                      {tx.salesReturns && tx.salesReturns.length > 0 && (
-                        <p className="text-[11px] text-rose-600 font-semibold tabular-nums">
-                          Retur tercatat ({tx.salesReturns.length}x):{" "}
-                          {formatIDR(
-                            tx.salesReturns.reduce((s, r) => s + r.refundAmount, 0)
+                    return (
+                      <tr
+                        key={tx.id}
+                        className="hover:bg-[#F8FAFC] transition-colors align-top"
+                      >
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span className="font-mono font-bold text-slate-900 block">
+                            {tx.invoiceNumber}
+                          </span>
+                          <span className="text-[11px] text-slate-500 tabular-nums mt-0.5 block">
+                            {formatDateTimeWIB(tx.createdAt)}
+                          </span>
+                        </td>
+
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <span className="font-semibold text-slate-800 block">
+                            {tx.cashierName || "-"}
+                          </span>
+                          {showCustomer && (
+                            <span className="text-[11px] text-slate-500 mt-0.5 block">
+                              {tx.customerName}
+                            </span>
                           )}
-                        </p>
-                      )}
-                    </div>
+                        </td>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-extrabold text-slate-900 text-sm tabular-nums mr-2">
-                        {formatIDR(tx.totalAmount ?? tx.totalSales)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setJournalTarget({ id: tx.id, invoiceNumber: tx.invoiceNumber })
-                        }
-                        className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#0B57D0] text-slate-900 font-bold flex items-center gap-1"
-                      >
-                        <BookOpen className="w-3.5 h-3.5 text-[#0B57D0]" />
-                        <span>Lihat Jurnal</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLabelsTx(tx)}
-                        className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#0B57D0] text-slate-900 font-bold flex items-center gap-1"
-                      >
-                        <Tag className="w-3.5 h-3.5 text-[#0B57D0]" />
-                        <span>Etiket</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReceiptTx(tx)}
-                        className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#0B57D0] text-slate-900 font-bold flex items-center gap-1"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>Struk</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                        <td className="py-3.5 px-3 min-w-[200px]">
+                          <div className="space-y-1">
+                            {previewItems.map((it) => (
+                              <div
+                                key={it.id}
+                                className="flex items-center justify-between gap-2"
+                              >
+                                <span className="text-slate-800 font-medium truncate max-w-[220px]">
+                                  {it.productName}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-md bg-blue-50 text-[#0B57D0] font-bold text-[10px] tabular-nums shrink-0">
+                                  &times;{it.qty}
+                                </span>
+                              </div>
+                            ))}
+                            {extraCount > 0 && (
+                              <span className="text-[11px] text-slate-500 block">
+                                +{extraCount} obat lainnya
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold">
+                              {getWebPaymentLabel(tx.paymentMethod)}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusClass}`}
+                            >
+                              {statusLabel}
+                            </span>
+                          </div>
+                          {totalReturned > 0 && (
+                            <span className="text-[11px] text-rose-600 font-semibold tabular-nums mt-1 block">
+                              Retur -{formatIDR(totalReturned)}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                          <span className="font-extrabold text-slate-900 tabular-nums">
+                            {formatIDR(tx.totalAmount ?? tx.totalSales)}
+                          </span>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setJournalTarget({
+                                  id: tx.id,
+                                  invoiceNumber: tx.invoiceNumber,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 text-slate-700 hover:text-[#0B57D0] font-semibold text-[11px] inline-flex items-center gap-1 transition cursor-pointer"
+                            >
+                              <BookOpen className="w-3.5 h-3.5 text-[#0B57D0]" />
+                              <span>Jurnal</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setLabelsTx(tx)}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 text-slate-700 hover:text-[#0B57D0] font-semibold text-[11px] inline-flex items-center gap-1 transition cursor-pointer"
+                            >
+                              <Tag className="w-3.5 h-3.5 text-[#0B57D0]" />
+                              <span>Etiket</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setReceiptTx(tx)}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 text-slate-700 hover:text-[#0B57D0] font-semibold text-[11px] inline-flex items-center gap-1 transition cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>Struk</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
-        </div>
+        </motion.div>
       )}
 
       {/* ====================================================================
           MODALS
          ================================================================== */}
+      <AnimatePresence>
+        {selectedWebOrder && (
+          <motion.div
+            key="web-order-detail-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            onClick={() => setSelectedWebOrderId(null)}
+            className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+          >
+            {(() => {
+              const order = selectedWebOrder;
+              const st = getStatusMeta(order.status);
+              const address = (order.shippingAddress || order.deliveryAddress || "").trim();
+              return (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.98, y: 4 }}
+                  transition={{ duration: 0.14, ease: IOS_EASE }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-lg rounded-3xl bg-white border border-white shadow-[0_24px_54px_-18px_rgba(11,61,145,0.35)] overflow-hidden text-xs"
+                >
+                  <div className="px-5 py-4 bg-gradient-to-br from-[#EEF5FF] to-[#E2EEFF] border-b border-[#C7DCFF] flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-bold text-xs text-[#0F2B66] tabular-nums">
+                          {order.invoiceNumber}
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${st.badge}`}
+                        >
+                          {st.label}
+                        </span>
+                      </div>
+                      <p className="text-sm font-extrabold text-slate-900">
+                        {order.customerName}
+                        {order.customerPhone ? (
+                          <span className="font-medium text-xs text-slate-600">
+                            {" "}
+                            · {order.customerPhone}
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-[11px] text-[#3B5998] tabular-nums">
+                        {formatTimeWIB(order.createdAt)} ·{" "}
+                        {getDeliveryLabel(order.deliveryMethod)} (
+                        {order.shippingFee === 0
+                          ? "Gratis Ongkir"
+                          : `Ongkir ${formatIDR(order.shippingFee)}`}
+                        ) · {getWebPaymentLabel(order.paymentMethod)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedWebOrderId(null)}
+                      aria-label="Tutup detail pesanan"
+                      className="w-8 h-8 rounded-full bg-white/80 hover:bg-white text-slate-600 hover:text-slate-900 flex items-center justify-center shrink-0 cursor-pointer transition"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="p-5 space-y-4 max-h-[65vh] overflow-y-auto">
+                    {address && (
+                      <div className="rounded-2xl bg-[#F4F8FF] border border-[#DCE8FF] px-3.5 py-2.5 flex items-start gap-2.5">
+                        <MapPin className="w-4 h-4 text-[#0B57D0] shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#0B57D0] block">
+                            Alamat Pengiriman
+                          </span>
+                          <p className="text-xs text-slate-800 leading-snug mt-0.5">
+                            {address}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
+                        Daftar Obat ({order.items.length} item)
+                      </span>
+                      <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+                        {order.items.map((it) => (
+                          <div
+                            key={it.id}
+                            className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-white"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 truncate">
+                                {it.productName}
+                              </p>
+                              <p className="text-[11px] text-slate-500 tabular-nums">
+                                {it.qty} {it.unit} × {formatIDR(it.unitSellPrice)}
+                              </p>
+                            </div>
+                            <span className="font-bold text-slate-900 tabular-nums shrink-0">
+                              {formatIDR(it.lineTotalSales)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                      <span className="text-xs font-semibold text-slate-600">
+                        Total Tagihan
+                      </span>
+                      <span className="text-base font-extrabold text-[#0B57D0] tabular-nums">
+                        {formatIDR(order.totalSales)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="px-5 py-3.5 bg-[#F8FAFC] border-t border-slate-100 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={updatingOrderId === order.id}
+                      onClick={() => {
+                        setSelectedWebOrderId(null);
+                        setCancelConfirmOrder(order);
+                      }}
+                      className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-600 font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>Batalkan</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={updatingOrderId === order.id}
+                      onClick={async () => {
+                        await advanceOrderStatus(order);
+                        setSelectedWebOrderId(null);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                    >
+                      {updatingOrderId === order.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : order.status === "ready" ? (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      ) : order.status === "preparing" ? (
+                        <PackageCheck className="w-3.5 h-3.5" />
+                      ) : (
+                        <Clock className="w-3.5 h-3.5" />
+                      )}
+                      <span>{st.nextAction}</span>
+                    </button>
+                  </div>
+                </motion.div>
+              );
+            })()}
+          </motion.div>
+        )}
+      </AnimatePresence>
       {showOpenShiftModal && activeBranch && (
         <OpenShiftModal
           branchId={activeBranch.id}
@@ -1988,7 +2452,7 @@ function getWebPaymentLabel(method: string) {
   const norm = method.toUpperCase();
   if (norm === "QRIS" || norm === "QRIS_POS") return "QRIS";
   if (norm === "CASH" || norm === "CASH_COUNTER" || norm === "CASH_POS") {
-    return "Cash / Tunai";
+    return "Tunai";
   }
   if (norm === "VA_BANK") return "VA Bank";
   if (norm === "E_WALLET") return "E-Wallet";
@@ -2009,31 +2473,31 @@ function getStatusMeta(status: string) {
     case "scheduled_next_day":
       return {
         label: "Scheduled Besok 08:00",
-        badge: "bg-slate-700 text-white",
+        badge: "bg-slate-200 text-slate-800 border border-slate-300",
         nextAction: "Siapkan Obat",
       };
     case "pending_queue":
       return {
         label: "Pesanan Masuk",
-        badge: "bg-[#0B57D0] text-white",
+        badge: "bg-amber-100 text-amber-800 border border-amber-300/80",
         nextAction: "Proses Obat",
       };
     case "preparing":
       return {
         label: "Disiapkan Apoteker",
-        badge: "bg-indigo-600 text-white",
+        badge: "bg-slate-100 text-slate-700 border border-slate-200",
         nextAction: "Siap Ambil/Kirim",
       };
     case "ready":
       return {
         label: "Siap Diserahkan",
-        badge: "bg-emerald-600 text-white",
+        badge: "bg-emerald-100 text-emerald-800 border border-emerald-200",
         nextAction: "Tandai Selesai",
       };
     default:
       return {
         label: "Selesai",
-        badge: "bg-emerald-600 text-white",
+        badge: "bg-emerald-100 text-emerald-800 border border-emerald-200",
         nextAction: "Selesai",
       };
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion, MotionConfig } from "framer-motion";
@@ -63,7 +63,7 @@ interface BentoCardConfig {
   imageWidth: number;
   imageHeight: number;
   href?: string;
-  action?: "rx-modal" | "chat-pharmacist";
+  action?: "rx-guide" | "chat-pharmacist";
   floatDelay: number;
 }
 
@@ -76,7 +76,7 @@ const BENTO_CARDS: BentoCardConfig[] = [
     imageAlt: "Ilustrasi 3D resep dokter, botol obat, dan kamera",
     imageWidth: 2048,
     imageHeight: 2048,
-    action: "rx-modal",
+    action: "rx-guide",
     floatDelay: 0,
   },
   {
@@ -115,7 +115,16 @@ const BENTO_CARDS: BentoCardConfig[] = [
 ];
 
 export function StorefrontView({}: StorefrontViewProps) {
-  const { branches, activeBranch, openRxModal, openChat } = useHopeCare();
+  const { user, branches, activeBranch, openChat } = useHopeCare();
+  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const video = heroVideoRef.current;
+    if (!video) return;
+    video.defaultMuted = true;
+    video.muted = true;
+    void video.play().catch(() => {});
+  }, []);
 
   const activeBranchWa = formatWhatsappWaMe(
     activeBranch?.whatsapp ||
@@ -146,34 +155,22 @@ export function StorefrontView({}: StorefrontViewProps) {
     <MotionConfig reducedMotion="user">
       <main className="flex-1 flex flex-col bg-[var(--surface-canvas)] text-[var(--text-primary)]">
         {/* ================================================================ */}
-        {/* 1. FULL-BLEED VIDEO HERO WITH POSTER FALLBACK                    */}
+        {/* 1. FULL-BLEED 3D VIDEO HERO                                      */}
         {/* ================================================================ */}
-        <section className="relative w-full min-h-[540px] sm:min-h-[600px] lg:min-h-[640px] bg-[var(--hero-blue-base)] text-white overflow-hidden flex items-end">
-          {/* High-Priority Uncompressed Poster Image Fallback */}
-          <Image
-            src="/images/3d/hero-poster.jpg"
-            alt=""
-            fill
-            priority
-            quality={100}
-            unoptimized
-            sizes="100vw"
-            aria-hidden="true"
-            className="object-cover object-center select-none pointer-events-none"
-          />
-
-          {/* Full-Bleed Looping Muted Autoplay Background Video */}
+        <section className="relative w-full min-h-[540px] sm:min-h-[600px] lg:min-h-[640px] bg-gradient-to-b from-[#A8D1EC] via-[#4C84BC] to-[#1D4E89] text-white overflow-hidden flex items-end">
+          {/* Full-Bleed Looping Muted Autoplay 3D Background Video */}
           <video
+            ref={heroVideoRef}
             autoPlay
             loop
             muted
             playsInline
-            preload="metadata"
-            poster="/images/3d/hero-poster.jpg"
+            preload="auto"
             aria-hidden="true"
             className="absolute inset-0 w-full h-full object-cover object-center select-none pointer-events-none"
           >
             <source src="/video-hopecare.webm" type="video/webm" />
+            <source src="/media/video-hopecare.mp4" type="video/mp4" />
           </video>
 
           {/* Very Light Bottom-Only Vignette for Text Contrast (keeps 3D diorama bright & unobstructed) */}
@@ -185,11 +182,11 @@ export function StorefrontView({}: StorefrontViewProps) {
           {/* Lower 2-Column Asymmetric Hero Copy & CTAs */}
           <div className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-28 sm:pt-36 pb-16 lg:pb-24">
             <div className="grid grid-cols-1 lg:grid-cols-12 items-end gap-8">
-              {/* Left Column (7 cols) — Headline Entrance Motion */}
+              {/* Left Column (7 cols) — Headline Entrance Motion (Zero Delay) */}
               <motion.div
-                initial={{ opacity: 0, y: 16 }}
+                initial={{ opacity: 0.92, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.15, delay: 0, ease: [0.22, 1, 0.36, 1] }}
                 className="lg:col-span-7"
               >
                 <h1 className="text-4xl sm:text-5xl lg:text-[58px] font-extrabold text-white tracking-[-0.03em] leading-[1.08] drop-shadow-[0_2px_10px_rgba(7,22,51,0.35)]">
@@ -198,13 +195,13 @@ export function StorefrontView({}: StorefrontViewProps) {
                 </h1>
               </motion.div>
 
-              {/* Right Column (5 cols) — Subtext & CTAs Entrance Motion */}
+              {/* Right Column (5 cols) — Subtext & CTAs Entrance Motion (Zero Delay) */}
               <motion.div
-                initial={{ opacity: 0, y: 16 }}
+                initial={{ opacity: 0.92, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{
-                  duration: 0.45,
-                  delay: 0.08,
+                  duration: 0.15,
+                  delay: 0,
                   ease: [0.22, 1, 0.36, 1],
                 }}
                 className="lg:col-span-5 space-y-6 lg:pb-1"
@@ -256,7 +253,7 @@ export function StorefrontView({}: StorefrontViewProps) {
               const innerContent = (
                 <motion.div
                   whileHover={{ y: -4 }}
-                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
                   className="h-full rounded-2xl bg-[var(--surface-card)] border border-black/[0.08] dark:border-white/[0.1] hover:border-[var(--action-primary)]/45 shadow-[0_6px_24px_-12px_rgba(15,23,42,0.12)] hover:shadow-[0_14px_34px_-12px_rgba(11,87,208,0.18)] p-6 sm:p-7 flex items-center justify-between gap-5 overflow-hidden transition-colors duration-150"
                 >
                   <div className="space-y-2 max-w-[54%] text-left">
@@ -272,7 +269,7 @@ export function StorefrontView({}: StorefrontViewProps) {
                     animate={{ y: [0, -5, 0] }}
                     transition={{
                       duration: 4.8,
-                      delay: card.floatDelay,
+                      delay: 0,
                       repeat: Infinity,
                       ease: "easeInOut",
                     }}
@@ -292,16 +289,19 @@ export function StorefrontView({}: StorefrontViewProps) {
                 </motion.div>
               );
 
-              if (card.action === "rx-modal") {
+              if (card.action === "rx-guide") {
                 return (
-                  <button
+                  <Link
                     key={card.id}
-                    type="button"
-                    onClick={() => openRxModal(null)}
-                    className="group block w-full text-left rounded-2xl"
+                    href={
+                      user?.role === "customer"
+                        ? "/panduan-resep"
+                        : "/register?callbackUrl=%2Fpanduan-resep&reason=rx"
+                    }
+                    className="group block w-full rounded-2xl"
                   >
                     {innerContent}
-                  </button>
+                  </Link>
                 );
               }
 

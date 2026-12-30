@@ -9,7 +9,7 @@ export function ReportAccessDenied({ role }: ReportAccessDeniedProps) {
   const isPharmacist = role === "pharmacist";
 
   return (
-    <main className="flex-1 min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+    <main className="flex-1 min-h-[100dvh] bg-[#F8FAFC] flex items-center justify-center p-6">
       <div className="max-w-md w-full bg-white rounded-2xl border border-rose-200 shadow-sm p-7 text-center space-y-4">
         <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
           <ShieldAlert className="w-6 h-6" aria-hidden="true" />

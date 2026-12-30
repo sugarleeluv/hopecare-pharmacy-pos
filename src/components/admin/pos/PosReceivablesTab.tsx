@@ -224,15 +224,15 @@ export function PosReceivablesTab({
           ) : (
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#F8FAFC] border-b border-slate-200 text-slate-600">
-                  <th className="text-left px-4 py-3 font-semibold">Faktur &amp; Klien</th>
-                  <th className="text-left px-4 py-3 font-semibold">Jatuh Tempo</th>
-                  <th className="text-left px-4 py-3 font-semibold">Umur Piutang</th>
-                  <th className="text-right px-4 py-3 font-semibold">Tagihan</th>
-                  <th className="text-right px-4 py-3 font-semibold">Terbayar</th>
-                  <th className="text-right px-4 py-3 font-semibold">Sisa</th>
-                  <th className="text-center px-4 py-3 font-semibold">Status</th>
-                  <th className="text-right px-4 py-3 font-semibold">Aksi</th>
+                <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
+                  <th className="text-left px-4 py-3 font-medium">Faktur &amp; Klien</th>
+                  <th className="text-left px-4 py-3 font-medium">Jatuh Tempo</th>
+                  <th className="text-left px-4 py-3 font-medium">Umur Piutang</th>
+                  <th className="text-right px-4 py-3 font-medium">Tagihan</th>
+                  <th className="text-right px-4 py-3 font-medium">Terbayar</th>
+                  <th className="text-right px-4 py-3 font-medium">Sisa</th>
+                  <th className="text-center px-4 py-3 font-medium">Status</th>
+                  <th className="text-right px-4 py-3 font-medium">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

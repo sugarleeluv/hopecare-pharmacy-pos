@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { LayoutGroup, motion } from "framer-motion";
 import * as XLSX from "xlsx";
 import {
   FileSpreadsheet,
@@ -16,6 +17,11 @@ import {
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR } from "@/lib/format";
+import {
+  ADMIN_PANEL_TRANSITION,
+  IOS_SPRING_PILL,
+} from "@/lib/admin-motion";
+import { AdminClayKpiCard } from "./AdminClayKpiCard";
 
 type HistoryType = "sales" | "purchases";
 
@@ -146,8 +152,8 @@ export function TransactionHistoryReportPanel({
   const grandTotalAmount = isSales ? summary.totalRevenue ?? 0 : summary.totalExpense ?? 0;
   const branchLabel =
     branchId === "all"
-      ? "Semua Cabang"
-      : branches.find((b) => b.id === branchId)?.shortName || "Cabang Terpilih";
+      ? "Semua Toko"
+      : branches.find((b) => b.id === branchId)?.shortName || "Toko Terpilih";
   const reportTitle = `${
     isSales ? "Laporan Penjualan Harian" : "Laporan Pembelian Harian"
   } — ${formatHumanDateId(selectedDate)}`;
@@ -238,7 +244,7 @@ export function TransactionHistoryReportPanel({
     const sheetData = [
       ["HOPECARE APOTEK — PT HopeCare Farma Indonesia"],
       [reportTitle],
-      [`Toko / Cabang: ${branchLabel}`],
+      [`Toko: ${branchLabel}`],
       [],
       headerRow,
       ...dataRows,
@@ -362,7 +368,7 @@ export function TransactionHistoryReportPanel({
     .title { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
     .meta { font-size: 11px; color: #475569; margin-bottom: 12px; }
     table { width: 100%; border-collapse: collapse; }
-    thead th { background: #1E3A5F; color: #ffffff; text-align: left; padding: 8px 10px; font-weight: 600; font-size: 11px; }
+    thead th { background: #0B57D0; color: #ffffff; text-align: left; padding: 8px 10px; font-weight: 600; font-size: 11px; }
     tbody td { padding: 7px 10px; border-bottom: 1px solid #e2e8f0; }
     tr.total-row td { background: #f8fafc; font-weight: 700; border-top: 2px solid #cbd5e1; padding: 9px 10px; }
     .footer { margin-top: 16px; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
@@ -376,7 +382,7 @@ export function TransactionHistoryReportPanel({
     </div>
     <div style="text-align:right">
       <div class="title">${esc(reportTitle)}</div>
-      <div class="sub">Toko / Cabang: ${esc(branchLabel)}</div>
+      <div class="sub">Toko: ${esc(branchLabel)}</div>
     </div>
   </div>
   <div class="meta">
@@ -430,52 +436,83 @@ export function TransactionHistoryReportPanel({
         </div>
       </div>
 
-      {/* 2 Sub-Tab Navigasi: Penjualan | Pembelian */}
-      <div className="border-b border-slate-200 flex items-center gap-6 px-1">
-        {(
-          [
-            { id: "sales", label: "Penjualan" },
-            { id: "purchases", label: "Pembelian" },
-          ] as const
-        ).map((t) => {
-          const active = historyType === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => {
-                setHistoryType(t.id);
-                setSearch("");
-                setPage(1);
-              }}
-              className={`pb-3 text-xs font-semibold transition cursor-pointer border-b-2 -mb-px ${
-                active
-                  ? "border-[#0B57D0] text-[#0B57D0]"
-                  : "border-transparent text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* 2 Sub-Tab Navigasi: Penjualan | Pembelian (Soft Pill Segmented Control) */}
+      <LayoutGroup id="tx-history-subtabs">
+        <div
+          role="tablist"
+          aria-label="Navigasi Histori Transaksi"
+          className="inline-flex w-fit flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-white/90 p-1 shadow-none"
+        >
+          {(
+            [
+              { id: "sales", label: "Penjualan", icon: Receipt },
+              { id: "purchases", label: "Pembelian", icon: Package },
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            const active = historyType === t.id;
+            return (
+              <motion.button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                whileTap={{ scale: 0.975 }}
+                onClick={() => {
+                  setHistoryType(t.id);
+                  setSearch("");
+                  setPage(1);
+                }}
+                className={`relative inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? "text-blue-600 font-medium"
+                    : "text-slate-600 font-normal hover:bg-slate-100/70 hover:text-slate-900"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="tx-history-subtab-pill"
+                    transition={IOS_SPRING_PILL}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full bg-blue-50/90 border border-blue-100/80 shadow-none pointer-events-none"
+                  />
+                )}
+                <Icon
+                  strokeWidth={1.75}
+                  className={`relative z-10 w-3.5 h-3.5 shrink-0 ${
+                    active ? "text-blue-600" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="relative z-10">{t.label}</span>
+              </motion.button>
+            );
+          })}
+        </div>
+      </LayoutGroup>
 
       {/* Main Editorial Card: Filter + 4 KPI + Tabel Laporan Harian + Pagination */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+      <motion.div
+        key={historyType}
+        initial={{ opacity: 0.92, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={ADMIN_PANEL_TRANSITION}
+        className="bg-white rounded-2xl border border-slate-200 overflow-hidden"
+      >
         {/* Filter Row */}
-        <div className="p-5 flex flex-wrap items-end justify-between gap-3 text-xs">
+        <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-end gap-3">
             <div>
               <label className="text-[11px] font-semibold text-slate-600 block mb-1">
-                Toko / Cabang
+                Toko
               </label>
               <select
-                aria-label="Toko / Cabang"
+                aria-label="Toko"
                 value={branchId}
                 onChange={(e) => setBranchId(e.target.value)}
                 className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-800 font-medium min-w-[175px] focus:outline-none focus:border-[#0B57D0]"
               >
-                <option value="all">Semua Cabang</option>
+                <option value="all">Semua Toko</option>
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.shortName}
@@ -513,64 +550,31 @@ export function TransactionHistoryReportPanel({
         </div>
 
         {/* 4 KPI Summary Cards */}
-        <div className="px-5 pb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {/* KPI 1: Soft Slate / Light Blue */}
-          <div className="rounded-xl bg-[#F4F8FF] border border-[#0B57D0]/15 p-4 flex items-center justify-between gap-3">
-            <div>
-              <span className="text-[11px] font-medium text-slate-500 block">
-                {isSales ? "Total Transaksi" : "Total Pembelian"}
-              </span>
-              <p className="text-lg font-bold text-slate-900 tabular-nums mt-1">
-                {summary.totalTransactions} Transaksi
-              </p>
-            </div>
-            <div className="w-9 h-9 rounded-lg bg-[#0B57D0] text-white flex items-center justify-center shrink-0">
-              <Receipt className="w-4 h-4" />
-            </div>
-          </div>
-
-          {/* KPI 2: Royal Blue */}
-          <div className="rounded-xl bg-[#0B57D0] text-white p-4 flex items-center justify-between gap-3">
-            <div>
-              <span className="text-[11px] font-medium text-blue-100 block">
-                {isSales ? "Total Produk Terjual" : "Total Produk Dibeli"}
-              </span>
-              <p className="text-lg font-bold tabular-nums mt-1">{summary.totalQty} Pcs</p>
-            </div>
-            <div className="w-9 h-9 rounded-lg bg-white/15 text-white flex items-center justify-center shrink-0">
-              <Package className="w-4 h-4" />
-            </div>
-          </div>
-
-          {/* KPI 3: Royal Blue */}
-          <div className="rounded-xl bg-[#0B57D0] text-white p-4 flex items-center justify-between gap-3">
-            <div>
-              <span className="text-[11px] font-medium text-blue-100 block">
-                {isSales ? "Total Diskon" : "Total Diskon Supplier"}
-              </span>
-              <p className="text-lg font-bold tabular-nums mt-1">
-                {formatIDR(summary.totalDiscount)}
-              </p>
-            </div>
-            <div className="w-9 h-9 rounded-lg bg-white/15 text-white flex items-center justify-center shrink-0">
-              <Tag className="w-4 h-4" />
-            </div>
-          </div>
-
-          {/* KPI 4: Deep Navy */}
-          <div className="rounded-xl bg-[#1E3A8A] text-white p-4 flex items-center justify-between gap-3">
-            <div>
-              <span className="text-[11px] font-medium text-blue-100 block">
-                {isSales ? "Total Pendapatan" : "Total Pengeluaran"}
-              </span>
-              <p className="text-lg font-bold tabular-nums mt-1">
-                {formatIDR(grandTotalAmount)}
-              </p>
-            </div>
-            <div className="w-9 h-9 rounded-lg bg-white/15 text-white flex items-center justify-center shrink-0">
-              <Wallet className="w-4 h-4" />
-            </div>
-          </div>
+        <div className="px-4 sm:px-5 pb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+          <AdminClayKpiCard
+            label={isSales ? "Total Transaksi" : "Total Pembelian"}
+            value={`${summary.totalTransactions} Transaksi`}
+            variant="ice"
+            icon={<Receipt className="w-4 h-4" />}
+          />
+          <AdminClayKpiCard
+            label={isSales ? "Total Produk Terjual" : "Total Produk Dibeli"}
+            value={`${summary.totalQty} Pcs`}
+            variant="royal"
+            icon={<Package className="w-4 h-4" />}
+          />
+          <AdminClayKpiCard
+            label={isSales ? "Total Diskon" : "Total Diskon Supplier"}
+            value={formatIDR(summary.totalDiscount)}
+            variant="royal"
+            icon={<Tag className="w-4 h-4" />}
+          />
+          <AdminClayKpiCard
+            label={isSales ? "Total Pendapatan" : "Total Pengeluaran"}
+            value={formatIDR(grandTotalAmount)}
+            variant="navy"
+            icon={<Wallet className="w-4 h-4" />}
+          />
         </div>
 
         {/* Dynamic Report Table Title */}
@@ -579,16 +583,16 @@ export function TransactionHistoryReportPanel({
         </div>
 
         {/* Daily Report Table */}
-        {loading ? (
+        {loading && items.length === 0 ? (
           <div className="p-12 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0]" />
             <span>Memuat histori transaksi...</span>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="w-full overflow-x-auto admin-thin-scroll">
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-[#1E3A5F] text-white font-medium">
+                <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                   <th className="text-left py-3 px-4 w-12 font-medium">No</th>
                   <th className="text-left py-3 px-3 font-medium whitespace-nowrap">Tanggal</th>
                   <th className="text-left py-3 px-3 font-medium whitespace-nowrap">
@@ -721,7 +725,7 @@ export function TransactionHistoryReportPanel({
             </button>
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

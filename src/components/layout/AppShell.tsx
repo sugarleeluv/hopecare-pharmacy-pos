@@ -18,17 +18,27 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const isInternalRoute =
     pathname?.startsWith("/admin") ||
     pathname?.startsWith("/staff") ||
-    pathname?.startsWith("/laporan");
+    pathname?.startsWith("/laporan") ||
+    pathname?.startsWith("/owner") ||
+    pathname?.startsWith("/log-keamanan");
   const isCheckoutRoute = pathname?.startsWith("/checkout");
+  const isWhiteCanvasRoute =
+    pathname === "/tentang" || pathname?.startsWith("/karier");
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+    <div
+      className={`min-h-[100dvh] overflow-x-hidden max-w-full flex flex-col text-[var(--text-primary)] ${
+        isWhiteCanvasRoute
+          ? "bg-white dark:bg-[#0A0F1C]"
+          : "bg-[var(--surface-canvas)]"
+      }`}
+    >
       {isInternalRoute ? null : isCheckoutRoute ? (
         <CheckoutNavbar />
       ) : (
         <CustomerNavbar />
       )}
-      <div className="flex-1 flex flex-col">{children}</div>
+      <div className="flex-1 flex flex-col min-w-0">{children}</div>
       {!isInternalRoute && <Footer />}
       {!isInternalRoute && !isCheckoutRoute && <CartDrawer />}
       {!isInternalRoute && !isCheckoutRoute && <PrescriptionModal />}

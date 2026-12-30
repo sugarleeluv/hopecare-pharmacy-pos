@@ -36,11 +36,6 @@ export function Footer() {
       OFFICIAL_BRANCH_BY_CODE.YK.whatsapp
   );
   const waHref = waDigits ? `https://wa.me/${waDigits}` : "/lokasi";
-  const karierHref = waDigits
-    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(
-        "Halo HopeCare Apotek, saya tertarik menanyakan informasi karier."
-      )}`
-    : "/lokasi";
 
   const linkClass =
     "text-xs text-slate-600 dark:text-slate-400 hover:text-[#0B57D0] dark:hover:text-blue-400 transition-colors";
@@ -80,12 +75,12 @@ export function Footer() {
             </h4>
             <ul className="space-y-2.5">
               <li>
-                <Link href="/katalog" className={linkClass}>
+                <Link href="/katalog" prefetch={true} className={linkClass}>
                   Katalog Obat
                 </Link>
               </li>
               <li>
-                <Link href="/unggah-resep" className={linkClass}>
+                <Link href="/unggah-resep" prefetch={true} className={linkClass}>
                   Tebus Resep Dokter
                 </Link>
               </li>
@@ -117,22 +112,22 @@ export function Footer() {
             </h4>
             <ul className="space-y-2.5">
               <li>
-                <Link href="/lokasi" className={linkClass}>
+                <Link href="/lokasi" prefetch={true} className={linkClass}>
                   Semarang Tengah
                 </Link>
               </li>
               <li>
-                <Link href="/lokasi" className={linkClass}>
+                <Link href="/lokasi" prefetch={true} className={linkClass}>
                   Banyumanik
                 </Link>
               </li>
               <li>
-                <Link href="/lokasi" className={linkClass}>
+                <Link href="/lokasi" prefetch={true} className={linkClass}>
                   Yogyakarta
                 </Link>
               </li>
               <li>
-                <Link href="/lokasi" className={linkClass}>
+                <Link href="/lokasi" prefetch={true} className={linkClass}>
                   Jam Operasional
                 </Link>
               </li>
@@ -146,41 +141,32 @@ export function Footer() {
             </h4>
             <ul className="space-y-2.5">
               <li>
-                <Link href="/#cabang-kami" className={linkClass}>
+                <Link href="/tentang" prefetch={true} className={linkClass}>
                   Tentang HopeCare
                 </Link>
               </li>
               <li>
-                <a
-                  href={karierHref}
-                  target={waDigits ? "_blank" : undefined}
-                  rel={waDigits ? "noopener noreferrer" : undefined}
-                  className={linkClass}
-                >
+                <Link href="/karier" prefetch={true} className={linkClass}>
                   Karier
-                </a>
+                </Link>
               </li>
               <li>
-                <Link href="/panduan-resep" className={linkClass}>
+                <Link href="/panduan-resep" prefetch={true} className={linkClass}>
                   Panduan Tebus Resep
                 </Link>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => openChat("chatbot")}
-                  className={`${linkClass} text-left`}
-                >
+                <Link href="/faq" prefetch={true} className={linkClass}>
                   FAQ
-                </button>
+                </Link>
               </li>
               <li>
-                <Link href="/lokasi" className={linkClass}>
+                <Link href="/kebijakan-privasi" prefetch={true} className={linkClass}>
                   Kebijakan Privasi
                 </Link>
               </li>
               <li>
-                <Link href="/lokasi" className={linkClass}>
+                <Link href="/syarat-ketentuan" prefetch={true} className={linkClass}>
                   Syarat &amp; Ketentuan
                 </Link>
               </li>

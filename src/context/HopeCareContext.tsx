@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import type { AuthUserDTO, BranchDTO, CatalogProductDTO, CartItem } from "@/types/hopecare";
+import { getSwrCache, setSwrCache } from "@/lib/swr-cache";
 
 interface ToastState {
   visible: boolean;
@@ -31,6 +32,8 @@ interface HopeCareContextValue {
   cart: CartItem[];
   cartCount: number;
   cartSubtotal: number;
+  appliedPromoCode: string | null;
+  setAppliedPromoCode: (code: string | null) => void;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
   addToCart: (
@@ -67,6 +70,7 @@ interface HopeCareContextValue {
 const HopeCareContext = createContext<HopeCareContextValue | undefined>(undefined);
 
 const CART_STORAGE_KEY = "hopecare_cart_v1";
+const PROMO_STORAGE_KEY = "hopecare_promo_code";
 const BRANCH_STORAGE_KEY = "hopecare_branch_v1";
 
 export function HopeCareProvider({ children }: { children: React.ReactNode }) {
@@ -81,6 +85,7 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
   const [loadingProducts, setLoadingProducts] = useState(true);
 
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [appliedPromoCode, setAppliedPromoCodeState] = useState<string | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -174,12 +179,30 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   const refreshBranches = useCallback(async () => {
+    const cachedBranches = getSwrCache<BranchDTO[]>("branches", {
+      persist: true,
+      maxAgeMs: 5 * 60 * 1000,
+    });
+    if (cachedBranches && cachedBranches.length > 0) {
+      setBranches(cachedBranches);
+      setLoadingBranches(false);
+      setActiveBranchIdState((prev) => {
+        if (prev && cachedBranches.some((b) => b.id === prev)) return prev;
+        if (typeof window !== "undefined") {
+          const saved = window.localStorage.getItem(BRANCH_STORAGE_KEY);
+          if (saved && cachedBranches.some((b) => b.id === saved)) return saved;
+        }
+        return cachedBranches[0]?.id || "";
+      });
+    }
+
     try {
       const res = await fetch("/api/branches", { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
       const list: BranchDTO[] = data.branches || [];
       setBranches(list);
+      setSwrCache("branches", list, { persist: true });
 
       setActiveBranchIdState((prev) => {
         if (prev && list.some((b) => b.id === prev)) return prev;
@@ -206,6 +229,8 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
           const parsed = JSON.parse(rawCart);
           if (Array.isArray(parsed)) setCart(parsed);
         }
+        const savedPromo = window.sessionStorage.getItem(PROMO_STORAGE_KEY);
+        if (savedPromo) setAppliedPromoCodeState(savedPromo);
       } catch {
         // ignore storage error
       }
@@ -226,7 +251,18 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProducts = useCallback(async () => {
     if (!activeBranchId) return;
-    setLoadingProducts(true);
+    const cacheKey = `products:${activeBranchId}`;
+    const cachedProducts = getSwrCache<CatalogProductDTO[]>(cacheKey, {
+      persist: true,
+      maxAgeMs: 2 * 60 * 1000,
+    });
+    if (cachedProducts && cachedProducts.length > 0) {
+      setProducts(cachedProducts);
+      setLoadingProducts(false);
+    } else {
+      setLoadingProducts(true);
+    }
+
     try {
       const res = await fetch(`/api/products?branchId=${encodeURIComponent(activeBranchId)}`, {
         cache: "no-store",
@@ -235,6 +271,7 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
       const data = await res.json();
       const list: CatalogProductDTO[] = data.products || [];
       setProducts(list);
+      setSwrCache(cacheKey, list, { persist: true });
 
       setCart((prevCart) =>
         prevCart
@@ -394,9 +431,26 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
     setCart((prev) => prev.filter((ci) => ci.productId !== productId));
   }, []);
 
+  const setAppliedPromoCode = useCallback((code: string | null) => {
+    const normalized = code ? code.trim().toUpperCase() : null;
+    setAppliedPromoCodeState(normalized);
+    if (typeof window !== "undefined") {
+      try {
+        if (normalized) {
+          window.sessionStorage.setItem(PROMO_STORAGE_KEY, normalized);
+        } else {
+          window.sessionStorage.removeItem(PROMO_STORAGE_KEY);
+        }
+      } catch {
+        // ignore storage error
+      }
+    }
+  }, []);
+
   const clearCart = useCallback(() => {
     setCart([]);
-  }, []);
+    setAppliedPromoCode(null);
+  }, [setAppliedPromoCode]);
 
   const openChat = useCallback((mode: "chatbot" | "pharmacist_live" = "chatbot") => {
     setChatInitialMode(mode);
@@ -441,6 +495,8 @@ export function HopeCareProvider({ children }: { children: React.ReactNode }) {
         cart,
         cartCount,
         cartSubtotal,
+        appliedPromoCode,
+        setAppliedPromoCode,
         isCartOpen,
         setIsCartOpen,
         addToCart,

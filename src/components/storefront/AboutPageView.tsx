@@ -40,7 +40,7 @@ const PHARMACISTS = [
   {
     name: "apt. Nadia Safira, S.Farm.",
     role: "Apoteker Penanggung Jawab",
-    image: "/images/pharmacists/nadia.jpg",
+    image: "/images/pharmacists/nadia.webp",
   },
   {
     name: "apt. Dimas Prasetyo, S.Farm.",
@@ -149,9 +149,9 @@ export function AboutPageView() {
           Sambutan Founder
         </h2>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12 items-center">
-          <div className="md:col-span-6">
-            <div className="rounded-2xl overflow-hidden aspect-[4/3] bg-slate-50 dark:bg-[#11192B] border border-slate-200/80 dark:border-white/10">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-10 items-center">
+          <div className="md:col-span-4 flex justify-center md:justify-start">
+            <div className="w-44 h-44 sm:w-52 sm:h-52 md:w-56 md:h-56 rounded-full overflow-hidden bg-slate-50 dark:bg-[#11192B] border-2 border-slate-200/80 dark:border-white/10 shadow-sm shrink-0">
               {founderImgError ? (
                 <div className="w-full h-full flex flex-col items-center justify-center gap-3 px-6 text-center text-slate-400 dark:text-slate-500">
                   <div className="w-14 h-14 rounded-full bg-slate-100 dark:bg-white/5 flex items-center justify-center">
@@ -163,22 +163,22 @@ export function AboutPageView() {
                     </p>
                     <p className="text-xs text-slate-400 dark:text-slate-500">
                       Tambahkan file asli di{" "}
-                      <code className="font-mono">public/images/founder.jpg</code>
+                      <code className="font-mono">public/images/founder.webp</code>
                     </p>
                   </div>
                 </div>
               ) : (
                 <img
-                  src="/images/founder.jpg"
+                  src="/images/founder.webp"
                   alt="Eka Aprilia Saputri, Founder & CEO HopeCare Apotek"
                   onError={() => setFounderImgError(true)}
-                  className="w-full h-full object-cover object-top"
+                  className="w-full h-full object-cover object-[50%_38%]"
                 />
               )}
             </div>
           </div>
 
-          <div className="md:col-span-6">
+          <div className="md:col-span-8">
             <blockquote className="text-xl md:text-2xl text-slate-800 dark:text-slate-100 font-medium leading-relaxed mb-6">
               &ldquo;Akses kesehatan yang cepat seharusnya tetap aman dan terukur.
               Di HopeCare, setiap kemudahan digital selalu ditopang oleh standar

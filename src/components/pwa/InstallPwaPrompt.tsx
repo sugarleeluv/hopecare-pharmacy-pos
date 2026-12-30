@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Download, Share, X } from "lucide-react";
 
 const DISMISS_STORAGE_KEY = "hopecare-pwa-install-dismissed";
@@ -32,6 +33,14 @@ function isIosSafari(): boolean {
 }
 
 export function InstallPwaPrompt() {
+  const pathname = usePathname();
+  const isInternalRoute =
+    Boolean(pathname?.startsWith("/admin")) ||
+    Boolean(pathname?.startsWith("/staff")) ||
+    Boolean(pathname?.startsWith("/laporan")) ||
+    Boolean(pathname?.startsWith("/owner")) ||
+    Boolean(pathname?.startsWith("/log-keamanan"));
+
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [showIosHint, setShowIosHint] = useState(false);
@@ -103,7 +112,7 @@ export function InstallPwaPrompt() {
     }
   };
 
-  if (dismissed || (!deferredPrompt && !showIosHint)) {
+  if (!isInternalRoute || dismissed || (!deferredPrompt && !showIosHint)) {
     return null;
   }
 

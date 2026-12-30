@@ -41,8 +41,12 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Protect /admin portal strictly for authenticated internal staff
-  if (pathname.startsWith("/admin")) {
+  // Protect internal portal routes strictly for authenticated internal staff
+  if (
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/log-keamanan") ||
+    pathname.startsWith("/owner")
+  ) {
     if (pathname === "/admin/login") {
       return NextResponse.redirect(new URL("/staff/login", request.url));
     }
@@ -101,6 +105,8 @@ export const config = {
   matcher: [
     "/admin/:path*",
     "/laporan/:path*",
+    "/log-keamanan/:path*",
+    "/owner/:path*",
     "/checkout/:path*",
     "/profile/:path*",
     "/prescription-chat/:path*",

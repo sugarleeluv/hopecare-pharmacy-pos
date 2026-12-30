@@ -28,9 +28,27 @@ export async function GET(request: NextRequest) {
 
     const inventories = await prisma.branchInventory.findMany({
       where,
-      include: {
-        product: true,
-        branch: { select: { id: true, code: true, shortName: true, name: true } },
+      select: {
+        id: true,
+        branchId: true,
+        productId: true,
+        batchNo: true,
+        expiredDate: true,
+        stockQty: true,
+        minStockAlert: true,
+        buyPriceHpp: true,
+        sellPrice: true,
+        product: {
+          select: {
+            sku: true,
+            name: true,
+            brand: true,
+            unit: true,
+            category: true,
+            drugClassification: true,
+          },
+        },
+        branch: { select: { id: true, code: true, shortName: true } },
       },
       orderBy: [{ branch: { code: "asc" } }, { product: { sku: "asc" } }],
     });

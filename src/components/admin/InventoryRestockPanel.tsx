@@ -19,6 +19,7 @@ import {
   Package,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
+import { getSwrCache, setSwrCache } from "@/lib/swr-cache";
 import { formatIDR } from "@/lib/format";
 import { IOS_SPRING_PILL } from "@/lib/admin-motion";
 import { AdminClayKpiCard } from "./AdminClayKpiCard";
@@ -138,38 +139,78 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
 
   const loadInventories = useCallback(async () => {
     if (!effectiveBranchId) return;
-    setLoading(true);
+    const qs = new URLSearchParams({ branchId: effectiveBranchId });
+    if (search.trim()) qs.set("q", search.trim());
+    const cacheKey = `inventories:${qs.toString()}`;
+    const cached = getSwrCache<{
+      inventories: InventoryRowDTO[];
+      kpi: { totalValuation: number; totalSku: number; lowStockCount: number };
+    }>(cacheKey, { maxAgeMs: 60 * 1000 });
+
+    if (cached) {
+      setRows(cached.inventories);
+      setKpi(cached.kpi);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
-      const qs = new URLSearchParams({ branchId: effectiveBranchId });
-      if (search.trim()) qs.set("q", search.trim());
       const res = await fetch(`/api/inventories?${qs.toString()}`, {
         cache: "no-store",
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (!cached) {
+          showToast("Gagal memuat data inventori cabang.", "error");
+        }
+        return;
+      }
       const data = await res.json();
-      setRows(data.inventories || []);
-      setKpi(data.kpi || { totalValuation: 0, totalSku: 0, lowStockCount: 0 });
+      const nextRows = data.inventories || [];
+      const nextKpi = data.kpi || { totalValuation: 0, totalSku: 0, lowStockCount: 0 };
+      setSwrCache(cacheKey, { inventories: nextRows, kpi: nextKpi });
+      setRows(nextRows);
+      setKpi(nextKpi);
+    } catch {
+      if (!cached) {
+        showToast("Gagal terhubung ke server inventori.", "error");
+      }
     } finally {
       setLoading(false);
     }
-  }, [effectiveBranchId, search]);
+  }, [effectiveBranchId, search, showToast]);
 
   const loadVendorPurchases = useCallback(async () => {
     if (!effectiveBranchId) return;
-    setLoadingPurchases(true);
+    const qs = effectiveBranchId !== "all" ? `?branchId=${encodeURIComponent(effectiveBranchId)}` : "";
+    const cacheKey = `vendor-purchases:${effectiveBranchId}`;
+    const cached = getSwrCache<VendorPurchaseDTO[]>(cacheKey, { maxAgeMs: 60 * 1000 });
+
+    if (cached) {
+      setVendorPurchases(cached);
+      setLoadingPurchases(false);
+    } else {
+      setLoadingPurchases(true);
+    }
+
     try {
-      const qs = effectiveBranchId !== "all" ? `?branchId=${encodeURIComponent(effectiveBranchId)}` : "";
       const res = await fetch(`/api/admin/vendor-purchases${qs}`, { cache: "no-store" });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.purchases) {
+        setSwrCache(cacheKey, data.purchases);
         setVendorPurchases(data.purchases);
+      } else if (!res.ok && !cached) {
+        showToast(data.error || "Gagal memuat riwayat pembelian vendor.", "error");
       }
     } catch (error) {
       console.error(error);
+      if (!cached) {
+        showToast("Gagal terhubung ke server pembelian vendor.", "error");
+      }
     } finally {
       setLoadingPurchases(false);
     }
-  }, [effectiveBranchId]);
+  }, [effectiveBranchId, showToast]);
 
   useEffect(() => {
     loadInventories();

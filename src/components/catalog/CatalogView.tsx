@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { motion, MotionConfig } from "framer-motion";
 import {
@@ -368,7 +369,7 @@ export function CatalogView() {
                     value={catalogSearch}
                     onChange={(e) => setCatalogSearch(e.target.value)}
                     placeholder="Cari nama obat, merek, atau gejala..."
-                    className="flex-1 min-w-0 bg-transparent border-0 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                    className="flex-1 min-w-0 bg-transparent border-0 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
                   />
                   {catalogSearch && (
                     <button
@@ -405,7 +406,7 @@ export function CatalogView() {
                   aria-label="Urutkan produk"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  className="rounded-full bg-white/95 dark:bg-[#11192B]/95 border border-white/80 dark:border-white/15 px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 font-semibold shadow-[0_12px_26px_-8px_rgba(7,22,51,0.35),inset_0_2px_4px_rgba(255,255,255,0.9)] !outline-none cursor-pointer"
+                  className="rounded-full bg-white/95 dark:bg-[#11192B]/95 border border-white/80 dark:border-white/15 px-4 py-2.5 text-base sm:text-xs text-slate-800 dark:text-slate-100 font-semibold shadow-[0_12px_26px_-8px_rgba(7,22,51,0.35),inset_0_2px_4px_rgba(255,255,255,0.9)] !outline-none cursor-pointer"
                 >
                   <option value="relevant">Urutkan: Paling Sesuai</option>
                   <option value="price_asc">Urutkan: Harga Terendah</option>
@@ -532,20 +533,22 @@ export function CatalogView() {
                             {/* Recessed 3D Clay Image Well */}
                             <Link
                               href={detailHref}
+                              prefetch={true}
                               className="relative rounded-[18px] bg-gradient-to-b from-[#F4F8FF] to-[#EBF2FE] dark:from-[#192338] dark:to-[#131C2E] shadow-[inset_0_3px_8px_rgba(11,87,208,0.09),inset_0_-2px_4px_rgba(255,255,255,0.85)] dark:shadow-[inset_0_3px_8px_rgba(0,0,0,0.35)] p-3 flex items-center justify-center overflow-hidden h-[106px]"
                             >
                               {item.imageUrl && !failedImages[item.id] ? (
-                                <img
+                                <Image
                                   src={item.imageUrl}
                                   alt={item.name}
-                                  loading="lazy"
+                                  fill
+                                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
                                   onError={() =>
                                     setFailedImages((prev) => ({
                                       ...prev,
                                       [item.id]: true,
                                     }))
                                   }
-                                  className="object-contain max-h-full w-auto drop-shadow-[0_6px_10px_rgba(15,23,42,0.12)] group-hover:scale-105 transition-transform duration-200"
+                                  className="object-contain p-2.5 drop-shadow-[0_6px_10px_rgba(15,23,42,0.12)] group-hover:scale-105 transition-transform duration-200"
                                 />
                               ) : (
                                 <Pill
@@ -563,7 +566,7 @@ export function CatalogView() {
                             </Link>
 
                             {/* Product Copy */}
-                            <Link href={detailHref} className="block mt-2.5 px-0.5">
+                            <Link href={detailHref} prefetch={true} className="block mt-2.5 px-0.5">
                               <h3 className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-[#0B57D0] dark:group-hover:text-blue-400 line-clamp-1 leading-snug transition-colors">
                                 {item.name}
                               </h3>
@@ -595,6 +598,7 @@ export function CatalogView() {
                             ) : (
                               <Link
                                 href={`/unggah-resep?sku=${encodeURIComponent(item.sku)}`}
+                                prefetch={true}
                                 onClick={(e) => e.stopPropagation()}
                                 className="mt-3 w-full rounded-full py-2 text-[11px] font-bold flex items-center justify-center gap-1 bg-[#EBF2FE] dark:bg-blue-500/15 hover:bg-[#0B57D0] text-[#0B57D0] dark:text-blue-300 hover:text-white shadow-[inset_0_2px_4px_rgba(255,255,255,0.9),0_4px_10px_-4px_rgba(11,87,208,0.22)] hover:shadow-[0_8px_16px_-4px_rgba(11,87,208,0.45)] active:scale-[0.97] transition-all"
                               >

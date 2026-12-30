@@ -83,6 +83,13 @@ export async function PATCH(
 
       if (data.lines) {
         const filtered = data.lines.filter((l) => l.debit > 0 || l.credit > 0);
+        for (const l of filtered) {
+          if (l.debit > 0 && l.credit > 0) {
+            throw new Error(
+              `JOURNAL_INVALID:Satu baris akun (${l.accountCode}) tidak boleh mengisi Debit dan Kredit sekaligus.`
+            );
+          }
+        }
         const sumD = filtered.reduce((s, l) => s + l.debit, 0);
         const sumC = filtered.reduce((s, l) => s + l.credit, 0);
         if (filtered.length < 2 || sumD <= 0 || sumD !== sumC) {
@@ -97,6 +104,37 @@ export async function PATCH(
           select: { id: true, code: true },
         });
         const accMap = new Map(accs.map((a) => [a.code, a.id]));
+        for (const l of filtered) {
+          if (!accMap.has(l.accountCode)) {
+            throw new Error(
+              `JOURNAL_INVALID:Kode akun ${l.accountCode} tidak ditemukan.`
+            );
+          }
+        }
+
+        const claimed = await tx.journalEntry.updateMany({
+          where: { id: existing.id, status: "DRAFT" },
+          data: {
+            branchId: nextBranchId,
+            date: nextDate,
+            referenceId:
+              data.referenceId !== undefined ? data.referenceId?.trim() || null : existing.referenceId,
+            description: data.description ? data.description.trim() : existing.description,
+            partnerId: data.partnerId !== undefined ? data.partnerId || null : existing.partnerId,
+            partnerName:
+              data.partnerName !== undefined
+                ? data.partnerName?.trim() || null
+                : existing.partnerName,
+            status: data.action === "post" ? "POSTED" : "DRAFT",
+            postedAt: data.action === "post" ? new Date() : existing.postedAt,
+            postedBy: data.action === "post" ? session.name : existing.postedBy,
+          },
+        });
+        if (claimed.count === 0) {
+          throw new Error(
+            "JOURNAL_INVALID:Jurnal sudah diposting atau dibatalkan oleh pengguna lain."
+          );
+        }
 
         await tx.journalLine.deleteMany({ where: { journalEntryId: existing.id } });
         await tx.journalLine.createMany({
@@ -108,26 +146,49 @@ export async function PATCH(
             memo: l.memo?.trim() || null,
           })),
         });
+      } else {
+        if (data.action === "post") {
+          const currentLines = await tx.journalLine.findMany({
+            where: { journalEntryId: existing.id },
+            select: { debit: true, credit: true },
+          });
+          const sumD = currentLines.reduce((s, l) => s + l.debit, 0);
+          const sumC = currentLines.reduce((s, l) => s + l.credit, 0);
+          if (currentLines.length < 2 || sumD <= 0 || sumD !== sumC) {
+            throw new Error(
+              "JOURNAL_UNBALANCED:Baris jurnal tersimpan tidak seimbang dan tidak dapat diposting."
+            );
+          }
+        }
+
+        const isPosting = data.action === "post";
+        const claimed = await tx.journalEntry.updateMany({
+          where: { id: existing.id, status: "DRAFT" },
+          data: {
+            branchId: nextBranchId,
+            date: nextDate,
+            referenceId:
+              data.referenceId !== undefined ? data.referenceId?.trim() || null : existing.referenceId,
+            description: data.description ? data.description.trim() : existing.description,
+            partnerId: data.partnerId !== undefined ? data.partnerId || null : existing.partnerId,
+            partnerName:
+              data.partnerName !== undefined
+                ? data.partnerName?.trim() || null
+                : existing.partnerName,
+            status: isPosting ? "POSTED" : "DRAFT",
+            postedAt: isPosting ? new Date() : existing.postedAt,
+            postedBy: isPosting ? session.name : existing.postedBy,
+          },
+        });
+        if (claimed.count === 0) {
+          throw new Error(
+            "JOURNAL_INVALID:Jurnal sudah diposting atau dibatalkan oleh pengguna lain."
+          );
+        }
       }
 
-      const isPosting = data.action === "post";
-      return tx.journalEntry.update({
+      return tx.journalEntry.findUniqueOrThrow({
         where: { id: existing.id },
-        data: {
-          branchId: nextBranchId,
-          date: nextDate,
-          referenceId:
-            data.referenceId !== undefined ? data.referenceId?.trim() || null : existing.referenceId,
-          description: data.description ? data.description.trim() : existing.description,
-          partnerId: data.partnerId !== undefined ? data.partnerId || null : existing.partnerId,
-          partnerName:
-            data.partnerName !== undefined
-              ? data.partnerName?.trim() || null
-              : existing.partnerName,
-          status: isPosting ? "POSTED" : "DRAFT",
-          postedAt: isPosting ? new Date() : existing.postedAt,
-          postedBy: isPosting ? session.name : existing.postedBy,
-        },
         include: {
           branch: { select: { id: true, code: true, shortName: true } },
           lines: { include: { account: { select: { code: true, name: true, category: true } } } },

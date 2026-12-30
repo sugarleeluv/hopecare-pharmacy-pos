@@ -7,7 +7,7 @@ import {
   parseJsonArray,
 } from "@/lib/format";
 import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
-import { getGoSendFlatFee } from "@/lib/shipping";
+import { calculateGoSendShippingFee, getGoSendFlatFee } from "@/lib/shipping";
 import {
   postSalePerpetualJournals,
   recordStockMovement,
@@ -237,6 +237,31 @@ export async function PATCH(
 
       const txResult = await prisma.$transaction(
         async (tx) => {
+          // Atomic claim lock to prevent concurrent double-approval race conditions
+          const claim = await tx.consultation.updateMany({
+            where: { id, prescriptionStatus: { not: "APPROVED" } },
+            data: { prescriptionStatus: "APPROVED" },
+          });
+
+          if (claim.count === 0) {
+            const alreadyApproved = await tx.consultation.findUniqueOrThrow({
+              where: { id },
+              include: {
+                branch: true,
+                messages: { orderBy: { createdAt: "asc" } },
+                transactions: {
+                  where: { status: { not: "cancelled" } },
+                  orderBy: { createdAt: "desc" },
+                  take: 1,
+                },
+              },
+            });
+            return {
+              consultation: alreadyApproved,
+              transaction: alreadyApproved.transactions[0] ?? null,
+            };
+          }
+
           const inv = await tx.branchInventory.findUnique({
             where: {
               branchId_productId: {
@@ -290,15 +315,13 @@ export async function PATCH(
 
             const deliveryMethod =
               consultation.deliveryMethod === "GOSEND" ? "GOSEND" : "PICKUP";
+            const subtotal = inv.sellPrice;
             const shippingFee =
               deliveryMethod === "GOSEND"
-                ? consultation.shippingFee > 0
-                  ? consultation.shippingFee
-                  : getGoSendFlatFee()
+                ? calculateGoSendShippingFee(subtotal)
                 : 0;
             const paymentMethod =
               consultation.paymentMethod === "CASH" ? "CASH" : "QRIS";
-            const subtotal = inv.sellPrice;
             const totalSales = subtotal + shippingFee;
             const totalHpp = inv.buyPriceHpp;
 

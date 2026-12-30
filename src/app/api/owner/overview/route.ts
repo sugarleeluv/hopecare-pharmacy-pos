@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireRoles } from "@/lib/auth";
 import {
   getRangeMeta,
   type OwnerDateRange,
@@ -79,6 +80,12 @@ function getDateWindows(range: OwnerDateRange): {
 }
 
 export async function GET(request: NextRequest) {
+  const { errorResponse } = await requireRoles([
+    "super_admin",
+    "accounting_staff",
+  ]);
+  if (errorResponse) return errorResponse;
+
   const { searchParams } = new URL(request.url);
   const range = parseOwnerRange(searchParams.get("range"));
   const branchIdParam = searchParams.get("branchId")?.trim() || "";

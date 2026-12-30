@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR } from "@/lib/format";
+import { evaluatePromoCode } from "@/lib/promo";
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/shipping";
 import {
   Sheet,
@@ -23,40 +24,6 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
-
-interface AppliedPromo {
-  code: string;
-  discount: number;
-}
-
-function evaluatePromoCode(codeRaw: string, subtotal: number): {
-  promo?: AppliedPromo;
-  error?: string;
-} {
-  const code = codeRaw.trim().toUpperCase();
-  if (!code) return { error: "Masukkan kode promo terlebih dahulu." };
-  if (subtotal <= 0) return { error: "Keranjang Anda masih kosong." };
-
-  if (code === "HOPECARE10") {
-    return {
-      promo: {
-        code,
-        discount: Math.min(Math.round(subtotal * 0.1), 25000),
-      },
-    };
-  }
-  if (code === "SEHAT15") {
-    if (subtotal < 100000) {
-      return { error: "Minimal belanja Rp 100.000 untuk kode SEHAT15." };
-    }
-    return { promo: { code, discount: 15000 } };
-  }
-  if (code === "GRATISONGKIR") {
-    return { promo: { code, discount: Math.min(10000, subtotal) } };
-  }
-
-  return { error: "Kode promo tidak valid atau sudah kedaluwarsa." };
-}
 
 export function CartDrawer() {
   const {
@@ -66,6 +33,8 @@ export function CartDrawer() {
     cart,
     cartCount,
     cartSubtotal,
+    appliedPromoCode,
+    setAppliedPromoCode,
     isCartOpen,
     setIsCartOpen,
     updateCartQty,
@@ -74,8 +43,12 @@ export function CartDrawer() {
 
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [promoInput, setPromoInput] = useState("");
-  const [appliedPromo, setAppliedPromo] = useState<AppliedPromo | null>(null);
   const [promoError, setPromoError] = useState("");
+
+  const appliedPromo =
+    appliedPromoCode && cartSubtotal > 0
+      ? evaluatePromoCode(appliedPromoCode, cartSubtotal).promo ?? null
+      : null;
 
   const checkoutHref = user
     ? "/checkout"
@@ -101,11 +74,11 @@ export function CartDrawer() {
     const res = evaluatePromoCode(promoInput, cartSubtotal);
     if (res.error) {
       setPromoError(res.error);
-      setAppliedPromo(null);
+      setAppliedPromoCode(null);
       return;
     }
     if (res.promo) {
-      setAppliedPromo(res.promo);
+      setAppliedPromoCode(res.promo.code);
       setPromoError("");
       setPromoInput("");
     }
@@ -279,7 +252,7 @@ export function CartDrawer() {
         </div>
 
         {/* 4. STICKY FOOTER CHECKOUT */}
-        <div className="border-t border-slate-200/70 dark:border-white/10 bg-white dark:bg-[#11192B] px-5 pt-4 pb-5 space-y-3.5 shrink-0">
+        <div className="border-t border-slate-200/70 dark:border-white/10 bg-white dark:bg-[#11192B] px-5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3.5 shrink-0">
           {/* Input Kode Promo */}
           <div className="space-y-1.5">
             <form
@@ -298,7 +271,7 @@ export function CartDrawer() {
                   if (promoError) setPromoError("");
                 }}
                 placeholder="Masukkan kode promo..."
-                className="flex-1 min-w-0 bg-transparent border-0 text-xs text-slate-800 dark:text-white placeholder:text-slate-400 !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                className="flex-1 min-w-0 bg-transparent border-0 text-base sm:text-xs text-slate-800 dark:text-white placeholder:text-slate-400 !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
               />
               <button
                 type="submit"
@@ -325,7 +298,7 @@ export function CartDrawer() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setAppliedPromo(null)}
+                    onClick={() => setAppliedPromoCode(null)}
                     aria-label="Hapus kode promo"
                     className="text-slate-400 hover:text-rose-500"
                   >

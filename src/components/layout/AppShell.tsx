@@ -12,6 +12,7 @@ import { GlobalToast } from "./GlobalToast";
 import { CartDrawer } from "@/components/storefront/CartDrawer";
 import { PrescriptionModal } from "@/components/storefront/PrescriptionModal";
 import { HybridChatWidget } from "@/components/chat/HybridChatWidget";
+import { StorefrontInstallBanner } from "@/components/pwa/StorefrontInstallBanner";
 
 function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -43,6 +44,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       {!isInternalRoute && !isCheckoutRoute && <CartDrawer />}
       {!isInternalRoute && !isCheckoutRoute && <PrescriptionModal />}
       {!isInternalRoute && !isCheckoutRoute && <HybridChatWidget />}
+      {!isInternalRoute && <StorefrontInstallBanner />}
       <GlobalToast />
     </div>
   );

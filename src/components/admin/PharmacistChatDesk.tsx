@@ -287,6 +287,7 @@ export function PharmacistChatDesk({
   const [imageLoadError, setImageLoadError] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const rxActionLockRef = useRef(false);
 
   const markSessionRead = useCallback((session: ConsultationDTO) => {
     const totalIncoming = countIncomingMessages(session);
@@ -450,7 +451,8 @@ export function PharmacistChatDesk({
   };
 
   const handleApproveAndInjectRx = async () => {
-    if (!activeSession || !rxProductId || sending) return;
+    if (!activeSession || !rxProductId || sending || rxActionLockRef.current) return;
+    rxActionLockRef.current = true;
     setSending(true);
     try {
       const res = await fetch(`/api/consultations/${activeSession.id}`, {
@@ -479,6 +481,7 @@ export function PharmacistChatDesk({
         showToast(data.error || "Gagal menyetujui resep", "error");
       }
     } finally {
+      rxActionLockRef.current = false;
       setSending(false);
     }
   };
@@ -975,6 +978,7 @@ export function PharmacistChatDesk({
                         {m.recommendationItems && m.recommendationItems.length > 0 ? (
                           <ChatProductRecommendationCards
                             branchId={activeSession.branchId || activeBranch?.id || ""}
+                            consultationId={activeSession.id}
                             items={m.recommendationItems}
                             isStaffView
                             isRxApproved={m.isRxApproved}

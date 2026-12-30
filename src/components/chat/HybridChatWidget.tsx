@@ -517,7 +517,7 @@ export function HybridChatWidget() {
           transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
           onClick={() => openChat("chatbot")}
           aria-label="Tanya Hopy"
-          className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 print-hidden group flex items-center gap-3 rounded-full bg-white dark:bg-[#11192B] border border-slate-200/80 dark:border-white/15 p-1.5 sm:pr-5 shadow-[0_8px_24px_rgba(15,23,42,0.08)] hover:shadow-[0_12px_30px_rgba(15,23,42,0.14)] active:scale-[0.98] transition-all cursor-pointer"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 sm:bottom-6 sm:right-6 z-40 print-hidden group flex items-center gap-3 rounded-full bg-white dark:bg-[#11192B] border border-slate-200/80 dark:border-white/15 p-1.5 sm:pr-5 shadow-[0_8px_24px_rgba(15,23,42,0.08)] hover:shadow-[0_12px_30px_rgba(15,23,42,0.14)] active:scale-[0.98] transition-all cursor-pointer"
         >
           <span className="relative w-11 h-11 sm:w-10 sm:h-10 shrink-0">
             <img
@@ -1021,6 +1021,7 @@ export function HybridChatWidget() {
                                     activeBranch?.id ||
                                     ""
                                   }
+                                  consultationId={consultation?.id ?? null}
                                   items={recItems}
                                   isRxApproved={msg.isRxApproved}
                                   variant="hopy"
@@ -1105,7 +1106,7 @@ export function HybridChatWidget() {
               {/* ============================================================ */}
               {/* CONSISTENT COMPOSER BAR (ALL 3 STATES)                       */}
               {/* ============================================================ */}
-              <footer className="px-4 pt-2 pb-3.5 border-t border-slate-100 dark:border-white/5 bg-white dark:bg-[#0A0F1C] shrink-0">
+              <footer className="px-4 pt-2 pb-[calc(0.875rem+env(safe-area-inset-bottom))] border-t border-slate-100 dark:border-white/5 bg-white dark:bg-[#0A0F1C] shrink-0">
                 {pendingFile && (
                   <div className="mb-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#11192B] border border-slate-200/80 dark:border-white/10 flex items-center justify-between text-xs">
                     <span className="text-slate-700 dark:text-slate-200 font-medium inline-flex items-center gap-1.5 min-w-0 truncate">
@@ -1197,7 +1198,7 @@ export function HybridChatWidget() {
                           ? "Ketik pesan ke apoteker..."
                           : "Tanya Hopy tentang obat..."
                       }
-                      className="flex-1 min-w-0 bg-transparent border-0 text-sm text-slate-900 dark:text-slate-100 !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0 focus-visible:ring-0 placeholder:text-slate-400"
+                      className="flex-1 min-w-0 bg-transparent border-0 text-base sm:text-sm text-slate-900 dark:text-slate-100 !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0 focus-visible:ring-0 placeholder:text-slate-400"
                     />
 
                     <button

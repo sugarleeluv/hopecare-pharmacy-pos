@@ -52,6 +52,7 @@ export async function GET(request: NextRequest) {
           accountId: { in: cashAccountIds },
           journalEntry: {
             ...(branchId ? { branchId } : {}),
+            status: { in: ["POSTED", "REVERSED"] },
             date: { lt: start },
           },
         },
@@ -62,6 +63,7 @@ export async function GET(request: NextRequest) {
           accountId: { in: cashAccountIds },
           journalEntry: {
             ...(branchId ? { branchId } : {}),
+            status: { in: ["POSTED", "REVERSED"] },
             date: { gte: start, lte: end },
           },
         },

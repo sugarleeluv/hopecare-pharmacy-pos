@@ -9,6 +9,26 @@ import {
 
 const AUDIT_HEADERS = { "Accept-CH": AUDIT_ACCEPT_CH_HEADER };
 
+// Simple in-memory rate limit for unauthenticated Auth event logging
+const unauthPostBuckets = new Map<string, { count: number; resetAt: number }>();
+const UNAUTH_RATE_LIMIT = 10;
+const UNAUTH_WINDOW_MS = 60_000;
+
+function isUnauthRateLimited(request: NextRequest): boolean {
+  const ip =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip")?.trim() ||
+    "local";
+  const now = Date.now();
+  const bucket = unauthPostBuckets.get(ip);
+  if (!bucket || now > bucket.resetAt) {
+    unauthPostBuckets.set(ip, { count: 1, resetAt: now + UNAUTH_WINDOW_MS });
+    return false;
+  }
+  bucket.count += 1;
+  return bucket.count > UNAUTH_RATE_LIMIT;
+}
+
 const ALLOWED_MODULES = [
   "Auth",
   "Kasir POS",
@@ -100,15 +120,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!session && isUnauthRateLimited(request)) {
+      return NextResponse.json(
+        { ok: false, error: "Terlalu banyak permintaan log. Coba lagi sebentar." },
+        { status: 429, headers: AUDIT_HEADERS }
+      );
+    }
+
+    const effectiveSeverity =
+      !session && parsed.data.severity === "critical"
+        ? "warning"
+        : parsed.data.severity;
+
     const result = await insertSecurityLogServer(
       {
         module: parsed.data.module,
         action: parsed.data.action,
-        severity: parsed.data.severity,
+        severity: effectiveSeverity,
         metadata: parsed.data.metadata,
         actorName: session?.name ?? parsed.data.actorName ?? "Pengguna Tidak Dikenal",
-        actorRole: session?.role ?? parsed.data.actorRole ?? "Auth",
-        userId: session?.userId ?? parsed.data.userId ?? null,
+        actorRole: session ? session.role : "Auth",
+        userId: session?.userId ?? null,
         clientContext: parsed.data.clientContext
           ? {
               deviceType: parsed.data.clientContext.deviceType,
@@ -167,7 +199,10 @@ export async function GET(request: NextRequest) {
 
     let listQuery = supabaseAdmin
       .from("security_logs")
-      .select("*", { count: "exact" })
+      .select(
+        "id, user_id, actor_name, actor_role, module, action, severity, ip_address, location, device_type, device_model, os, browser, user_agent, metadata, created_at",
+        { count: "exact" }
+      )
       .order("created_at", { ascending: false });
 
     if (moduleFilter && moduleFilter !== "all") {

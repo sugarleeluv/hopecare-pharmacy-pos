@@ -778,6 +778,7 @@ export function PrescriptionChatPageView() {
                             !msg.isRxApproved ? (
                               <ChatProductRecommendationCards
                                 branchId={activeSession.branchId}
+                                consultationId={activeSession.id}
                                 items={msg.recommendationItems}
                                 isStaffView={isStaff}
                                 isRxApproved={msg.isRxApproved}
@@ -793,6 +794,7 @@ export function PrescriptionChatPageView() {
                                   return (
                                     <ChatProductRecommendationCards
                                       branchId={activeSession.branchId}
+                                      consultationId={activeSession.id}
                                       items={[
                                         {
                                           id: `${msg.id}-${prod.productId}`,

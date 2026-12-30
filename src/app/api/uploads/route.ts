@@ -106,16 +106,25 @@ export async function POST(request: NextRequest) {
       const { error: bucketCheckError } =
         await supabase.storage.getBucket(BUCKET_NAME);
       if (bucketCheckError) {
-        await supabase.storage.createBucket(BUCKET_NAME, {
-          public: false,
-          fileSizeLimit: MAX_FILE_SIZE_BYTES,
-          allowedMimeTypes: [
-            "image/jpeg",
-            "image/png",
-            "image/webp",
-            "application/pdf",
-          ],
-        });
+        const { error: createBucketError } = await supabase.storage.createBucket(
+          BUCKET_NAME,
+          {
+            public: false,
+            fileSizeLimit: MAX_FILE_SIZE_BYTES,
+            allowedMimeTypes: [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "application/pdf",
+            ],
+          }
+        );
+        if (createBucketError) {
+          console.error(
+            "Supabase storage createBucket failed:",
+            createBucketError
+          );
+        }
       }
 
       const { error: uploadError } = await supabase.storage

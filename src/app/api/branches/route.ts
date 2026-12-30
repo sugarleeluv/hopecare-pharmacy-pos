@@ -1,12 +1,47 @@
 import { NextResponse } from "next/server";
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
+
+const getCachedBranches = unstable_cache(
+  async () => {
+    return prisma.branch.findMany({
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        shortName: true,
+        address: true,
+        city: true,
+        phone: true,
+        whatsapp: true,
+        operationalHours: true,
+        mapsUrl: true,
+        mapsEmbedUrl: true,
+        siaNumber: true,
+        pharmacistName: true,
+        sipaNumber: true,
+        openTime: true,
+        closeTime: true,
+        isCurrentlyOpen: true,
+      },
+      orderBy: { createdAt: "asc" },
+    });
+  },
+  ["hopecare-branches-list"],
+  { revalidate: 60, tags: ["branches"] }
+);
 
 export async function GET() {
   try {
-    const branches = await prisma.branch.findMany({
-      orderBy: { createdAt: "asc" },
-    });
-    return NextResponse.json({ branches });
+    const branches = await getCachedBranches();
+    return NextResponse.json(
+      { branches },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
+        },
+      }
+    );
   } catch (error) {
     console.error("GET /api/branches error:", error);
     return NextResponse.json(

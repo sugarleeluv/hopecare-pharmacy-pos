@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
@@ -94,6 +95,7 @@ export async function PATCH(
       },
     });
 
+    revalidateTag("branches");
     return NextResponse.json({ branch: updated });
   } catch (error) {
     console.error("PATCH /api/branches/[id] error:", error);

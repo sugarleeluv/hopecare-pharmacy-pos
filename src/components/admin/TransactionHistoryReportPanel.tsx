@@ -16,6 +16,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
+import { getSwrCache, setSwrCache } from "@/lib/swr-cache";
 import { formatIDR } from "@/lib/format";
 import {
   ADMIN_PANEL_TRANSITION,
@@ -104,32 +105,45 @@ export function TransactionHistoryReportPanel({
   });
 
   const loadHistory = useCallback(async () => {
-    setLoading(true);
-    try {
-      const qs = new URLSearchParams({
-        type: historyType,
-        date: selectedDate,
-        branchId,
-      });
-      if (search.trim()) qs.set("search", search.trim());
+    const qs = new URLSearchParams({
+      type: historyType,
+      date: selectedDate,
+      branchId,
+    });
+    if (search.trim()) qs.set("search", search.trim());
+    const cacheKey = `tx-history:${qs.toString()}`;
+    const cached = getSwrCache<{
+      items: TransactionHistoryItem[];
+      summary: TransactionHistorySummary;
+    }>(cacheKey, { maxAgeMs: 60 * 1000 });
 
+    if (cached) {
+      setItems(cached.items);
+      setSummary(cached.summary);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    try {
       const res = await fetch(`/api/reports/transaction-history?${qs.toString()}`, {
         cache: "no-store",
       });
       if (res.ok) {
         const data = await res.json();
-        setItems(data.items || []);
-        setSummary(
-          data.summary || {
-            totalTransactions: 0,
-            totalQty: 0,
-            totalDiscount: 0,
-            totalRevenue: 0,
-            totalExpense: 0,
-          }
-        );
+        const nextItems = data.items || [];
+        const nextSummary = data.summary || {
+          totalTransactions: 0,
+          totalQty: 0,
+          totalDiscount: 0,
+          totalRevenue: 0,
+          totalExpense: 0,
+        };
+        setSwrCache(cacheKey, { items: nextItems, summary: nextSummary });
+        setItems(nextItems);
+        setSummary(nextSummary);
         setPage(1);
-      } else {
+      } else if (!cached) {
         const err = await res.json().catch(() => ({}));
         showToast(err.error || "Gagal memuat histori transaksi", "error");
       }

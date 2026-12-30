@@ -40,7 +40,7 @@ export const OFFICIAL_PHARMACISTS: PharmacistProfile[] = [
     roleTitle: "Apoteker Pendamping",
     sipa: "19961120/SIPA-33.74/2023/1124",
     branch: "Banyumanik",
-    photo: "/images/nadia.jpeg",
+    photo: "/images/pharmacists/nadia.webp",
   },
 ];
 
@@ -51,6 +51,6 @@ export function getPharmacistPhotoByName(name?: string | null): string {
   if (lower.includes("dimas")) return "/images/dimas.jpeg";
   if (lower.includes("siti") || lower.includes("ratna")) return "/images/siti.jpeg";
   if (lower.includes("fikri")) return "/images/fikri.jpeg";
-  if (lower.includes("nadia")) return "/images/nadia.jpeg";
+  if (lower.includes("nadia")) return "/images/pharmacists/nadia.webp";
   return LEAD_PHARMACIST.photo;
 }

@@ -31,6 +31,7 @@ export async function GET(request: NextRequest) {
       where: {
         journalEntry: {
           ...(branchId ? { branchId } : {}),
+          status: { in: ["POSTED", "REVERSED"] },
           date: { gte: start, lte: end },
         },
       },
@@ -50,6 +51,7 @@ export async function GET(request: NextRequest) {
     const salesRevenue = netByCode.get("4-101") ?? 0;
     const salesDiscount = netByCode.get("4-102") ?? 0;
     const salesReturn = netByCode.get("4-103") ?? 0;
+    const otherIncome = netByCode.get("4-201") ?? 0;
     const netSales = salesRevenue - salesDiscount - salesReturn;
 
     const cogs = netByCode.get("5-101") ?? 0;
@@ -58,7 +60,7 @@ export async function GET(request: NextRequest) {
     const operatingExpenses = (netByCode.get("5-201") ?? 0) + (netByCode.get("6-101") ?? 0);
     const cashVariance = netByCode.get("5-209") ?? 0;
     const totalExpenses = operatingExpenses + cashVariance;
-    const netProfit = grossProfit - totalExpenses;
+    const netProfit = grossProfit + otherIncome - totalExpenses;
 
     const grossMarginPct = netSales > 0 ? Number(((grossProfit / netSales) * 100).toFixed(2)) : 0;
     const netMarginPct = netSales > 0 ? Number(((netProfit / netSales) * 100).toFixed(2)) : 0;
@@ -69,6 +71,7 @@ export async function GET(request: NextRequest) {
         salesRevenue,
         salesDiscount,
         salesReturn,
+        otherIncome,
         netSales,
         cogs,
         grossProfit,

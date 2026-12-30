@@ -19,6 +19,7 @@ import type { ChatRecommendationItemDTO } from "@/lib/consultation-hydration";
 
 interface ChatProductRecommendationCardsProps {
   branchId: string;
+  consultationId?: string | null;
   items: ChatRecommendationItemDTO[];
   isStaffView?: boolean;
   isRxApproved?: boolean;
@@ -47,6 +48,7 @@ function getDrugBadge(classification: string) {
 
 export function ChatProductRecommendationCards({
   branchId,
+  consultationId,
   items,
   isStaffView = false,
   isRxApproved = false,
@@ -54,7 +56,7 @@ export function ChatProductRecommendationCards({
   onBeforeNavigate,
 }: ChatProductRecommendationCardsProps) {
   const router = useRouter();
-  const { addToCart, showToast } = useHopeCare();
+  const { activeBranchId, setActiveBranchId, addToCart, showToast } = useHopeCare();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<Record<string, boolean>>({});
 
@@ -111,6 +113,10 @@ export function ChatProductRecommendationCards({
         return;
       }
 
+      if (branchId && activeBranchId !== branchId) {
+        setActiveBranchId(branchId);
+      }
+
       const qtyToAdd = Math.min(item.qty || 1, liveStock);
       const ok = addToCart(
         {
@@ -123,6 +129,7 @@ export function ChatProductRecommendationCards({
           imageUrl: liveImage,
           sellPrice: livePrice,
           stockQty: liveStock,
+          consultationId: consultationId ?? undefined,
         },
         qtyToAdd,
         { openDrawer: false }

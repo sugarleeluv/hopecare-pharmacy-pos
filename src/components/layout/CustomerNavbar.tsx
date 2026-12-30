@@ -15,6 +15,7 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
+import { StorefrontNavbarInstallButton } from "@/components/pwa/StorefrontInstallBanner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,7 +49,14 @@ export function CustomerNavbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const accountDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
+
+  const effectivePath = pendingHref ?? pathname ?? "";
 
   const isOverlayNav =
     pathname === "/" ||
@@ -57,7 +65,7 @@ export function CustomerNavbar() {
     pathname === "/kebijakan-privasi" ||
     pathname === "/syarat-ketentuan";
   const isCareersActive =
-    pathname === "/karier" || Boolean(pathname?.startsWith("/karier/"));
+    effectivePath === "/karier" || effectivePath.startsWith("/karier/");
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -141,12 +149,13 @@ export function CustomerNavbar() {
               className="hidden md:flex items-center gap-1 lg:gap-2"
             >
               {NAV_LINKS.map((item) => {
-                const active = item.matchPaths.includes(pathname || "");
+                const active = item.matchPaths.includes(effectivePath);
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     prefetch={true}
+                    onClick={() => setPendingHref(item.href)}
                     className={`relative h-14 px-3.5 inline-flex items-center text-xs lg:text-[13px] whitespace-nowrap transition-colors duration-150 ${
                       active
                         ? "text-[#0B57D0] dark:text-blue-400 font-semibold"
@@ -167,13 +176,13 @@ export function CustomerNavbar() {
                 type="button"
                 onClick={() => openChat("pharmacist_live")}
                 className={`relative h-14 px-3.5 inline-flex items-center text-xs lg:text-[13px] whitespace-nowrap transition-colors duration-150 ${
-                  pathname === "/konsultasi"
+                  effectivePath === "/konsultasi"
                     ? "text-[#0B57D0] dark:text-blue-400 font-semibold"
                     : "font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 Konsultasi
-                {pathname === "/konsultasi" && (
+                {effectivePath === "/konsultasi" && (
                   <span
                     aria-hidden="true"
                     className="absolute inset-x-2.5 bottom-0 h-[2.5px] rounded-full bg-[#0B57D0] dark:bg-blue-400"
@@ -183,14 +192,15 @@ export function CustomerNavbar() {
               <Link
                 href="/tentang"
                 prefetch={true}
+                onClick={() => setPendingHref("/tentang")}
                 className={`relative h-14 px-3.5 inline-flex items-center text-xs lg:text-[13px] whitespace-nowrap transition-colors duration-150 ${
-                  pathname === "/tentang"
+                  effectivePath === "/tentang"
                     ? "text-[#0B57D0] dark:text-blue-400 font-semibold"
                     : "font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 Tentang
-                {pathname === "/tentang" && (
+                {effectivePath === "/tentang" && (
                   <span
                     aria-hidden="true"
                     className="absolute inset-x-2.5 bottom-0 h-[2.5px] rounded-full bg-[#0B57D0] dark:bg-blue-400"
@@ -200,6 +210,7 @@ export function CustomerNavbar() {
               <Link
                 href="/karier"
                 prefetch={true}
+                onClick={() => setPendingHref("/karier")}
                 className={`relative h-14 px-3.5 inline-flex items-center text-xs lg:text-[13px] whitespace-nowrap transition-colors duration-150 ${
                   isCareersActive
                     ? "text-[#0B57D0] dark:text-blue-400 font-semibold"
@@ -242,6 +253,9 @@ export function CustomerNavbar() {
                 ))}
               </select>
             </div>
+
+            {/* Desktop subtle Install App button */}
+            <StorefrontNavbarInstallButton />
 
             {/* Cart Pill Button */}
             <button
@@ -314,6 +328,7 @@ export function CustomerNavbar() {
                     <div className="py-1">
                       <Link
                         href="/profile"
+                        prefetch={true}
                         onClick={() => setAccountOpen(false)}
                         className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors"
                       >
@@ -325,6 +340,7 @@ export function CustomerNavbar() {
                       </Link>
                       <Link
                         href="/profile?tab=transactions"
+                        prefetch={true}
                         onClick={() => setAccountOpen(false)}
                         className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] transition-colors"
                       >

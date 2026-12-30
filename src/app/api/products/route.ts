@@ -2,6 +2,50 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { parseJsonArray } from "@/lib/format";
 
+const BRANCH_SELECT = {
+  id: true,
+  code: true,
+  name: true,
+  shortName: true,
+  address: true,
+  city: true,
+  phone: true,
+  whatsapp: true,
+  operationalHours: true,
+  mapsUrl: true,
+  mapsEmbedUrl: true,
+  siaNumber: true,
+  pharmacistName: true,
+  sipaNumber: true,
+  openTime: true,
+  closeTime: true,
+  isCurrentlyOpen: true,
+} as const;
+
+const INVENTORY_SELECT = {
+  id: true,
+  batchNo: true,
+  expiredDate: true,
+  stockQty: true,
+  minStockAlert: true,
+  sellPrice: true,
+  product: {
+    select: {
+      id: true,
+      sku: true,
+      name: true,
+      brand: true,
+      unit: true,
+      category: true,
+      drugClassification: true,
+      activeIngredient: true,
+      indication: true,
+      symptomTags: true,
+      imageUrl: true,
+    },
+  },
+} as const;
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -13,23 +57,44 @@ export async function GET(request: NextRequest) {
     const symptom = (searchParams.get("symptom") || "").trim().toLowerCase();
 
     let branch = null;
+    let inventories = null;
+
     if (branchIdParam) {
-      branch = await prisma.branch.findUnique({ where: { id: branchIdParam } });
+      // Avoid sequential DB waterfall when branchId is already known
+      [branch, inventories] = await Promise.all([
+        prisma.branch.findUnique({
+          where: { id: branchIdParam },
+          select: BRANCH_SELECT,
+        }),
+        prisma.branchInventory.findMany({
+          where: { branchId: branchIdParam },
+          select: INVENTORY_SELECT,
+          orderBy: { product: { sku: "asc" } },
+        }),
+      ]);
     } else if (branchCodeParam) {
-      branch = await prisma.branch.findUnique({ where: { code: branchCodeParam.toUpperCase() } });
+      branch = await prisma.branch.findUnique({
+        where: { code: branchCodeParam.toUpperCase() },
+        select: BRANCH_SELECT,
+      });
     } else {
-      branch = await prisma.branch.findFirst({ orderBy: { createdAt: "asc" } });
+      branch = await prisma.branch.findFirst({
+        select: BRANCH_SELECT,
+        orderBy: { createdAt: "asc" },
+      });
     }
 
     if (!branch) {
       return NextResponse.json({ error: "Cabang tidak ditemukan" }, { status: 404 });
     }
 
-    const inventories = await prisma.branchInventory.findMany({
-      where: { branchId: branch.id },
-      include: { product: true },
-      orderBy: { product: { sku: "asc" } },
-    });
+    if (!inventories) {
+      inventories = await prisma.branchInventory.findMany({
+        where: { branchId: branch.id },
+        select: INVENTORY_SELECT,
+        orderBy: { product: { sku: "asc" } },
+      });
+    }
 
     const mapped = inventories
       .map((inv) => {
@@ -78,11 +143,18 @@ export async function GET(request: NextRequest) {
         return matchClass && matchCategory && matchQuery && matchSymptom;
       });
 
-    return NextResponse.json({
-      branch,
-      total: mapped.length,
-      products: mapped,
-    });
+    return NextResponse.json(
+      {
+        branch,
+        total: mapped.length,
+        products: mapped,
+      },
+      {
+        headers: {
+          "Cache-Control": "private, max-age=5, stale-while-revalidate=30",
+        },
+      }
+    );
   } catch (error) {
     console.error("GET /api/products error:", error);
     return NextResponse.json(

@@ -30,6 +30,7 @@ export async function GET(request: NextRequest) {
         where: {
           journalEntry: {
             ...(branchId ? { branchId } : {}),
+            status: { in: ["POSTED", "REVERSED"] },
             date: { gte: start, lte: end },
           },
         },

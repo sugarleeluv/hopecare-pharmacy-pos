@@ -28,8 +28,10 @@ import {
   getRangeMeta,
   type OwnerBranchOption,
   type OwnerDateRange,
+  type OwnerOverviewApiResponse,
   type RawBranchRevenueRecord,
 } from "@/lib/owner-overview";
+import { getSwrCache, setSwrCache } from "@/lib/swr-cache";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { OwnerPortalSidebar } from "./OwnerPortalSidebar";
 import { OwnerRevenueCharts } from "./OwnerRevenueCharts";
@@ -75,7 +77,18 @@ export function OwnerOverviewView({ embedded = false }: OwnerOverviewViewProps) 
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    const cacheKey = `owner-overview:${selectedBranchId || "all"}:${selectedRange}`;
+    const cached = getSwrCache<OwnerOverviewApiResponse>(cacheKey, {
+      maxAgeMs: 60 * 1000,
+    });
+
+    if (cached && refreshTick === 0) {
+      setAvailableBranches(cached.availableBranches);
+      setRawBranches(cached.branches);
+      setLoading(false);
+    } else if (!cached) {
+      setLoading(true);
+    }
     setError(null);
 
     fetchOwnerOverview({
@@ -84,12 +97,15 @@ export function OwnerOverviewView({ embedded = false }: OwnerOverviewViewProps) 
       signal: controller.signal,
     })
       .then((res) => {
+        setSwrCache(cacheKey, res);
         setAvailableBranches(res.availableBranches);
         setRawBranches(res.branches);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setError("Tidak dapat memuat data pendapatan cabang saat ini.");
+        if (!cached) {
+          setError("Tidak dapat memuat data pendapatan cabang saat ini.");
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);

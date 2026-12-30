@@ -166,17 +166,7 @@ export function TermsPageView() {
           </div>
 
           <div className="lg:col-span-7">
-            <div className="inline-flex items-center gap-2.5">
-              <span
-                className="w-2 h-2 rounded-full bg-[#0B57D0] dark:bg-blue-400"
-                aria-hidden="true"
-              />
-              <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
-                Ketentuan Layanan &middot; Berlaku 26 Des 2026
-              </span>
-            </div>
-
-            <h1 className="text-4xl md:text-5xl lg:text-[52px] font-bold text-[#1E293B] dark:text-white tracking-tight leading-tight mt-4">
+            <h1 className="text-4xl md:text-5xl lg:text-[52px] font-bold text-[#1E293B] dark:text-white tracking-tight leading-tight">
               Syarat &amp; Ketentuan
             </h1>
 

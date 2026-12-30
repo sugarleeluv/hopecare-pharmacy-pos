@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
     if (branchErr) return branchErr;
 
     const now = new Date();
-    const where: Record<string, unknown> = { status: "UNVALIDATED" };
+    const where: Record<string, unknown> = { status: { in: ["DRAFT", "UNVALIDATED"] } };
     if (branchId) where.branchId = branchId;
 
     if (mode === "single") {
@@ -71,20 +71,45 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const result = await prisma.journalEntry.updateMany({
+    const candidates = await prisma.journalEntry.findMany({
       where,
-      data: {
-        status: "VALIDATED",
-        validatedAt: now,
-        validatedBy: session.name,
+      select: {
+        id: true,
+        lines: { select: { debit: true, credit: true } },
       },
     });
+
+    const balancedIds = candidates
+      .filter((entry) => {
+        if (entry.lines.length < 2) return false;
+        const d = entry.lines.reduce((s, l) => s + l.debit, 0);
+        const c = entry.lines.reduce((s, l) => s + l.credit, 0);
+        return d > 0 && d === c;
+      })
+      .map((entry) => entry.id);
+
+    const result =
+      balancedIds.length > 0
+        ? await prisma.journalEntry.updateMany({
+            where: {
+              id: { in: balancedIds },
+              status: { in: ["DRAFT", "UNVALIDATED"] },
+            },
+            data: {
+              status: "POSTED",
+              postedAt: now,
+              postedBy: session.name,
+              validatedAt: now,
+              validatedBy: session.name,
+            },
+          })
+        : { count: 0 };
 
     return NextResponse.json({
       message:
         result.count > 0
-          ? `${result.count} jurnal berhasil divalidasi (VALIDATED).`
-          : "Tidak ada jurnal berstatus UNVALIDATED yang cocok.",
+          ? `${result.count} jurnal berhasil diposting (POSTED).`
+          : "Tidak ada jurnal berstatus DRAFT yang seimbang dan cocok.",
       validatedCount: result.count,
     });
   } catch (error) {

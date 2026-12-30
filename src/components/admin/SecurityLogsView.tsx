@@ -23,6 +23,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
+import { getSwrCache, setSwrCache } from "@/lib/swr-cache";
 import { IOS_EASE } from "@/lib/admin-motion";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseAuthConfigured } from "@/lib/supabase/config";
@@ -325,13 +326,34 @@ export function SecurityLogsView({ initialUser = null }: SecurityLogsViewProps) 
       setLoading(false);
       return;
     }
-    setLoading(true);
+    const qsStr = buildQueryString();
+    const cacheKey = `security-logs:${qsStr}`;
+    const cached = getSwrCache<{
+      logs: SecurityLogRecord[];
+      metrics: { todayTotal: number; warningCount: number; criticalCount: number };
+      pagination: { page: number; limit: number; total: number; totalPages: number };
+      tableMissing: boolean;
+    }>(cacheKey, { maxAgeMs: 45 * 1000 });
+
+    if (cached) {
+      for (const row of cached.logs) {
+        seenIdsRef.current.add(row.id);
+      }
+      setLogs(cached.logs);
+      setMetrics(cached.metrics);
+      setPagination(cached.pagination);
+      setTableMissing(cached.tableMissing);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
-      const res = await fetch(`/api/security-logs?${buildQueryString()}`, {
+      const res = await fetch(`/api/security-logs?${qsStr}`, {
         cache: "no-store",
       });
       if (!res.ok) {
-        showToast("Gagal memuat log keamanan", "error");
+        if (!cached) showToast("Gagal memuat log keamanan", "error");
         return;
       }
       const data = await res.json();
@@ -339,16 +361,30 @@ export function SecurityLogsView({ initialUser = null }: SecurityLogsViewProps) 
       for (const row of loaded) {
         seenIdsRef.current.add(row.id);
       }
+      const nextMetrics = data.metrics || {
+        todayTotal: 0,
+        warningCount: 0,
+        criticalCount: 0,
+      };
+      const nextPagination = data.pagination || {
+        page: 1,
+        limit: 15,
+        total: 0,
+        totalPages: 1,
+      };
+      const nextTableMissing = Boolean(data.tableMissing);
+      setSwrCache(cacheKey, {
+        logs: loaded,
+        metrics: nextMetrics,
+        pagination: nextPagination,
+        tableMissing: nextTableMissing,
+      });
       setLogs(loaded);
-      setMetrics(
-        data.metrics || { todayTotal: 0, warningCount: 0, criticalCount: 0 }
-      );
-      setPagination(
-        data.pagination || { page: 1, limit: 15, total: 0, totalPages: 1 }
-      );
-      setTableMissing(Boolean(data.tableMissing));
+      setMetrics(nextMetrics);
+      setPagination(nextPagination);
+      setTableMissing(nextTableMissing);
     } catch {
-      showToast("Gagal terhubung ke server log keamanan", "error");
+      if (!cached) showToast("Gagal terhubung ke server log keamanan", "error");
     } finally {
       setLoading(false);
     }

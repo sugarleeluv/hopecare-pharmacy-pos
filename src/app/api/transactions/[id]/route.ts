@@ -102,29 +102,32 @@ export async function PATCH(
         });
       }
 
-      // Transition to cancelled: restore branch stock, record StockMovement & create reversal journals if already journaled
+      // Transition to cancelled: restore stock ONLY if not PENDING (Hold never decremented stock),
+      // and reverse any non-reversed SALE journal entries cleanly.
       if (nextStatus === "cancelled") {
-        for (const item of existing.items) {
-          await tx.branchInventory.updateMany({
-            where: {
+        if (existing.status !== "PENDING") {
+          for (const item of existing.items) {
+            await tx.branchInventory.updateMany({
+              where: {
+                branchId: existing.branchId,
+                productId: item.productId,
+              },
+              data: {
+                stockQty: { increment: item.qty },
+              },
+            });
+
+            await recordStockMovement(tx, {
               branchId: existing.branchId,
               productId: item.productId,
-            },
-            data: {
-              stockQty: { increment: item.qty },
-            },
-          });
-
-          await recordStockMovement(tx, {
-            branchId: existing.branchId,
-            productId: item.productId,
-            type: "RETURN",
-            qtyIn: item.qty,
-            unitCost: item.unitBuyHpp,
-            referenceId: existing.invoiceNumber,
-            notes: `Pembatalan pesanan (${existing.invoiceNumber})`,
-            skipInventoryUpdate: true,
-          });
+              type: "RETURN",
+              qtyIn: item.qty,
+              unitCost: item.unitBuyHpp,
+              referenceId: existing.invoiceNumber,
+              notes: `Pembatalan pesanan (${existing.invoiceNumber})`,
+              skipInventoryUpdate: true,
+            });
+          }
         }
 
         const originalEntries = await tx.journalEntry.findMany({
@@ -132,6 +135,7 @@ export async function PATCH(
             branchId: existing.branchId,
             referenceType: "SALE",
             referenceId: existing.id,
+            status: { not: "REVERSED" },
           },
           include: {
             lines: { include: { account: true } },
@@ -140,12 +144,24 @@ export async function PATCH(
 
         for (let idx = 0; idx < originalEntries.length; idx += 1) {
           const orig = originalEntries[idx];
+          await tx.journalEntry.update({
+            where: { id: orig.id },
+            data: {
+              status: "REVERSED",
+              cancelReason: `Pembatalan transaksi ${existing.invoiceNumber}`,
+            },
+          });
+
           await createBalancedJournal(tx, {
             entryNumber: `REV-${orig.entryNumber}${idx > 0 ? `-${idx + 1}` : ""}`,
             date: new Date(),
             branchId: orig.branchId,
             referenceType: "CORRECTION",
             referenceId: existing.id,
+            journalType: "JK",
+            status: "POSTED",
+            correctedJournalId: orig.id,
+            isCorrection: true,
             description: `Reversal Pembatalan (${existing.invoiceNumber})`,
             createdBy: session.name,
             lines: orig.lines.map((l) => ({
@@ -157,7 +173,7 @@ export async function PATCH(
           });
         }
 
-        if (existing.accountingJournals.length > 0) {
+        if (existing.accountingJournals.length > 0 && originalEntries.length > 0) {
           const reversalDate = new Date();
           await tx.accountingJournal.createMany({
             data: existing.accountingJournals.map((j) => ({

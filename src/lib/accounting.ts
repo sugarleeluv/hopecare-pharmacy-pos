@@ -294,6 +294,7 @@ export interface RecordSaleJournalPayload {
   subtotal: number;
   discountAmount?: number;
   taxAmount?: number;
+  shippingRevenue?: number;
   applyTax?: boolean;
   totalAmount?: number;
   totalCogs: number;
@@ -340,14 +341,29 @@ export async function recordSaleJournal(
     });
   }
 
-  // If totalAmount carries extra fees (e.g., web shipping/packaging), include in revenue credit so Debit === Credit
+  // Separate shipping/packaging revenue into 4-201 so 4-101 reflects pure product sales
   const revenueCredit = totalAmount + discountAmount - taxAmount;
-  if (revenueCredit > 0) {
+  const shippingRevenue = Math.min(
+    Math.max(0, Math.round(payload.shippingRevenue ?? 0)),
+    Math.max(0, revenueCredit)
+  );
+  const productRevenueCredit = Math.max(0, revenueCredit - shippingRevenue);
+
+  if (productRevenueCredit > 0) {
     lines.push({
       accountCode: "4-101",
       debit: 0,
-      credit: revenueCredit,
+      credit: productRevenueCredit,
       memo: "Pendapatan penjualan",
+    });
+  }
+
+  if (shippingRevenue > 0) {
+    lines.push({
+      accountCode: "4-201",
+      debit: 0,
+      credit: shippingRevenue,
+      memo: "Pendapatan pengiriman / ongkir",
     });
   }
 
@@ -714,6 +730,7 @@ export async function postSalePerpetualJournals(
     subtotal: Math.max(params.totalSales, subtotalFromParams),
     discountAmount: params.discountAmount ?? 0,
     taxAmount: params.taxAmount ?? 0,
+    shippingRevenue: params.shippingAndPackagingRevenue,
     totalAmount: params.totalSales,
     totalCogs: params.totalHpp,
     description: `${params.descriptionPrefix} (${params.journalRef})`,
@@ -1046,7 +1063,10 @@ export async function computeFinancialReports(branchId?: string | null) {
 
   const [journalEntries, inventories] = await Promise.all([
     prisma.journalEntry.findMany({
-      where: branchWhere,
+      where: {
+        ...branchWhere,
+        status: { in: ["POSTED", "REVERSED"] },
+      },
       include: {
         branch: { select: { id: true, code: true, shortName: true } },
         lines: {
@@ -1139,6 +1159,8 @@ export async function computeFinancialReports(branchId?: string | null) {
       } else if (code === "2-102") {
         taxPayable += line.credit - line.debit;
       } else if (code === "4-101") {
+        grossRevenue += line.credit - line.debit;
+      } else if (code === "4-201") {
         grossRevenue += line.credit - line.debit;
       } else if (code === "4-102") {
         salesDiscount += line.debit - line.credit;

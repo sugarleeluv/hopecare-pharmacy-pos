@@ -7,6 +7,7 @@ import {
   recordStockMovement,
 } from "@/lib/accounting";
 import { generateInvoiceNumber } from "@/lib/format";
+import { evaluatePromoCode } from "@/lib/promo";
 import { calculateGoSendShippingFee } from "@/lib/shipping";
 import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
 
@@ -27,6 +28,7 @@ const createTransactionSchema = z.object({
     }),
   }),
   discount: z.number().int().min(0).default(0),
+  promoCode: z.string().trim().max(40).optional().nullable(),
   applyTax: z.boolean().default(false),
   hold: z.boolean().default(false),
   resumeTransactionId: z.string().optional().nullable(),
@@ -479,7 +481,14 @@ export async function POST(request: NextRequest) {
         throw new Error("MEMBER_ERROR:Pilih member terlebih dahulu untuk menukar poin.");
       }
 
-      const discount = Math.min(data.discount + pointDiscount, subtotal);
+      // Authoritative discount: on web_online validate promoCode server-side; on pos_offline allow cashier discount
+      const promoDiscount =
+        data.channel === "web_online" && data.promoCode
+          ? evaluatePromoCode(data.promoCode, subtotal).promo?.discount ?? 0
+          : 0;
+      const baseDiscount =
+        data.channel === "web_online" ? promoDiscount : data.discount;
+      const discount = Math.min(baseDiscount + pointDiscount, subtotal);
       const productRevenue = Math.max(0, subtotal - discount);
       const taxAmount =
         data.channel === "pos_offline" && data.applyTax

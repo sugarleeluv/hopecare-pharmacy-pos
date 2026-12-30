@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { Suspense, useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
@@ -40,6 +40,7 @@ import { TransactionHistoryReportPanel } from "./TransactionHistoryReportPanel";
 import { StaffManagementPanel } from "./StaffManagementPanel";
 import { SecurityLogsView } from "./SecurityLogsView";
 import { OwnerOverviewView } from "@/components/owner/OwnerOverviewView";
+import { AdminPanelSkeleton } from "./AdminLoadingSkeleton";
 import {
   AdminSettingsPanel,
   type AdminThemePreset,
@@ -882,10 +883,9 @@ export function AdminDashboardView({
 
             {/* Bottom Actions + Staff Profile Card (Sticky Footer) */}
             <div className="mt-auto pt-4 border-t border-slate-200/50 space-y-2.5 shrink-0">
-          <a
+          <Link
             href="/"
-            target="_blank"
-            rel="noreferrer"
+            prefetch={true}
             aria-label="Lihat Storefront"
             className={`group relative clay-btn-soft ${
               sidebarCollapsed
@@ -896,7 +896,7 @@ export function AdminDashboardView({
             <ExternalLink className="w-3.5 h-3.5 text-[#0B57D0] shrink-0" />
             <span className={sidebarCollapsed ? "md:hidden" : ""}>Lihat Storefront</span>
             {renderRailTooltip("Lihat Storefront")}
-          </a>
+          </Link>
 
           {/* Authenticated Staff Profile -> Opens Dedicated Settings Tab */}
           <div className="relative pt-1">
@@ -1120,16 +1120,15 @@ export function AdminDashboardView({
 
               {/* Drawer Sticky Footer */}
               <div className="pt-3 border-t border-slate-100 space-y-2 shrink-0">
-                <a
+                <Link
                   href="/"
-                  target="_blank"
-                  rel="noreferrer"
+                  prefetch={true}
                   onClick={() => setMobileDrawerOpen(false)}
                   className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                   <span>Lihat Storefront</span>
-                </a>
+                </Link>
                 <button
                   type="button"
                   onClick={() => {
@@ -1231,7 +1230,9 @@ export function AdminDashboardView({
               className={activeTab === "overview" ? "block" : "hidden"}
               aria-hidden={activeTab !== "overview"}
             >
-              <OwnerOverviewView embedded />
+              <Suspense fallback={<AdminPanelSkeleton />}>
+                <OwnerOverviewView embedded />
+              </Suspense>
             </div>
           )}
 
@@ -1241,7 +1242,9 @@ export function AdminDashboardView({
                 className={activeTab === "accounting" ? "block" : "hidden"}
                 aria-hidden={activeTab !== "accounting"}
               >
-                <AccountingWorkspacePanel onDataChanged={triggerAccountingRefresh} />
+                <Suspense fallback={<AdminPanelSkeleton />}>
+                  <AccountingWorkspacePanel onDataChanged={triggerAccountingRefresh} />
+                </Suspense>
               </div>
             )}
 
@@ -1250,7 +1253,9 @@ export function AdminDashboardView({
               className={activeTab === "reports" ? "block" : "hidden"}
               aria-hidden={activeTab !== "reports"}
             >
-              <FinancialReportsSakEmkmPanel refreshSignal={accountingRefreshSignal} />
+              <Suspense fallback={<AdminPanelSkeleton />}>
+                <FinancialReportsSakEmkmPanel refreshSignal={accountingRefreshSignal} />
+              </Suspense>
             </div>
           )}
 
@@ -1262,9 +1267,11 @@ export function AdminDashboardView({
                 }
                 aria-hidden={activeTab !== "transaction-history"}
               >
-                <TransactionHistoryReportPanel
-                  refreshSignal={accountingRefreshSignal}
-                />
+                <Suspense fallback={<AdminPanelSkeleton />}>
+                  <TransactionHistoryReportPanel
+                    refreshSignal={accountingRefreshSignal}
+                  />
+                </Suspense>
               </div>
             )}
 
@@ -1283,7 +1290,9 @@ export function AdminDashboardView({
                 className={activeTab === "security-logs" ? "block" : "hidden"}
                 aria-hidden={activeTab !== "security-logs"}
               >
-                <SecurityLogsView initialUser={effectiveUser} />
+                <Suspense fallback={<AdminPanelSkeleton />}>
+                  <SecurityLogsView initialUser={effectiveUser} />
+                </Suspense>
               </div>
             )}
 

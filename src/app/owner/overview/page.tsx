@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { AdminDashboardView } from "@/components/admin/AdminDashboardView";
 
@@ -12,5 +13,11 @@ export const metadata: Metadata = {
 
 export default async function OwnerOverviewPage() {
   const user = await getAuthenticatedUser("staff");
+  if (!user) {
+    redirect("/staff/login?next=/owner/overview");
+  }
+  if (user.role !== "super_admin" && user.role !== "accounting_staff") {
+    redirect("/admin");
+  }
   return <AdminDashboardView initialTab="overview" initialUser={user} />;
 }

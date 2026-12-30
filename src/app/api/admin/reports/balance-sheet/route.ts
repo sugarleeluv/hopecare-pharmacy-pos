@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
         where: {
           journalEntry: {
             ...(branchId ? { branchId } : {}),
+            status: { in: ["POSTED", "REVERSED"] },
             date: { lte: asOf },
           },
         },
@@ -51,22 +52,21 @@ export async function GET(request: NextRequest) {
 
     for (const acc of accounts) {
       const s = sumByAccountId.get(acc.id) ?? { debit: 0, credit: 0 };
-      const normalAmt =
-        acc.normalBalance === "DEBIT" ? s.debit - s.credit : s.credit - s.debit;
 
-      if (acc.category === "ASSET") {
+      if (acc.category === "ASET" || acc.category === "ASSET") {
         assets.push({ code: acc.code, name: acc.name, balance: s.debit - s.credit });
-      } else if (acc.category === "LIABILITY") {
+      } else if (acc.category === "KEWAJIBAN" || acc.category === "LIABILITY") {
         liabilities.push({ code: acc.code, name: acc.name, balance: s.credit - s.debit });
-      } else if (acc.category === "EQUITY") {
+      } else if (acc.category === "EKUITAS" || acc.category === "EQUITY") {
+        // Contra equity (e.g. 3-102 Prive) yields negative balance in credit - debit and subtracts cleanly
         equityAccounts.push({ code: acc.code, name: acc.name, balance: s.credit - s.debit });
-      } else if (acc.category === "REVENUE") {
-        // Note: 4-102 and 4-103 are contra-revenue (DEBIT normal) so s.credit - s.debit automatically subtracts them
+      } else if (acc.category === "PENDAPATAN" || acc.category === "REVENUE") {
+        // Contra-revenue (4-102, 4-103) yields negative in credit - debit and subtracts automatically
         cumulativeRevenue += s.credit - s.debit;
-      } else if (acc.category === "COGS") {
-        cumulativeCogs += normalAmt;
-      } else if (acc.category === "EXPENSE") {
-        cumulativeExpense += normalAmt;
+      } else if (acc.category === "COGS" || acc.code === "5-101") {
+        cumulativeCogs += s.debit - s.credit;
+      } else if (acc.category === "BEBAN" || acc.category === "EXPENSE") {
+        cumulativeExpense += s.debit - s.credit;
       }
     }
 

@@ -214,6 +214,7 @@ export function StorefrontView({}: StorefrontViewProps) {
                 <div className="flex flex-wrap items-center gap-3">
                   <Link
                     href="/login"
+                    prefetch={true}
                     className="group min-h-[44px] px-6 rounded-full bg-white hover:bg-slate-100 active:scale-[0.98] text-[#0F172A] font-bold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
                   >
                     <span>Masuk</span>
@@ -225,6 +226,7 @@ export function StorefrontView({}: StorefrontViewProps) {
 
                   <Link
                     href="/katalog"
+                    prefetch={true}
                     className="group min-h-[44px] px-6 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/35 active:scale-[0.98] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
                   >
                     <span>Belanja Obat</span>
@@ -293,6 +295,7 @@ export function StorefrontView({}: StorefrontViewProps) {
                 return (
                   <Link
                     key={card.id}
+                    prefetch={true}
                     href={
                       user?.role === "customer"
                         ? "/panduan-resep"
@@ -322,6 +325,7 @@ export function StorefrontView({}: StorefrontViewProps) {
                 <Link
                   key={card.id}
                   href={card.href ?? "/katalog"}
+                  prefetch={true}
                   className="group block w-full rounded-2xl"
                 >
                   {innerContent}

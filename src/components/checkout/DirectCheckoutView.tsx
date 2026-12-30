@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR } from "@/lib/format";
+import { evaluatePromoCode } from "@/lib/promo";
 import {
   calculateGoSendShippingFee,
   isFreeShippingEligible,
@@ -111,6 +112,7 @@ export function DirectCheckoutView({
     cart,
     cartCount,
     cartSubtotal,
+    appliedPromoCode,
     setIsCartOpen,
     updateCartQty,
     removeFromCart,
@@ -149,6 +151,7 @@ export function DirectCheckoutView({
 
   const [clinicalNotes, setClinicalNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [invoice, setInvoice] = useState<CompletedInvoice | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
@@ -412,7 +415,12 @@ export function DirectCheckoutView({
     deliveryMethod === "GOSEND"
       ? calculateGoSendShippingFee(cartSubtotal, gosendFlatFee)
       : 0;
-  const grandTotal = cartSubtotal + shippingFee;
+  const appliedPromo =
+    appliedPromoCode && cartSubtotal > 0
+      ? evaluatePromoCode(appliedPromoCode, cartSubtotal).promo ?? null
+      : null;
+  const promoDiscount = appliedPromo ? Math.min(appliedPromo.discount, cartSubtotal) : 0;
+  const grandTotal = Math.max(0, cartSubtotal - promoDiscount) + shippingFee;
   const needsAddress = deliveryMethod === "GOSEND" && !address;
   const isPayDisabled = submitting || cart.length === 0 || needsAddress;
 
@@ -420,12 +428,13 @@ export function DirectCheckoutView({
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeBranch || isPayDisabled) return;
+    if (!activeBranch || isPayDisabled || submittingRef.current) return;
 
     const finalCustomerName =
       address?.namaPenerima || user?.name || "Pasien HopeCare";
     const finalCustomerPhone = address?.noWa || user?.phone || "-";
 
+    submittingRef.current = true;
     setSubmitError(null);
     setSubmitting(true);
     try {
@@ -436,6 +445,7 @@ export function DirectCheckoutView({
           branchId: activeBranch.id,
           consultationId:
             cart.find((ci) => ci.consultationId)?.consultationId ?? null,
+          promoCode: appliedPromo?.code ?? null,
           customerName: finalCustomerName,
           customerPhone: finalCustomerPhone,
           shippingAddress:
@@ -489,6 +499,7 @@ export function DirectCheckoutView({
       setSubmitError(connErr);
       showToast(connErr, "error");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -862,7 +873,7 @@ export function DirectCheckoutView({
                   value={clinicalNotes}
                   onChange={(e) => setClinicalNotes(e.target.value)}
                   placeholder="Opsional: riwayat alergi obat, sertakan sendok takar..."
-                  className="w-full rounded-xl bg-[#F8FAFC] dark:bg-white/5 border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] focus:bg-white dark:focus:bg-[#0A0F1C] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0 transition-colors resize-none"
+                  className="w-full rounded-xl bg-[#F8FAFC] dark:bg-white/5 border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] focus:bg-white dark:focus:bg-[#0A0F1C] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0 transition-colors resize-none"
                 />
               </section>
 
@@ -977,6 +988,14 @@ export function DirectCheckoutView({
                       {formatIDR(cartSubtotal)}
                     </span>
                   </div>
+                  {appliedPromo && promoDiscount > 0 && (
+                    <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
+                      <span>Diskon Promo ({appliedPromo.code})</span>
+                      <span className="font-semibold tabular-nums whitespace-nowrap">
+                        -{formatIDR(promoDiscount)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
                     <span>
                       Ongkos Kirim (
@@ -1156,7 +1175,7 @@ export function DirectCheckoutView({
                   value={draftLabel}
                   onChange={(e) => setDraftLabel(e.target.value)}
                   placeholder="Contoh: Rumah, Kos, Kantor"
-                  className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
                 />
               </div>
 
@@ -1172,7 +1191,7 @@ export function DirectCheckoutView({
                     value={draftName}
                     onChange={(e) => setDraftName(e.target.value)}
                     placeholder="Contoh: Eka Aprilia"
-                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
                   />
                 </div>
 
@@ -1186,7 +1205,7 @@ export function DirectCheckoutView({
                     value={draftPhone}
                     onChange={(e) => setDraftPhone(e.target.value)}
                     placeholder="0812-3456-7890"
-                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
                   />
                 </div>
               </div>
@@ -1202,7 +1221,7 @@ export function DirectCheckoutView({
                   value={draftJalan}
                   onChange={(e) => setDraftJalan(e.target.value)}
                   placeholder="Contoh: Jl. Prof. Soedarto No. 12, Tembalang"
-                  className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
                 />
               </div>
 
@@ -1217,7 +1236,7 @@ export function DirectCheckoutView({
                     value={draftRtRw}
                     onChange={(e) => setDraftRtRw(e.target.value)}
                     placeholder="Contoh: 003 / 005"
-                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
                   />
                 </div>
 
@@ -1231,7 +1250,7 @@ export function DirectCheckoutView({
                     value={draftKodePos}
                     onChange={(e) => setDraftKodePos(e.target.value)}
                     placeholder="50275"
-                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0 tabular-nums"
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0 tabular-nums"
                   />
                 </div>
               </div>
@@ -1248,7 +1267,7 @@ export function DirectCheckoutView({
                     value={draftKecamatan}
                     onChange={(e) => setDraftKecamatan(e.target.value)}
                     placeholder="Tembalang"
-                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
                   />
                 </div>
 
@@ -1262,7 +1281,7 @@ export function DirectCheckoutView({
                     value={draftKota}
                     onChange={(e) => setDraftKota(e.target.value)}
                     placeholder="Kota Semarang"
-                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                    className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
                   />
                 </div>
               </div>
@@ -1278,7 +1297,7 @@ export function DirectCheckoutView({
                   value={draftProvinsi}
                   onChange={(e) => setDraftProvinsi(e.target.value)}
                   placeholder="Jawa Tengah"
-                  className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
                 />
               </div>
 
@@ -1292,13 +1311,13 @@ export function DirectCheckoutView({
                   value={draftPatokan}
                   onChange={(e) => setDraftPatokan(e.target.value)}
                   placeholder="Contoh: Gerbang putih dekat minimarket"
-                  className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0A0F1C] px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-[#0B57D0] !outline-none focus:!outline-none focus-visible:!outline-none focus:ring-0"
                 />
               </div>
             </div>
 
             {/* Sticky Footer */}
-            <div className="border-t border-slate-100 dark:border-white/10 px-5 py-3.5 flex justify-end gap-2.5 shrink-0 bg-white dark:bg-[#11192B]">
+            <div className="border-t border-slate-100 dark:border-white/10 px-5 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] flex justify-end gap-2.5 shrink-0 bg-white dark:bg-[#11192B]">
               <button
                 type="button"
                 onClick={() => setAddressModalOpen(false)}

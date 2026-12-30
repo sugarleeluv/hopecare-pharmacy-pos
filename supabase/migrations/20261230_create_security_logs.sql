@@ -53,13 +53,28 @@ create policy "security_logs_select_super_admin"
     )
   );
 
--- INSERT: Diizinkan untuk authenticated users (dan service_role otomatis bypass RLS)
+-- INSERT: Hanya staf internal terautentikasi (service_role otomatis bypass RLS)
 drop policy if exists "security_logs_insert_authenticated" on public.security_logs;
 create policy "security_logs_insert_authenticated"
   on public.security_logs
   for insert
   to authenticated
-  with check (true);
+  with check (
+    coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') in (
+      'Super Admin', 'Owner', 'super_admin', 'accounting_staff', 'pharmacist', 'cashier_admin'
+    )
+    or coalesce(auth.jwt() -> 'user_metadata' ->> 'role', '') in (
+      'Super Admin', 'Owner', 'super_admin', 'accounting_staff', 'pharmacist', 'cashier_admin'
+    )
+    or exists (
+      select 1
+      from public.users u
+      where u.id::text = auth.uid()::text
+        and u.role in (
+          'Super Admin', 'Owner', 'super_admin', 'accounting_staff', 'pharmacist', 'cashier_admin'
+        )
+    )
+  );
 
 -- APPEND-ONLY: Larang UPDATE & DELETE demi integritas audit
 drop policy if exists "security_logs_no_update" on public.security_logs;

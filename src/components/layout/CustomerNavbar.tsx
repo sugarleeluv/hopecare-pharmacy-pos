@@ -39,6 +39,8 @@ export function CustomerNavbar() {
     user,
     logout,
     branches,
+    loadingBranches,
+    refreshBranches,
     activeBranchId,
     setActiveBranchId,
     cartCount,
@@ -92,6 +94,11 @@ export function CustomerNavbar() {
   }, []);
 
   const customerUser = user?.role === "customer" ? user : null;
+  const [avatarError, setAvatarError] = useState(false);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [customerUser?.avatarUrl]);
   const loginHref =
     pathname &&
     pathname !== "/" &&
@@ -235,28 +242,50 @@ export function CustomerNavbar() {
           {/* RIGHT: Branch Selector + Cart Button + Profile / "Masuk" */}
           <div className="flex items-center gap-2 shrink-0">
             {/* Branch selector */}
-            <div className="hidden sm:flex items-center gap-1.5 pl-3 pr-2 h-9 rounded-full border border-slate-200/80 dark:border-white/15 bg-white dark:bg-[#11192B] text-xs focus-within:border-[#0B57D0] transition-colors">
-              <MapPin
-                className="w-3.5 h-3.5 text-[#0B57D0] dark:text-blue-400 shrink-0"
-                aria-hidden="true"
-              />
-              <select
-                aria-label="Pilih Cabang HopeCare"
-                value={activeBranchId}
-                onChange={(e) => setActiveBranchId(e.target.value)}
-                className="bg-transparent text-slate-800 dark:text-slate-100 font-semibold text-xs !outline-none cursor-pointer pr-1"
+            {branches.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => void refreshBranches()}
+                className="hidden sm:flex items-center gap-1.5 px-3 h-9 rounded-full border border-slate-200/80 dark:border-white/15 bg-white dark:bg-[#11192B] hover:border-[#0B57D0]/40 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer transition-colors"
               >
-                {branches.map((b) => (
-                  <option
-                    key={b.id}
-                    value={b.id}
-                    className="bg-white text-[#0F172A] dark:bg-[#11192B] dark:text-[#F1F5F9]"
-                  >
-                    {b.shortName}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <MapPin
+                  className="w-3.5 h-3.5 text-[#0B57D0] dark:text-blue-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{loadingBranches ? "Memuat..." : "Muat Cabang"}</span>
+                <ChevronDown
+                  className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                  aria-hidden="true"
+                />
+              </button>
+            ) : (
+              <div className="relative hidden sm:flex items-center h-9 rounded-full border border-slate-200/80 dark:border-white/15 bg-white dark:bg-[#11192B] hover:border-[#0B57D0]/40 text-xs focus-within:border-[#0B57D0] transition-colors">
+                <MapPin
+                  className="pointer-events-none absolute left-3 w-3.5 h-3.5 text-[#0B57D0] dark:text-blue-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <select
+                  aria-label="Pilih Cabang HopeCare"
+                  value={activeBranchId}
+                  onChange={(e) => setActiveBranchId(e.target.value)}
+                  className="appearance-none bg-transparent text-slate-800 dark:text-slate-100 font-semibold text-xs !outline-none cursor-pointer h-full pl-8 pr-7"
+                >
+                  {branches.map((b) => (
+                    <option
+                      key={b.id}
+                      value={b.id}
+                      className="bg-white text-[#0F172A] dark:bg-[#11192B] dark:text-[#F1F5F9]"
+                    >
+                      {b.shortName}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-2.5 w-3.5 h-3.5 text-slate-400 shrink-0"
+                  aria-hidden="true"
+                />
+              </div>
+            )}
 
             {/* Desktop subtle Install App button */}
             <StorefrontNavbarInstallButton />
@@ -293,15 +322,16 @@ export function CustomerNavbar() {
                   onClick={() => setAccountOpen((prev) => !prev)}
                   aria-expanded={accountOpen}
                   aria-label={`Menu akun ${customerUser.name}`}
-                  className="flex items-center gap-2 h-9 pl-1.5 pr-3 rounded-full border border-slate-200/80 dark:border-white/15 bg-white dark:bg-[#11192B] hover:border-[#0B57D0]/40 hover:bg-blue-50/50 dark:hover:bg-white/10 text-slate-800 dark:text-slate-100 transition-colors duration-150"
+                  className="flex items-center gap-2 h-9 pl-1 pr-3 rounded-full border border-slate-200/80 dark:border-white/15 bg-white dark:bg-[#11192B] hover:border-[#0B57D0]/40 hover:bg-blue-50/50 dark:hover:bg-white/10 text-slate-800 dark:text-slate-100 transition-colors duration-150"
                 >
-                  <span className="w-6 h-6 rounded-full bg-[#0B57D0] text-white flex items-center justify-center font-bold text-[10px] overflow-hidden shrink-0">
-                    {customerUser.avatarUrl ? (
+                  <span className="w-7 h-7 rounded-full bg-[#0B57D0] text-white flex items-center justify-center font-bold text-[10px] overflow-hidden shrink-0">
+                    {customerUser.avatarUrl && !avatarError ? (
                       <img
                         src={customerUser.avatarUrl}
                         alt={customerUser.name}
                         className="w-full h-full object-cover"
                         referrerPolicy="no-referrer"
+                        onError={() => setAvatarError(true)}
                       />
                     ) : (
                       initials
@@ -320,13 +350,28 @@ export function CustomerNavbar() {
 
                 {accountOpen && (
                   <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-[var(--surface-card)] border border-black/[0.08] dark:border-white/[0.12] shadow-xl py-2 z-50">
-                    <div className="px-4 py-2.5 border-b border-black/[0.06] dark:border-white/[0.08]">
-                      <p className="text-xs font-bold text-[var(--text-primary)] truncate">
-                        {customerUser.name}
-                      </p>
-                      <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                        {customerUser.email}
-                      </p>
+                    <div className="px-4 py-2.5 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center gap-2.5">
+                      <span className="w-8 h-8 rounded-full bg-[#0B57D0] text-white flex items-center justify-center font-bold text-[11px] overflow-hidden shrink-0">
+                        {customerUser.avatarUrl && !avatarError ? (
+                          <img
+                            src={customerUser.avatarUrl}
+                            alt={customerUser.name}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                            onError={() => setAvatarError(true)}
+                          />
+                        ) : (
+                          initials
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                          {customerUser.name}
+                        </p>
+                        <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                          {customerUser.email}
+                        </p>
+                      </div>
                     </div>
 
                     <div className="py-1">
@@ -412,15 +457,26 @@ export function CustomerNavbar() {
                 onChange={(e) => setActiveBranchId(e.target.value)}
                 className="w-full bg-transparent text-[var(--text-primary)] font-semibold focus:outline-none"
               >
-                {branches.map((b) => (
+                {branches.length === 0 ? (
                   <option
-                    key={b.id}
-                    value={b.id}
+                    value=""
                     className="bg-white text-[#0F172A] dark:bg-[#11192B] dark:text-[#F1F5F9]"
                   >
-                    {b.shortName}
+                    {loadingBranches
+                      ? "Memuat cabang..."
+                      : "Cabang belum tersedia"}
                   </option>
-                ))}
+                ) : (
+                  branches.map((b) => (
+                    <option
+                      key={b.id}
+                      value={b.id}
+                      className="bg-white text-[#0F172A] dark:bg-[#11192B] dark:text-[#F1F5F9]"
+                    >
+                      {b.shortName}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 

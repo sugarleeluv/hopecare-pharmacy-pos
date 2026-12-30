@@ -5,6 +5,33 @@ import { createRouteSupabaseClient } from "@/lib/supabase/server";
 import { syncSupabaseUserToPrisma } from "@/lib/supabase/sync-user";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/lib/session-token";
 
+const OAUTH_CTX_COOKIE_NAME = "hopecare_oauth_ctx";
+
+function readOAuthContext(request: NextRequest): {
+  mode?: "login" | "register";
+  next?: string;
+} {
+  const raw = request.cookies.get(OAUTH_CTX_COOKIE_NAME)?.value;
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(decodeURIComponent(raw)) as {
+      mode?: unknown;
+      next?: unknown;
+    };
+    return {
+      mode:
+        parsed.mode === "register"
+          ? "register"
+          : parsed.mode === "login"
+            ? "login"
+            : undefined,
+      next: typeof parsed.next === "string" ? parsed.next : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 function getRedirectBase(request: NextRequest): string {
   const { origin } = new URL(request.url);
   const isLocalEnv = process.env.NODE_ENV === "development";
@@ -36,6 +63,12 @@ function buildErrorRedirect(
     path: "/",
     maxAge: 0,
   });
+  response.cookies.set(OAUTH_CTX_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
   return response;
 }
 
@@ -45,9 +78,14 @@ export async function GET(request: NextRequest) {
 
   const code = searchParams.get("code");
   const oauthError = searchParams.get("error");
+  const oauthCtx = readOAuthContext(request);
+  const rawMode = searchParams.get("mode") ?? oauthCtx.mode;
   const mode: "login" | "register" =
-    searchParams.get("mode") === "register" ? "register" : "login";
-  const next = sanitizeCallbackUrl(searchParams.get("next"), "/");
+    rawMode === "register" ? "register" : "login";
+  const next = sanitizeCallbackUrl(
+    searchParams.get("next") ?? oauthCtx.next,
+    "/"
+  );
 
   if (oauthError) {
     const errDesc = searchParams.get("error_description") ?? "";
@@ -126,6 +164,13 @@ export async function GET(request: NextRequest) {
       secure: process.env.NODE_ENV === "production",
       path: "/",
       maxAge: 60 * 60 * 12,
+    });
+
+    response.cookies.set(OAUTH_CTX_COOKIE_NAME, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 0,
     });
 
     return response;

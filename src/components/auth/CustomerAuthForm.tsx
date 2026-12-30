@@ -155,11 +155,11 @@ export function CustomerAuthForm({
     setGoogleLoading(true);
     try {
       const supabase = createBrowserSupabaseClient();
-      const callbackParams = new URLSearchParams({ mode });
-      if (safeCallbackUrl !== "/") {
-        callbackParams.set("next", safeCallbackUrl);
-      }
-      const redirectTo = `${window.location.origin}/auth/callback?${callbackParams.toString()}`;
+      const oauthCtx = encodeURIComponent(
+        JSON.stringify({ mode, next: safeCallbackUrl })
+      );
+      document.cookie = `hopecare_oauth_ctx=${oauthCtx}; Path=/; Max-Age=600; SameSite=Lax`;
+      const redirectTo = `${window.location.origin}/auth/callback`;
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {

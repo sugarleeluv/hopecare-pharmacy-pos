@@ -22,6 +22,12 @@ async function getStaffSession(request: NextRequest) {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  if (pathname === "/" && request.nextUrl.searchParams.has("code")) {
+    const callbackUrl = new URL("/auth/callback", request.url);
+    callbackUrl.search = request.nextUrl.search;
+    return NextResponse.redirect(callbackUrl);
+  }
+
   // Protect report routes (/admin/reports, /laporan) -> redirect unauthenticated users to /login?callbackUrl=...
   if (isReportRoute(pathname)) {
     const staffSession = await getStaffSession(request);
@@ -103,6 +109,7 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/",
     "/admin/:path*",
     "/laporan/:path*",
     "/log-keamanan/:path*",

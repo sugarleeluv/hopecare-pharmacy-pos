@@ -43,10 +43,6 @@ export async function GET(request: NextRequest) {
     const { supabase, applyCookies } = createRouteSupabaseClient(request);
 
     const redirectToUrl = new URL("/auth/callback", origin);
-    redirectToUrl.searchParams.set("mode", mode);
-    if (callbackUrl !== "/") {
-      redirectToUrl.searchParams.set("next", callbackUrl);
-    }
 
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
@@ -79,7 +75,19 @@ export async function GET(request: NextRequest) {
     }
 
     // Forward PKCE code verifier cookies on the redirect to Supabase Auth
-    return applyCookies(NextResponse.redirect(data.url));
+    const redirectResponse = applyCookies(NextResponse.redirect(data.url));
+    redirectResponse.cookies.set(
+      "hopecare_oauth_ctx",
+      encodeURIComponent(JSON.stringify({ mode, next: callbackUrl })),
+      {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 600,
+      }
+    );
+    return redirectResponse;
   } catch (error) {
     console.error("GET /api/auth/google error:", error);
     const fallbackUrl = new URL(`/${mode}`, origin);

@@ -205,86 +205,124 @@ export function PosCashierPanel({
   );
   const [labelsTx, setLabelsTx] = useState<TransactionDTO | null>(null);
 
-  const loadWebQueue = useCallback(async () => {
-    if (!activeBranch) return;
-    setLoadingQueue(true);
-    try {
-      const res = await fetch(
-        `/api/transactions?branchId=${encodeURIComponent(activeBranch.id)}&channel=web_online`,
-        { cache: "no-store" }
-      );
-      if (!res.ok) return;
-      const data = await res.json();
-      const all: TransactionDTO[] = data.transactions || [];
-      setWebOrders(all);
-      const activeCount = all.filter(
-        (t) =>
-          t.status !== "completed" &&
-          t.status !== "COMPLETED" &&
-          t.status !== "cancelled"
-      ).length;
-      onWebQueueCountChange?.(activeCount);
-    } catch (err) {
-      console.error("Failed loading web queue", err);
-    } finally {
-      setLoadingQueue(false);
-    }
-  }, [activeBranch, onWebQueueCountChange]);
+  const loadWebQueue = useCallback(
+    async (options?: { signal?: AbortSignal; silent?: boolean }) => {
+      if (!activeBranch) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (!options?.silent) setLoadingQueue(true);
+      try {
+        const res = await fetch(
+          `/api/transactions?branchId=${encodeURIComponent(activeBranch.id)}&channel=web_online`,
+          { cache: "no-store", signal: options?.signal }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        const all: TransactionDTO[] = data.transactions || [];
+        setWebOrders(all);
+        const activeCount = all.filter(
+          (t) =>
+            t.status !== "completed" &&
+            t.status !== "COMPLETED" &&
+            t.status !== "cancelled"
+        ).length;
+        onWebQueueCountChange?.(activeCount);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (!options?.silent) {
+          console.warn(
+            "Gagal memuat antrean web (koneksi terputus sementara):",
+            err instanceof Error ? err.message : err
+          );
+        }
+      } finally {
+        if (!options?.silent) setLoadingQueue(false);
+      }
+    },
+    [activeBranch, onWebQueueCountChange]
+  );
 
-  const loadPosOrders = useCallback(async () => {
-    if (!activeBranch) return;
-    setLoadingPosOrders(true);
-    try {
-      const res = await fetch(
-        `/api/transactions?branchId=${encodeURIComponent(activeBranch.id)}&channel=pos_offline`,
-        { cache: "no-store" }
-      );
-      if (!res.ok) return;
-      const data = await res.json();
-      setPosOrders(data.transactions || []);
-    } catch (err) {
-      console.error("Failed loading POS orders", err);
-    } finally {
-      setLoadingPosOrders(false);
-    }
-  }, [activeBranch]);
+  const loadPosOrders = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!activeBranch) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      setLoadingPosOrders(true);
+      try {
+        const res = await fetch(
+          `/api/transactions?branchId=${encodeURIComponent(activeBranch.id)}&channel=pos_offline`,
+          { cache: "no-store", signal }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        setPosOrders(data.transactions || []);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        console.warn(
+          "Gagal memuat transaksi POS (koneksi terputus sementara):",
+          err instanceof Error ? err.message : err
+        );
+      } finally {
+        setLoadingPosOrders(false);
+      }
+    },
+    [activeBranch]
+  );
 
-  const loadShift = useCallback(async () => {
-    if (!activeBranch) return;
-    setLoadingShift(true);
-    try {
-      const res = await fetch(
-        `/api/admin/shifts?branchId=${encodeURIComponent(activeBranch.id)}`,
-        { cache: "no-store" }
-      );
-      if (!res.ok) return;
-      const data = await res.json();
-      setActiveShift(data.activeShift ?? null);
-      setShiftBreakdown(data.activeBreakdown ?? data.activeShift?.breakdown ?? null);
-    } catch (err) {
-      console.error("Failed loading cashier shift", err);
-    } finally {
-      setLoadingShift(false);
-    }
-  }, [activeBranch]);
+  const loadShift = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!activeBranch) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      setLoadingShift(true);
+      try {
+        const res = await fetch(
+          `/api/admin/shifts?branchId=${encodeURIComponent(activeBranch.id)}`,
+          { cache: "no-store", signal }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        setActiveShift(data.activeShift ?? null);
+        setShiftBreakdown(data.activeBreakdown ?? data.activeShift?.breakdown ?? null);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        console.warn(
+          "Gagal memuat shift kasir (koneksi terputus sementara):",
+          err instanceof Error ? err.message : err
+        );
+      } finally {
+        setLoadingShift(false);
+      }
+    },
+    [activeBranch]
+  );
 
   useEffect(() => {
-    loadWebQueue();
-    loadPosOrders();
-    loadShift();
+    const controller = new AbortController();
+    loadWebQueue({ signal: controller.signal });
+    loadPosOrders(controller.signal);
+    loadShift(controller.signal);
     setPosCart([]);
     setResumedTxId(null);
     setSelectedMember(null);
     setRedeemPointsInput("");
+    return () => controller.abort();
   }, [loadWebQueue, loadPosOrders, loadShift]);
 
   // Light 15s polling for new incoming web orders
   useEffect(() => {
     if (!activeBranch) return;
+    const controller = new AbortController();
     const timer = setInterval(() => {
-      loadWebQueue();
+      if (
+        (typeof document !== "undefined" && document.visibilityState === "hidden") ||
+        (typeof navigator !== "undefined" && navigator.onLine === false)
+      ) {
+        return;
+      }
+      loadWebQueue({ signal: controller.signal, silent: true });
     }, 15000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
   }, [activeBranch, loadWebQueue]);
 
   // Member search debounce
@@ -294,20 +332,31 @@ export function PosCashierPanel({
       setMemberResults([]);
       return;
     }
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setSearchingMembers(true);
       try {
         const res = await fetch(`/api/admin/members?q=${encodeURIComponent(q)}`, {
           cache: "no-store",
+          signal: controller.signal,
         });
         if (!res.ok) return;
         const data = await res.json();
         setMemberResults(data.members || []);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        console.warn(
+          "Gagal mencari member (koneksi terputus sementara):",
+          err instanceof Error ? err.message : err
+        );
       } finally {
         setSearchingMembers(false);
       }
     }, 250);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [memberQuery]);
 
   const activeQueue = useMemo(
@@ -945,7 +994,7 @@ export function PosCashierPanel({
                 </span>
                 <button
                   type="button"
-                  onClick={loadWebQueue}
+                  onClick={() => void loadWebQueue()}
                   className="p-1.5 rounded-lg bg-[#F8FAFC] hover:bg-slate-200/70 text-[#0B57D0] transition cursor-pointer"
                   title="Muat ulang antrean"
                 >
@@ -1783,7 +1832,7 @@ export function PosCashierPanel({
             </div>
             <button
               type="button"
-              onClick={loadPosOrders}
+              onClick={() => void loadPosOrders()}
               className="p-2 rounded-xl bg-[#F8FAFC] text-[#0B57D0]"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingPosOrders ? "animate-spin" : ""}`} />
@@ -1909,7 +1958,7 @@ export function PosCashierPanel({
               </span>
               <button
                 type="button"
-                onClick={loadPosOrders}
+                onClick={() => void loadPosOrders()}
                 title="Refresh riwayat POS"
                 className="p-2 rounded-xl bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 text-[#0B57D0] transition cursor-pointer"
               >

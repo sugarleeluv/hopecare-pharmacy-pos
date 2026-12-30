@@ -328,32 +328,71 @@ export async function requireRoles(
     });
 
   let dbUser: Awaited<ReturnType<typeof queryDbUser>> | null = null;
+  let prismaFailed = false;
   try {
     dbUser = await queryDbUser();
   } catch (err) {
-    if (!isTransientDbConnectionError(err)) {
+    if (isTransientDbConnectionError(err)) {
+      await new Promise((r) => setTimeout(r, 250));
+      try {
+        dbUser = await queryDbUser();
+      } catch (retryErr) {
+        prismaFailed = true;
+        console.error("[auth] requireRoles DB retry error:", retryErr);
+      }
+    } else {
+      prismaFailed = true;
       console.error("[auth] requireRoles DB error:", err);
-      return {
-        session: null,
-        errorResponse: NextResponse.json(
-          { error: "Gagal memverifikasi status keamanan sesi di server." },
-          { status: 503 }
-        ),
-      };
     }
-    await new Promise((r) => setTimeout(r, 250));
-    try {
-      dbUser = await queryDbUser();
-    } catch (retryErr) {
-      console.error("[auth] requireRoles DB retry error:", retryErr);
-      return {
-        session: null,
-        errorResponse: NextResponse.json(
-          { error: "Koneksi verifikasi sesi terputus. Silakan coba lagi." },
-          { status: 503 }
-        ),
-      };
+  }
+
+  if (prismaFailed) {
+    const sb = getSupabaseAdmin();
+    if (sb) {
+      try {
+        const { data: sbUser, error: sbErr } = await sb
+          .from("users")
+          .select("id, name, email, role, branch_id, is_active, token_version")
+          .eq("id", session.userId)
+          .maybeSingle<{
+            id: string;
+            name: string;
+            email: string;
+            role: string;
+            branch_id: string | null;
+            is_active: boolean;
+            token_version: number | null;
+          }>();
+        if (!sbErr) {
+          prismaFailed = false;
+          dbUser = sbUser
+            ? {
+                id: sbUser.id,
+                name: sbUser.name,
+                email: sbUser.email,
+                role: sbUser.role,
+                branchId: sbUser.branch_id,
+                isActive: sbUser.is_active,
+                tokenVersion: sbUser.token_version ?? 0,
+              }
+            : null;
+        } else {
+          console.error("[auth] requireRoles Supabase HTTPS fallback error:", sbErr.message);
+        }
+      } catch (fallbackErr) {
+        console.error("[auth] requireRoles Supabase HTTPS fallback exception:", fallbackErr);
+      }
     }
+  }
+
+  if (prismaFailed) {
+    return {
+      session: null,
+      errorResponse: NextResponse.json(
+        { error: "Gagal memverifikasi status keamanan sesi di server." },
+        { status: 503 }
+      ),
+    };
   }
 
   if (!dbUser || !dbUser.isActive) {

@@ -9,6 +9,7 @@ const closePeriodSchema = z.object({
   branchId: z.string().min(1),
   year: z.number().int().min(2020).max(2100),
   month: z.number().int().min(1).max(12),
+  action: z.enum(["close", "reopen"]).optional().default("close"),
 });
 
 function buildRecentMonthsWIB(count = 6): Array<{ year: number; month: number }> {
@@ -149,13 +150,56 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { branchId, year, month } = parsed.data;
+    const { branchId, year, month, action } = parsed.data;
     const branchErr = assertBranchAccess(session, branchId);
     if (branchErr) return branchErr;
 
     const branch = await prisma.branch.findUnique({ where: { id: branchId } });
     if (!branch) {
       return NextResponse.json({ error: "Cabang tidak ditemukan" }, { status: 404 });
+    }
+
+    if (action === "reopen") {
+      const period = await prisma.accountingPeriod.upsert({
+        where: {
+          year_month_branchId: { year, month, branchId },
+        },
+        update: {
+          status: "OPEN",
+          closedAt: null,
+          closedBy: null,
+          closedById: null,
+        },
+        create: {
+          year,
+          month,
+          branchId,
+          status: "OPEN",
+          closedAt: null,
+          closedBy: null,
+          closedById: null,
+        },
+      });
+
+      void recordSecurityLogServer(
+        {
+          module: "Keuangan",
+          action: `Membuka kembali Periode Akuntansi ${String(month).padStart(2, "0")}/${year} (${branch.shortName})`,
+          severity: "critical",
+          actorName: session.name,
+          actorRole: session.role,
+          userId: session.userId,
+          metadata: { branchId, year, month, periodId: period.id },
+        },
+        request
+      );
+
+      return NextResponse.json({
+        message: `Periode ${String(month).padStart(2, "0")}/${year} cabang ${
+          branch.shortName
+        } berhasil dibuka kembali (OPEN). Transaksi baru kini dapat diproses.`,
+        period,
+      });
     }
 
     const monthStartStr = `${year}-${String(month).padStart(2, "0")}-01`;

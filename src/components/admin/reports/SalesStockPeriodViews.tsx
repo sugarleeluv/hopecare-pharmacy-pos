@@ -581,6 +581,7 @@ export function PeriodsAndCorrectionView({
 }) {
   const [closingTarget, setClosingTarget] = useState<PeriodRowDTO | null>(null);
   const [submittingClose, setSubmittingClose] = useState(false);
+  const [reopeningKey, setReopeningKey] = useState<string | null>(null);
 
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [corrBranchId, setCorrBranchId] = useState(defaultBranchId);
@@ -628,6 +629,35 @@ export function PeriodsAndCorrectionView({
       showToast("Gagal menghubungi server penutupan periode", "error");
     } finally {
       setSubmittingClose(false);
+    }
+  };
+
+  const handleReopenPeriod = async (p: PeriodRowDTO) => {
+    const key = `${p.branchId}-${p.year}-${p.month}`;
+    if (reopeningKey) return;
+    setReopeningKey(key);
+    try {
+      const res = await fetch("/api/admin/periods", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branchId: p.branchId,
+          year: p.year,
+          month: p.month,
+          action: "reopen",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Gagal membuka kembali periode akuntansi", "error");
+        return;
+      }
+      showToast(data.message, "success");
+      onSuccess();
+    } catch {
+      showToast("Gagal menghubungi server pembukaan periode", "error");
+    } finally {
+      setReopeningKey(null);
     }
   };
 
@@ -766,9 +796,21 @@ export function PeriodsAndCorrectionView({
                           <span>Tutup Periode</span>
                         </Button>
                       ) : (
-                        <span className="text-[11px] text-[#64748B] italic">
-                          Koreksi via Jurnal Koreksi
-                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={reopeningKey === `${p.branchId}-${p.year}-${p.month}`}
+                          onClick={() => void handleReopenPeriod(p)}
+                          className="border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                        >
+                          <Unlock className="w-3 h-3" aria-hidden="true" />
+                          <span>
+                            {reopeningKey === `${p.branchId}-${p.year}-${p.month}`
+                              ? "Membuka..."
+                              : "Buka Kembali"}
+                          </span>
+                        </Button>
                       )}
                     </td>
                   </tr>

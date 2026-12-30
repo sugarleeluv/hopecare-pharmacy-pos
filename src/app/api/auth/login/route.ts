@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { setSessionCookie, verifyPassword } from "@/lib/auth";
 import { UserRole, canAccessReports, isStaffRole } from "@/lib/session-token";
 import { isReportRoute, sanitizeCallbackUrl } from "@/lib/callback-url";
@@ -8,6 +9,152 @@ import {
   AUDIT_ACCEPT_CH_HEADER,
   recordSecurityLogServer,
 } from "@/lib/security-log-server";
+
+interface LoginUserRecord {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  avatarUrl: string | null;
+  authProvider: string;
+  passwordHash: string | null;
+  isActive: boolean;
+  tokenVersion: number;
+  role: string;
+  branchId: string | null;
+  branch: { id: string; code: string; name: string; shortName: string } | null;
+}
+
+function isTransientDbError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: string; message?: string };
+  if (
+    e.code === "P1001" ||
+    e.code === "P1002" ||
+    e.code === "P1008" ||
+    e.code === "P1017" ||
+    e.code === "P2024"
+  ) {
+    return true;
+  }
+  const msg = (e.message || "").toLowerCase();
+  return (
+    msg.includes("can't reach database") ||
+    msg.includes("timed out fetching a new connection") ||
+    msg.includes("closed the connection") ||
+    msg.includes("econnreset") ||
+    msg.includes("prepared statement")
+  );
+}
+
+async function findLoginUser(
+  emailNormalized: string
+): Promise<LoginUserRecord | null> {
+  const queryPrisma = () =>
+    prisma.user.findUnique({
+      where: { email: emailNormalized },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        avatarUrl: true,
+        authProvider: true,
+        passwordHash: true,
+        isActive: true,
+        tokenVersion: true,
+        role: true,
+        branchId: true,
+        branch: { select: { id: true, code: true, name: true, shortName: true } },
+      },
+    });
+
+  let lastPrismaError: unknown = null;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      return await queryPrisma();
+    } catch (err) {
+      lastPrismaError = err;
+      if (attempt === 1 && isTransientDbError(err)) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
+      break;
+    }
+  }
+
+  console.warn(
+    "[POST /api/auth/login] Prisma failed, attempting Supabase HTTPS fallback:",
+    lastPrismaError instanceof Error ? lastPrismaError.message : lastPrismaError
+  );
+
+  const sb = getSupabaseAdmin();
+  if (!sb) throw lastPrismaError;
+
+  const { data: row, error: sbErr } = await sb
+    .from("users")
+    .select(
+      "id, name, email, phone, avatar_url, auth_provider, password_hash, is_active, token_version, role, branch_id"
+    )
+    .ilike("email", emailNormalized)
+    .maybeSingle<{
+      id: string;
+      name: string;
+      email: string;
+      phone: string | null;
+      avatar_url: string | null;
+      auth_provider: string;
+      password_hash: string | null;
+      is_active: boolean;
+      token_version: number | null;
+      role: string;
+      branch_id: string | null;
+    }>();
+
+  if (sbErr) {
+    console.error("[POST /api/auth/login] Supabase HTTPS fallback error:", sbErr.message);
+    throw lastPrismaError;
+  }
+
+  if (!row) return null;
+
+  let branch: LoginUserRecord["branch"] = null;
+  if (row.branch_id) {
+    const { data: bRow } = await sb
+      .from("branches")
+      .select("id, code, name, short_name")
+      .eq("id", row.branch_id)
+      .maybeSingle<{
+        id: string;
+        code: string;
+        name: string;
+        short_name: string;
+      }>();
+    if (bRow) {
+      branch = {
+        id: bRow.id,
+        code: bRow.code,
+        name: bRow.name,
+        shortName: bRow.short_name,
+      };
+    }
+  }
+
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    phone: row.phone,
+    avatarUrl: row.avatar_url,
+    authProvider: row.auth_provider,
+    passwordHash: row.password_hash,
+    isActive: row.is_active,
+    tokenVersion: row.token_version ?? 0,
+    role: row.role,
+    branchId: row.branch_id,
+    branch,
+  };
+}
 
 const AUDIT_HEADERS = { "Accept-CH": AUDIT_ACCEPT_CH_HEADER };
 
@@ -44,23 +191,7 @@ export async function POST(request: NextRequest) {
     }
 
     const emailNormalized = parsed.data.email.trim().toLowerCase();
-    const user = await prisma.user.findUnique({
-      where: { email: emailNormalized },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        avatarUrl: true,
-        authProvider: true,
-        passwordHash: true,
-        isActive: true,
-        tokenVersion: true,
-        role: true,
-        branchId: true,
-        branch: { select: { id: true, code: true, name: true, shortName: true } },
-      },
-    });
+    const user = await findLoginUser(emailNormalized);
 
     const clientContext = parsed.data.clientContext
       ? {
@@ -236,9 +367,33 @@ export async function POST(request: NextRequest) {
       { headers: AUDIT_HEADERS }
     );
   } catch (error) {
-    console.error("POST /api/auth/login error:", error);
+    const errObj =
+      error && typeof error === "object"
+        ? (error as { name?: string; code?: string; message?: string })
+        : {};
+    const errName = errObj.name ?? "";
+    const errCode = errObj.code ?? "";
+    const errMessage = errObj.message ?? "";
+    console.error("POST /api/auth/login error:", {
+      name: errName || "Error",
+      code: errCode || undefined,
+      message: errMessage || String(error),
+    });
+    if (errMessage.includes("AUTH_SECRET")) {
+      return NextResponse.json(
+        {
+          error:
+            "Konfigurasi AUTH_SECRET di server produksi belum diatur (minimal 16 karakter).",
+          code: "AUTH_SECRET_MISSING",
+        },
+        { status: 500 }
+      );
+    }
     return NextResponse.json(
-      { error: "Gagal memproses autentikasi" },
+      {
+        error: "Gagal memproses autentikasi",
+        code: errCode || errName || "AUTH_ERROR",
+      },
       { status: 500 }
     );
   }

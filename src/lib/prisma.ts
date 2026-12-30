@@ -1,7 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 
 function resolveDatasourceUrl(): string | undefined {
-  const raw = process.env.DATABASE_URL?.trim();
+  const raw =
+    process.env.DATABASE_URL?.trim() || process.env.DIRECT_URL?.trim();
   if (!raw) return undefined;
 
   // Strip accidental surrounding quotes from Dashboard env paste
@@ -10,12 +11,13 @@ function resolveDatasourceUrl(): string | undefined {
 
   try {
     const parsed = new URL(cleaned);
-    const isSupabasePooler =
-      parsed.hostname.includes("pooler.supabase.com") &&
-      (parsed.port === "6543" || !parsed.port);
+    const isSupabasePooler = parsed.hostname.includes("pooler.supabase.com");
 
     if (isSupabasePooler) {
-      if (!parsed.searchParams.has("pgbouncer")) {
+      if (
+        (parsed.port === "6543" || !parsed.port) &&
+        !parsed.searchParams.has("pgbouncer")
+      ) {
         parsed.searchParams.set("pgbouncer", "true");
       }
       if (

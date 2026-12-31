@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
         },
       },
       orderBy: { updatedAt: "desc" },
-      take: 50,
+      take: 100,
     });
 
     // Hydrate recommended product snapshots for messages (without leaking buyPriceHpp)

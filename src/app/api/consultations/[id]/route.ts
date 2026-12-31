@@ -23,6 +23,8 @@ const patchConsultationSchema = z.object({
     "request_discussion",
     "reject_rx",
     "upload_rx",
+    "archive",
+    "unarchive",
     "close",
   ]),
   productId: z.string().optional(),
@@ -122,6 +124,23 @@ export async function PATCH(
       actingStaffId = staffSession.userId;
     }
 
+    if (action === "archive" || action === "unarchive") {
+      const { session: staffSession, errorResponse } = await requireRoles([
+        "pharmacist",
+        "super_admin",
+      ]);
+      if (errorResponse) return errorResponse;
+      const branchErr = assertBranchAccess(staffSession, consultation.branchId);
+      if (branchErr) return branchErr;
+
+      const updated = await prisma.consultation.update({
+        where: { id },
+        data: { status: action === "archive" ? "archived" : "active" },
+        include: { branch: true, messages: { orderBy: { createdAt: "asc" } } },
+      });
+      return NextResponse.json({ consultation: updated });
+    }
+
     if (action === "escalate") {
       const pharmacist = await prisma.user.findFirst({
         where: { branchId: consultation.branchId, role: "pharmacist" },
@@ -195,6 +214,7 @@ export async function PATCH(
         data: {
           rxCode,
           mode: "pharmacist_live",
+          status: "active",
           prescriptionImageUrl: prescriptionImageUrl ?? consultation.prescriptionImageUrl,
           prescriptionNotes: prescriptionNotes ?? consultation.prescriptionNotes,
           prescriptionStatus: "PENDING_APPROVAL",

@@ -20,6 +20,11 @@ import {
   ZoomOut,
   RotateCw,
   Check,
+  Archive,
+  ArchiveRestore,
+  Phone,
+  Receipt,
+  AlertCircle,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR, formatFullDateTimeWIB } from "@/lib/format";
@@ -74,8 +79,17 @@ interface ConsultationDTO {
   shippingAddress?: string | null;
   shippingFee?: number;
   paymentMethod?: string;
+  createdAt?: string;
   updatedAt: string;
   messages: MessageDTO[];
+  transactions?: Array<{
+    id: string;
+    invoiceNumber: string;
+    status: string;
+    totalSales: number;
+    deliveryMethod: string;
+    paymentMethod: string;
+  }>;
 }
 
 interface PharmacistChatDeskProps {
@@ -93,6 +107,10 @@ function isPrescriptionSession(c: ConsultationDTO): boolean {
       c.prescriptionImageUrl ||
       (status && status !== "NONE")
   );
+}
+
+function isArchivedSession(c: ConsultationDTO): boolean {
+  return c.status === "archived";
 }
 
 function stripSipa(name?: string | null): string {
@@ -239,10 +257,14 @@ export function PharmacistChatDesk({
 }: PharmacistChatDeskProps) {
   const { user, activeBranch, products, showToast } = useHopeCare();
   const isPharmacist = user?.role === "pharmacist";
+  const canArchive =
+    user?.role === "pharmacist" || user?.role === "super_admin";
 
   const [consultations, setConsultations] = useState<ConsultationDTO[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [archiveFilter, setArchiveFilter] = useState<"active" | "archived">("active");
+  const [archivingId, setArchivingId] = useState<string | null>(null);
 
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
@@ -254,6 +276,10 @@ export function PharmacistChatDesk({
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [imageZoom, setImageZoom] = useState(1);
   const [imageRotation, setImageRotation] = useState(0);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState(false);
+  const [modalImageError, setModalImageError] = useState(false);
 
   const openDetailModal = useCallback(() => {
     setImageZoom(1);
@@ -329,8 +355,9 @@ export function PharmacistChatDesk({
       const list: ConsultationDTO[] = data.consultations || [];
       setConsultations(list);
 
-      const rxList = list.filter(isPrescriptionSession);
-      const consultList = list.filter(
+      const activeOnly = list.filter((c) => !isArchivedSession(c));
+      const rxList = activeOnly.filter(isPrescriptionSession);
+      const consultList = activeOnly.filter(
         (c) => !isPrescriptionSession(c) && hasRealConversation(c)
       );
       onCountsChange?.({
@@ -338,7 +365,7 @@ export function PharmacistChatDesk({
         prescription: rxList.length,
       });
 
-      const pendingCount = list.filter(
+      const pendingCount = activeOnly.filter(
         (c) =>
           c.mode === "pharmacist_live" ||
           c.prescriptionStatus === "PENDING_APPROVAL" ||
@@ -374,18 +401,26 @@ export function PharmacistChatDesk({
     }
   }, [products, rxProductId]);
 
-  const visibleConsultations = consultations.filter((c) =>
+  const modeConsultations = consultations.filter((c) =>
     mode === "prescriptions"
       ? isPrescriptionSession(c)
       : !isPrescriptionSession(c) && hasRealConversation(c)
   );
+  const activeModeConsultations = modeConsultations.filter(
+    (c) => !isArchivedSession(c)
+  );
+  const archivedModeConsultations = modeConsultations.filter(isArchivedSession);
+  const visibleConsultations =
+    archiveFilter === "archived"
+      ? archivedModeConsultations
+      : activeModeConsultations;
 
   useEffect(() => {
     setSelectedId((prev) => {
       if (prev && visibleConsultations.some((c) => c.id === prev)) return prev;
       return visibleConsultations[0]?.id ?? null;
     });
-  }, [mode, consultations]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, archiveFilter, consultations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeSession = visibleConsultations.find((c) => c.id === selectedId) || null;
 
@@ -394,12 +429,89 @@ export function PharmacistChatDesk({
   }, [activeSession?.id, activeSession?.prescriptionImageUrl]);
 
   useEffect(() => {
+    setModalImageError(false);
+    setPdfError(false);
+    setPdfBlobUrl(null);
+    setPdfLoading(false);
+
+    const url = activeSession?.prescriptionImageUrl;
+    if (!detailModalOpen || !url || !isPdfAttachmentUrl(url)) return;
+
+    const controller = new AbortController();
+    let createdObjectUrl: string | null = null;
+    setPdfLoading(true);
+
+    (async () => {
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        const contentType = (res.headers.get("content-type") || "").toLowerCase();
+        if (!res.ok || !contentType.includes("pdf")) {
+          if (!controller.signal.aborted) setPdfError(true);
+          return;
+        }
+        const blob = await res.blob();
+        if (controller.signal.aborted) return;
+        createdObjectUrl = URL.createObjectURL(blob);
+        setPdfBlobUrl(createdObjectUrl);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (!controller.signal.aborted) setPdfError(true);
+      } finally {
+        if (!controller.signal.aborted) setPdfLoading(false);
+      }
+    })();
+
+    return () => {
+      controller.abort();
+      if (createdObjectUrl) {
+        URL.revokeObjectURL(createdObjectUrl);
+      }
+    };
+  }, [detailModalOpen, activeSession?.id, activeSession?.prescriptionImageUrl]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeSession?.id, activeSession?.messages.length]);
 
   const handleSelectSession = (session: ConsultationDTO) => {
     setSelectedId(session.id);
     markSessionRead(session);
+  };
+
+  const handleToggleArchive = async (session: ConsultationDTO) => {
+    if (!canArchive || archivingId) return;
+    const currentlyArchived = isArchivedSession(session);
+    const nextAction = currentlyArchived ? "unarchive" : "archive";
+    setArchivingId(session.id);
+    try {
+      const res = await fetch(`/api/consultations/${session.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: nextAction }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(
+          data.error ||
+            (currentlyArchived
+              ? "Gagal mengembalikan chat dari arsip"
+              : "Gagal mengarsipkan chat"),
+          "error"
+        );
+        return;
+      }
+      showToast(
+        currentlyArchived
+          ? "Chat dikembalikan ke daftar Aktif"
+          : "Chat dipindahkan ke Arsip",
+        "success"
+      );
+      await loadConsultations(true);
+    } catch {
+      showToast("Gagal menghubungi server. Coba lagi.", "error");
+    } finally {
+      setArchivingId(null);
+    }
   };
 
   const handleSendReply = async () => {
@@ -541,6 +653,10 @@ export function PharmacistChatDesk({
     products.find((p) => p.drugClassification === "keras") ||
     products[0] ||
     null;
+  const approvedMsg = activeSession
+    ? activeSession.messages.find((m) => m.isRxApproved)
+    : undefined;
+  const linkedTx = activeSession?.transactions?.[0] ?? null;
 
   // Exclude AI bot messages & deduplicate consecutive identical system handover messages
   const dedupedMessages = activeSession
@@ -560,38 +676,75 @@ export function PharmacistChatDesk({
     <div className="w-full bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-row h-[calc(100dvh-148px)] min-h-[520px] max-h-[760px] overflow-hidden">
       {/* LEFT: CLEAN WHATSAPP-STYLE PATIENT QUEUE (Always Side-by-Side) */}
       <div className="w-[165px] sm:w-[225px] md:w-[235px] lg:w-[290px] xl:w-[320px] shrink-0 border-r border-slate-200/80 bg-white flex flex-col min-h-0 overflow-hidden">
-        <div className="px-3.5 sm:px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
-          <div className="min-w-0">
-            <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center">
-              <span>Antrean</span>
-              <span className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-blue-50/90 text-blue-600 border border-blue-100/80 text-[11px] font-medium tabular-nums">
-                {visibleConsultations.length}
-              </span>
-            </h3>
-            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">
-              {activeBranch?.shortName || "Cabang"} &middot; {visibleConsultations.length} sesi
-            </p>
+        <div className="px-3.5 sm:px-4 pt-3.5 pb-2.5 border-b border-slate-100 shrink-0 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center">
+                <span>Antrean</span>
+                <span className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-blue-50/90 text-blue-600 border border-blue-100/80 text-[11px] font-medium tabular-nums">
+                  {activeModeConsultations.length}
+                </span>
+              </h3>
+              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">
+                {activeBranch?.shortName || "Cabang"} &middot; {visibleConsultations.length} sesi
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => loadConsultations(false)}
+              className="w-8 h-8 rounded-full border border-slate-200 bg-[#F8FAFC] hover:bg-blue-50 text-slate-600 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              title="Refresh antrean"
+              aria-label="Refresh antrean"
+            >
+              <RefreshCw strokeWidth={1.75} className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => loadConsultations(false)}
-            className="w-8 h-8 rounded-full border border-slate-200 bg-[#F8FAFC] hover:bg-blue-50 text-slate-600 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title="Refresh antrean"
-            aria-label="Refresh antrean"
-          >
-            <RefreshCw strokeWidth={1.75} className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setArchiveFilter("active")}
+              className={`flex-1 py-1.5 px-2.5 rounded-full text-[11px] transition-colors cursor-pointer truncate ${
+                archiveFilter === "active"
+                  ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
+                  : "text-slate-600 font-normal border border-transparent hover:bg-slate-100/70 hover:text-slate-900"
+              }`}
+            >
+              Aktif ({activeModeConsultations.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setArchiveFilter("archived")}
+              className={`flex-1 py-1.5 px-2.5 rounded-full text-[11px] transition-colors cursor-pointer inline-flex items-center justify-center gap-1 truncate ${
+                archiveFilter === "archived"
+                  ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
+                  : "text-slate-600 font-normal border border-transparent hover:bg-slate-100/70 hover:text-slate-900"
+              }`}
+            >
+              <Archive className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">Arsip ({archivedModeConsultations.length})</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto py-1 bg-white [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           {visibleConsultations.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-4 text-xs text-slate-400">
-              <MessageSquareText className="w-8 h-8 text-slate-300 mb-2" />
-              <span>
-                {mode === "prescriptions"
-                  ? "Belum ada resep yang perlu ditinjau di cabang ini."
-                  : "Belum ada antrean konsultasi di cabang ini."}
-              </span>
+              {archiveFilter === "archived" ? (
+                <>
+                  <Archive className="w-8 h-8 text-slate-300 mb-2" />
+                  <span>Belum ada chat yang diarsipkan.</span>
+                </>
+              ) : (
+                <>
+                  <MessageSquareText className="w-8 h-8 text-slate-300 mb-2" />
+                  <span>
+                    {mode === "prescriptions"
+                      ? "Belum ada resep yang perlu ditinjau di cabang ini."
+                      : "Belum ada antrean konsultasi di cabang ini."}
+                  </span>
+                </>
+              )}
             </div>
           ) : (
             visibleConsultations.map((c) => {
@@ -719,12 +872,41 @@ export function PharmacistChatDesk({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                {isArchivedSession(activeSession) && (
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200/80 shrink-0">
+                    Diarsipkan
+                  </span>
+                )}
                 {mode === "prescriptions" && activeBadge && (
                   <span
                     className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 ${activeBadge.className}`}
                   >
                     {activeBadge.label}
                   </span>
+                )}
+                {canArchive && (
+                  <button
+                    type="button"
+                    disabled={archivingId === activeSession.id}
+                    onClick={() => void handleToggleArchive(activeSession)}
+                    title={
+                      isArchivedSession(activeSession)
+                        ? "Keluarkan dari Arsip"
+                        : "Arsipkan chat ini"
+                    }
+                    className="px-2.5 sm:px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {archivingId === activeSession.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : isArchivedSession(activeSession) ? (
+                      <ArchiveRestore strokeWidth={1.75} className="w-3.5 h-3.5" />
+                    ) : (
+                      <Archive strokeWidth={1.75} className="w-3.5 h-3.5" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {isArchivedSession(activeSession) ? "Buka Arsip" : "Arsipkan"}
+                    </span>
+                  </button>
                 )}
                 {isPharmacist && (
                   <button
@@ -753,27 +935,25 @@ export function PharmacistChatDesk({
                       <div className="w-full sm:w-32 shrink-0 flex flex-col">
                         <div className="relative w-full h-36 sm:h-32 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 group">
                           {isPdfAttachmentUrl(activeSession.prescriptionImageUrl) ? (
-                            <>
-                              <iframe
-                                src={`${activeSession.prescriptionImageUrl}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`}
-                                title="Pratinjau Dokumen PDF"
-                                className="w-full h-full border-0 bg-white pointer-events-none"
-                              />
-                              <button
-                                type="button"
-                                onClick={openDetailModal}
-                                aria-label="Lihat pratinjau dokumen PDF"
-                                className="absolute inset-0 bg-transparent hover:bg-slate-900/5 transition-colors cursor-pointer"
-                              />
-                              <button
-                                type="button"
-                                onClick={openDetailModal}
-                                title="Lihat Detail Resep"
-                                className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/95 shadow-xs border border-slate-200 text-slate-700 hover:text-[#0B57D0] flex items-center justify-center transition-colors cursor-pointer"
-                              >
+                            <button
+                              type="button"
+                              onClick={openDetailModal}
+                              aria-label="Lihat detail dokumen PDF"
+                              className="w-full h-full flex flex-col items-center justify-center gap-1.5 p-2 bg-blue-50/60 hover:bg-blue-50 text-[#0B57D0] transition-colors cursor-pointer text-center"
+                            >
+                              <div className="w-10 h-10 rounded-xl bg-white border border-blue-100 flex items-center justify-center shadow-2xs">
+                                <FileText className="w-5 h-5 text-[#0B57D0]" />
+                              </div>
+                              <span className="text-[11px] font-semibold text-slate-800 leading-tight">
+                                Dokumen PDF
+                              </span>
+                              <span className="text-[10px] text-slate-500 leading-tight">
+                                Klik untuk detail
+                              </span>
+                              <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/95 shadow-xs border border-slate-200 text-slate-700 group-hover:text-[#0B57D0] flex items-center justify-center transition-colors">
                                 <ZoomIn className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                              </span>
+                            </button>
                           ) : !imageLoadError ? (
                             <>
                               <img
@@ -793,10 +973,14 @@ export function PharmacistChatDesk({
                               </button>
                             </>
                           ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center text-center p-2 text-[11px] text-rose-600 bg-rose-50/50">
-                              <FileText className="w-5 h-5 mb-1" />
-                              <span>Gagal memuat foto</span>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={openDetailModal}
+                              className="w-full h-full flex flex-col items-center justify-center text-center p-2 text-[11px] text-slate-500 bg-slate-50 hover:bg-slate-100 transition-colors cursor-pointer"
+                            >
+                              <FileText className="w-5 h-5 mb-1 text-slate-400" />
+                              <span>Foto tidak tersedia</span>
+                            </button>
                           )}
                         </div>
                         <button
@@ -814,11 +998,15 @@ export function PharmacistChatDesk({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-xs font-bold text-slate-900 truncate">
+                            <button
+                              type="button"
+                              onClick={openDetailModal}
+                              className="text-xs font-bold text-slate-900 hover:text-[#0B57D0] truncate transition-colors cursor-pointer text-left"
+                            >
                               {activeSession.rxCode
                                 ? `Resep #${activeSession.rxCode}`
                                 : `Sesi #${activeSession.id.slice(0, 8).toUpperCase()}`}
-                            </p>
+                            </button>
                           </div>
                         </div>
 
@@ -1401,22 +1589,53 @@ export function PharmacistChatDesk({
                 {activeSession.prescriptionImageUrl ? (
                   isPdfAttachmentUrl(activeSession.prescriptionImageUrl) ? (
                     <div className="flex flex-col gap-2.5">
-                      <iframe
-                        src={activeSession.prescriptionImageUrl}
-                        title="Pratinjau Dokumen Resep PDF"
-                        className="w-full h-80 sm:h-96 rounded-xl border border-slate-200 bg-white"
-                      />
-                      <div className="flex justify-end">
-                        <a
-                          href={activeSession.prescriptionImageUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B57D0] hover:underline"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Buka Dokumen PDF di Tab Baru</span>
-                        </a>
-                      </div>
+                      {pdfLoading ? (
+                        <div className="w-full h-80 sm:h-96 rounded-xl border border-slate-200 bg-white flex flex-col items-center justify-center gap-2 text-xs text-slate-500">
+                          <Loader2 className="w-6 h-6 animate-spin text-[#0B57D0]" />
+                          <span>Memuat dokumen PDF...</span>
+                        </div>
+                      ) : pdfBlobUrl ? (
+                        <>
+                          <iframe
+                            src={pdfBlobUrl}
+                            title="Pratinjau Dokumen Resep PDF"
+                            className="w-full h-80 sm:h-96 rounded-xl border border-slate-200 bg-white"
+                          />
+                          <div className="flex justify-end">
+                            <a
+                              href={activeSession.prescriptionImageUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B57D0] hover:underline"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>Buka Dokumen PDF di Tab Baru</span>
+                            </a>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="w-full h-80 sm:h-96 rounded-xl border border-amber-200 bg-amber-50/50 p-6 flex flex-col items-center justify-center text-center gap-2">
+                          <AlertCircle className="w-8 h-8 text-amber-500" />
+                          <p className="text-xs font-semibold text-slate-800">
+                            {pdfError
+                              ? "File dokumen PDF tidak ditemukan di server"
+                              : "Pratinjau PDF tidak tersedia"}
+                          </p>
+                          <p className="text-[11px] text-slate-500 max-w-xs leading-relaxed">
+                            Berkas mungkin telah terhapus, belum tersinkron, atau gagal diunggah. Anda dapat meminta pasien mengunggah ulang melalui chat.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ) : modalImageError ? (
+                    <div className="w-full h-80 sm:h-96 rounded-xl border border-amber-200 bg-amber-50/50 p-6 flex flex-col items-center justify-center text-center gap-2">
+                      <AlertCircle className="w-8 h-8 text-amber-500" />
+                      <p className="text-xs font-semibold text-slate-800">
+                        Gambar resep tidak dapat dimuat
+                      </p>
+                      <p className="text-[11px] text-slate-500 max-w-xs leading-relaxed">
+                        File gambar tidak ditemukan atau format tidak didukung. Anda dapat meminta pasien mengirim ulang foto resep yang jelas.
+                      </p>
                     </div>
                   ) : (
                     <div className="flex flex-col gap-2.5">
@@ -1424,6 +1643,7 @@ export function PharmacistChatDesk({
                         <img
                           src={activeSession.prescriptionImageUrl}
                           alt="Foto Resep Pasien"
+                          onError={() => setModalImageError(true)}
                           style={{
                             transform: `scale(${imageZoom}) rotate(${imageRotation}deg)`,
                           }}
@@ -1503,18 +1723,87 @@ export function PharmacistChatDesk({
                 )}
               </div>
 
-              {/* Kolom Kanan: Ringkasan Resep (TANPA harga/price) */}
+              {/* Kolom Kanan: Ringkasan Resep Lengkap (TANPA harga/price) */}
               <div className="md:col-span-5">
                 <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3.5 text-xs">
                   <div>
                     <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
-                      Pasien &amp; Waktu Pengajuan
+                      Pasien &amp; Pengajuan
                     </span>
                     <p className="font-bold text-slate-900 mt-0.5">{activeSession.customerName}</p>
+                    {activeSession.customerPhone && (
+                      <p className="text-slate-600 mt-0.5 inline-flex items-center gap-1 tabular-nums">
+                        <Phone className="w-3 h-3 text-slate-400" />
+                        <span>{activeSession.customerPhone}</span>
+                      </p>
+                    )}
                     <p className="text-slate-500 mt-0.5 tabular-nums">
-                      {formatFullDateTimeWIB(activeSession.updatedAt)}
+                      {formatFullDateTimeWIB(activeSession.createdAt || activeSession.updatedAt)}
                     </p>
                   </div>
+
+                  <div className="pt-3 border-t border-slate-100">
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                      Obat &amp; Status Stok
+                    </span>
+                    {approvedMsg?.recommendedProduct ? (
+                      <div className="mt-1 space-y-1.5">
+                        <p className="font-bold text-slate-900">
+                          {approvedMsg.recommendedProduct.name}
+                        </p>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">
+                          Disetujui Apoteker
+                        </span>
+                        <p className="text-slate-700 font-medium bg-[#F8FAFC] border border-slate-200/80 rounded-lg px-2.5 py-1.5">
+                          Aturan: {approvedMsg.signaNote || signaNote}
+                        </p>
+                      </div>
+                    ) : selectedRxProduct ? (
+                      <div className="mt-1 space-y-1.5">
+                        <p className="font-bold text-slate-900">{selectedRxProduct.name}</p>
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            selectedRxProduct.stockQty > 0
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-rose-50 text-rose-700"
+                          }`}
+                        >
+                          {selectedRxProduct.stockQty > 0
+                            ? `Tersedia · Stok: ${selectedRxProduct.stockQty}`
+                            : "Stok Habis"}
+                        </span>
+                        <p className="text-slate-700 font-medium bg-[#F8FAFC] border border-slate-200/80 rounded-lg px-2.5 py-1.5">
+                          Aturan: {signaNote}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-slate-500 mt-1">Belum ada obat dipilih</p>
+                    )}
+                  </div>
+
+                  {(activeSession.prescriptionNotes ||
+                    activeSession.messages.find((m) => m.sender === "user")?.content) && (
+                    <div className="pt-3 border-t border-slate-100">
+                      <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                        Catatan Resep Pasien
+                      </span>
+                      <p className="mt-1 text-slate-700 leading-relaxed">
+                        {activeSession.prescriptionNotes ||
+                          activeSession.messages.find((m) => m.sender === "user")?.content}
+                      </p>
+                    </div>
+                  )}
+
+                  {activeSession.pharmacistNote && (
+                    <div className="pt-3 border-t border-slate-100">
+                      <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                        Catatan Apoteker
+                      </span>
+                      <p className="mt-1 text-slate-700 leading-relaxed bg-blue-50/60 border border-blue-100 rounded-lg px-2.5 py-1.5">
+                        {activeSession.pharmacistNote}
+                      </p>
+                    </div>
+                  )}
 
                   <div className="pt-3 border-t border-slate-100">
                     <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
@@ -1535,49 +1824,20 @@ export function PharmacistChatDesk({
                     )}
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100">
-                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
-                      Obat &amp; Status Stok
-                    </span>
-                    {selectedRxProduct ? (
-                      <div className="mt-1 space-y-1">
-                        <p className="font-bold text-slate-900">{selectedRxProduct.name}</p>
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                            selectedRxProduct.stockQty > 0
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-rose-50 text-rose-700"
-                          }`}
-                        >
-                          {selectedRxProduct.stockQty > 0
-                            ? `Tersedia · Stok: ${selectedRxProduct.stockQty}`
-                            : "Stok Habis"}
-                        </span>
-                      </div>
-                    ) : (
-                      <p className="text-slate-500 mt-1">Belum ada obat dipilih</p>
-                    )}
-                  </div>
-
-                  <div className="pt-3 border-t border-slate-100">
-                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
-                      Aturan Pakai (Signa)
-                    </span>
-                    <p className="mt-1 text-slate-800 font-medium bg-[#F8FAFC] border border-slate-200/80 rounded-lg px-2.5 py-1.5">
-                      {signaNote}
-                    </p>
-                  </div>
-
-                  {(activeSession.prescriptionNotes ||
-                    activeSession.messages.find((m) => m.sender === "user")?.content) && (
+                  {linkedTx && (
                     <div className="pt-3 border-t border-slate-100">
                       <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
-                        Catatan Pasien / Keluhan
+                        Pesanan Terkait
                       </span>
-                      <p className="mt-1 text-slate-700 leading-relaxed">
-                        {activeSession.prescriptionNotes ||
-                          activeSession.messages.find((m) => m.sender === "user")?.content}
-                      </p>
+                      <div className="mt-1.5 flex items-center justify-between gap-2 bg-[#F8FAFC] border border-slate-200 rounded-lg px-2.5 py-2">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[#0B57D0] truncate">
+                          <Receipt className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{linkedTx.invoiceNumber}</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-[#0B57D0] border border-blue-100 shrink-0 uppercase">
+                          {linkedTx.status.replace(/_/g, " ")}
+                        </span>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1585,7 +1845,7 @@ export function PharmacistChatDesk({
             </div>
 
             {/* Footer Modal */}
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-end">
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDetailModalOpen(false)}
@@ -1593,6 +1853,19 @@ export function PharmacistChatDesk({
               >
                 Tutup
               </button>
+              {isPharmacist && activeSession.prescriptionStatus !== "APPROVED" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDetailModalOpen(false);
+                    setRxModalMode("approve");
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Tindak Lanjuti Resep</span>
+                </button>
+              )}
             </div>
           </motion.div>
         </motion.div>

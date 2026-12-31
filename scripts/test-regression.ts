@@ -143,6 +143,77 @@ async function main() {
   );
   check("Shift hanya bisa ditutup sekali", closes.filter((c) => c.status === 200).length === 1, closes.map((c) => c.status));
 
+  // --- Penjualan POS ---
+  await api("/api/admin/shifts", cashier, "POST", { branchId, openingCash: 0 });
+  const otcList = await prisma.product.findMany({
+    where: { drugClassification: { not: "keras" } }, orderBy: { sku: "asc" }, take: 4,
+  });
+  const cart = otcList.map((p, i) => ({ productId: p.id, qty: i + 1 }));
+  const newMember = (points: number) =>
+    prisma.member.create({ data: { phone: `09${Date.now()}`, name: "Member POS", points } });
+  const buyer = await newMember(100);
+  const stockBefore = await Promise.all(cart.map((i) => stock(i.productId)));
+  const multi = await posSale({ items: cart, memberId: buyer.id, redeemPoints: 10, discount: 1000 });
+  const multiTx = multi.json?.transaction;
+  check("Penjualan POS beberapa obat berhasil", multi.status === 201 && multiTx?.items.length === cart.length, multi.json);
+  const stockAfter = await Promise.all(cart.map((i) => stock(i.productId)));
+  check("Stok tiap obat terpotong sesuai jumlah", cart.every((i, n) => stockBefore[n] - stockAfter[n] === i.qty), { stockBefore, stockAfter });
+  const cards = await prisma.stockMovement.findMany({ where: { referenceId: multiTx.invoiceNumber } });
+  check("Kartu stok mencatat saldo akhir yang benar",
+    cards.length === cart.length &&
+      cart.every((i, n) => cards.some((c) => c.productId === i.productId && c.type === "SALE" && c.qtyOut === i.qty && c.balanceAfter === stockAfter[n] && Math.abs(Date.now() - c.createdAt.getTime()) < 60_000)),
+    cards);
+  const entry = await prisma.journalEntry.findUniqueOrThrow({
+    where: { entryNumber: multiTx.invoiceNumber }, include: { lines: { include: { account: true } } },
+  });
+  const legacy = await prisma.accountingJournal.findMany({ where: { transactionId: multiTx.id } });
+  const balanced = (rows: Array<{ debit: number; credit: number }>) =>
+    rows.length > 0 && rows.reduce((sum, r) => sum + r.debit - r.credit, 0) === 0;
+  check("Jurnal penjualan seimbang dan kasnya sesuai total",
+    balanced(entry.lines) && balanced(legacy) &&
+      entry.lines.find((l) => l.account.code === "1-101")?.debit === multiTx.totalSales,
+    entry.lines);
+  check("Poin member ditukar dan ditambah dengan benar",
+    (await prisma.member.findUniqueOrThrow({ where: { id: buyer.id } })).points === 100 - 10 + multi.json.earnedPoints, multi.json.earnedPoints);
+  check("Kasir tidak menerima data HPP",
+    multiTx.totalHpp === undefined && multiTx.items.every((i: Record<string, unknown>) => i.unitBuyHpp === undefined && i.unitCost === undefined && i.lineTotalHpp === undefined));
+
+  const mixed = await Promise.all(
+    Array.from({ length: 6 }, (_, n) => posSale({ items: n % 2 ? [...cart].reverse() : cart }))
+  );
+  check("Kasir bersamaan dengan urutan obat berbeda tidak saling mengunci", mixed.every((r) => r.status === 201), mixed.map((r) => r.status));
+  const saver = await newMember(10);
+  const redeems = await Promise.all(Array.from({ length: 4 }, () => posSale({ memberId: saver.id, redeemPoints: 10 })));
+  check("Poin member tidak bisa ditukar dobel", redeems.filter((r) => r.status === 201).length === 1, redeems.map((r) => r.status));
+  await prisma.branchInventory.updateMany({ where: { branchId, productId: cart[0].productId }, data: { stockQty: 1 } });
+  const lastUnit = await Promise.all(
+    Array.from({ length: 5 }, () => posSale({ items: [{ productId: cart[0].productId, qty: 1 }] }))
+  );
+  check("Stok terakhir hanya terjual sekali",
+    lastUnit.filter((r) => r.status === 201).length === 1 && lastUnit.every((r) => r.status === 201 || r.status === 400) && (await stock(cart[0].productId)) === 0,
+    lastUnit.map((r) => r.status));
+
+  const parked = await posSale({ hold: true });
+  const resumed = await posSale({ resumeTransactionId: parked.json.transaction.id });
+  check("Transaksi Hold yang dilanjutkan menggantikan versi yang ditahan",
+    resumed.status === 201 && (await prisma.transaction.count({ where: { id: parked.json.transaction.id } })) === 0, resumed.json);
+  const rxCart = { items: [{ productId: rxApproved, qty: 1 }] };
+  check("Obat keras di POS ditolak tanpa apoteker", (await posSale(rxCart)).status === 400);
+  const nadia = await prisma.user.findUniqueOrThrow({ where: { email: "nadia.apoteker@hopecare.id" } });
+  const rxSale = await posSale({ ...rxCart, approvedByPharmacistId: nadia.id });
+  check("Obat keras di POS lolos dengan apoteker cabang", rxSale.json?.transaction?.approvedByPharmacistId === nadia.id, rxSale.json);
+
+  const wib = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const period = { year: wib.getUTCFullYear(), month: wib.getUTCMonth() + 1, branchId };
+  await prisma.accountingPeriod.upsert({
+    where: { year_month_branchId: period }, update: { status: "CLOSED" }, create: { ...period, status: "CLOSED" },
+  });
+  const beforeClosed = await stock(cart[1].productId);
+  const closedSale = await posSale({ items: [cart[1]] });
+  await prisma.accountingPeriod.update({ where: { year_month_branchId: period }, data: { status: "OPEN" } });
+  check("Periode tertutup menolak penjualan tanpa memotong stok",
+    closedSale.status === 400 && (await stock(cart[1].productId)) === beforeClosed, closedSale.json);
+
   // --- Utang & refund vendor bersamaan ---
   const debt = await api("/api/inventories/restock", owner, "POST", {
     branchId, productId: otc, qty: 10, buyPriceHpp: 5000, supplierName: "PBF Tes", paymentMethod: "utang",

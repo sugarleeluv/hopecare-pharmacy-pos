@@ -675,7 +675,7 @@ export function PosCashierPanel({
 
       if (holdMode) {
         resetCartState();
-        await loadPosOrders();
+        void loadPosOrders();
         showToast(
           `Transaksi ${data.transaction.invoiceNumber} ditahan tanpa memotong stok.`,
           "info"
@@ -683,8 +683,10 @@ export function PosCashierPanel({
       } else {
         setReceiptTx(data.transaction);
         resetCartState();
-        await Promise.all([refreshProducts(), loadPosOrders(), loadShift()]);
-        onDataChanged?.();
+        // Dimuat ulang di belakang layar supaya kasir langsung bisa melayani pelanggan berikutnya
+        void Promise.all([refreshProducts(), loadPosOrders(), loadShift()]).then(() =>
+          onDataChanged?.()
+        );
         showToast(
           data.earnedPoints > 0
             ? `Transaksi ${data.transaction.invoiceNumber} lunas! +${data.earnedPoints} poin member.`

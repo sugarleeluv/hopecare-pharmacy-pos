@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, type Account } from "@prisma/client";
 import { prisma } from "./prisma";
 import type {
   AccountCategory,
@@ -92,17 +92,17 @@ function generateEntryNumber(prefix: string): string {
 
 async function resolveAccountsByCode(
   tx: Prisma.TransactionClient,
-  codes: string[]
-): Promise<Map<string, { id: string; code: string; name: string }>> {
-  const uniqueCodes = Array.from(new Set(codes));
-  const existing = await tx.account.findMany({
-    where: { code: { in: uniqueCodes } },
-    select: { id: true, code: true, name: true },
-  });
+  codes: string[],
+  known?: Map<string, Account>
+): Promise<Map<string, Account>> {
+  const accountMap = new Map(known);
+  const unknownCodes = Array.from(new Set(codes)).filter((code) => !accountMap.has(code));
+  if (unknownCodes.length === 0) return accountMap;
 
-  const accountMap = new Map(existing.map((a) => [a.code, a]));
+  const existing = await tx.account.findMany({ where: { code: { in: unknownCodes } } });
+  for (const account of existing) accountMap.set(account.code, account);
 
-  for (const code of uniqueCodes) {
+  for (const code of unknownCodes) {
     if (accountMap.has(code)) continue;
     const def = COA[code];
     if (!def) {
@@ -117,12 +117,39 @@ async function resolveAccountsByCode(
         category: def.category,
         normalBalance: def.normalBalance,
       },
-      select: { id: true, code: true, name: true },
     });
     accountMap.set(created.code, created);
   }
 
   return accountMap;
+}
+
+async function findPeriodStatus(
+  db: Prisma.TransactionClient,
+  date: Date,
+  branchId: string
+): Promise<string | null> {
+  const { year, month } = getJakartaYearMonth(date);
+  const period = await db.accountingPeriod.findUnique({
+    where: {
+      year_month_branchId: {
+        year,
+        month,
+        branchId,
+      },
+    },
+    select: { status: true },
+  });
+  return period?.status ?? null;
+}
+
+function rejectClosedPeriod(status: string | null, date: Date) {
+  if (status !== "CLOSED") return;
+  const { year, month } = getJakartaYearMonth(date);
+  const mm = String(month).padStart(2, "0");
+  throw new Error(
+    `PERIOD_CLOSED:Periode akuntansi ${mm}/${year} pada cabang ini sudah ditutup (CLOSED) dan tidak dapat menerima mutasi maupun koreksi.`
+  );
 }
 
 /**
@@ -135,25 +162,28 @@ export async function assertPeriodOpen(
   branchId: string,
   _isCorrection = false
 ) {
-  const { year, month } = getJakartaYearMonth(date);
+  rejectClosedPeriod(await findPeriodStatus(tx, date, branchId), date);
+}
 
-  const period = await tx.accountingPeriod.findUnique({
-    where: {
-      year_month_branchId: {
-        year,
-        month,
-        branchId,
-      },
-    },
-    select: { status: true },
-  });
+export interface JournalContext {
+  date: Date;
+  periodStatus: string | null;
+  accounts: Map<string, Account>;
+}
 
-  if (period?.status === "CLOSED") {
-    const mm = String(month).padStart(2, "0");
-    throw new Error(
-      `PERIOD_CLOSED:Periode akuntansi ${mm}/${year} pada cabang ini sudah ditutup (CLOSED) dan tidak dapat menerima mutasi maupun koreksi.`
-    );
-  }
+/**
+ * Membaca status periode & akun COA sebelum transaksi dibuka, supaya bisa paralel dengan
+ * pembacaan lain dan transaksi tulisnya tetap pendek.
+ */
+export async function loadJournalContext(
+  branchId: string,
+  date = new Date()
+): Promise<JournalContext> {
+  const [periodStatus, accounts] = await Promise.all([
+    findPeriodStatus(prisma, date, branchId),
+    prisma.account.findMany({ where: { code: { in: STANDARD_COA.map((a) => a.code) } } }),
+  ]);
+  return { date, periodStatus, accounts: new Map(accounts.map((a) => [a.code, a])) };
 }
 
 export interface JournalLineInput {
@@ -180,6 +210,7 @@ export interface CreateBalancedJournalPayload {
   createdBy?: string | null;
   createdById?: string | null;
   postedById?: string | null;
+  context?: JournalContext;
   lines: JournalLineInput[];
 }
 
@@ -203,7 +234,11 @@ export async function createBalancedJournal(
   const entryDate = payload.date ?? new Date();
   const isCorrection = Boolean(payload.isCorrection);
 
-  await assertPeriodOpen(tx, entryDate, payload.branchId, isCorrection);
+  if (payload.context) {
+    rejectClosedPeriod(payload.context.periodStatus, entryDate);
+  } else {
+    await assertPeriodOpen(tx, entryDate, payload.branchId, isCorrection);
+  }
 
   if (!payload.lines || payload.lines.length < 2) {
     throw new Error(
@@ -243,7 +278,8 @@ export async function createBalancedJournal(
 
   const accountMap = await resolveAccountsByCode(
     tx,
-    payload.lines.map((l) => l.accountCode)
+    payload.lines.map((l) => l.accountCode),
+    payload.context?.accounts
   );
 
   const entryNumber =
@@ -251,7 +287,7 @@ export async function createBalancedJournal(
   const journalType = payload.journalType ?? inferJournalType(payload.referenceType);
   const status = payload.status ?? "POSTED";
 
-  return tx.journalEntry.create({
+  const entry = await tx.journalEntry.create({
     data: {
       entryNumber,
       date: entryDate,
@@ -272,21 +308,25 @@ export async function createBalancedJournal(
       isCorrection,
       createdBy: payload.createdBy ?? null,
       createdById: payload.createdById ?? null,
-      lines: {
-        create: payload.lines.map((line) => ({
-          accountId: accountMap.get(line.accountCode)!.id,
-          debit: Math.round(line.debit),
-          credit: Math.round(line.credit),
-          memo: line.memo ?? null,
-        })),
-      },
-    },
-    include: {
-      lines: {
-        include: { account: true },
-      },
     },
   });
+
+  const lines = await tx.journalLine.createManyAndReturn({
+    data: payload.lines.map((line) => ({
+      journalEntryId: entry.id,
+      accountId: accountMap.get(line.accountCode)!.id,
+      debit: Math.round(line.debit),
+      credit: Math.round(line.credit),
+      memo: line.memo ?? null,
+    })),
+  });
+
+  // Dirakit dari data yang sudah ada, tanpa membaca ulang jurnal yang baru saja ditulis
+  const accountById = new Map(Array.from(accountMap.values(), (a) => [a.id, a]));
+  return {
+    ...entry,
+    lines: lines.map((line) => ({ ...line, account: accountById.get(line.accountId)! })),
+  };
 }
 
 export interface RecordSaleJournalPayload {
@@ -306,6 +346,7 @@ export interface RecordSaleJournalPayload {
   createdBy?: string | null;
   createdById?: string | null;
   isCorrection?: boolean;
+  context?: JournalContext;
 }
 
 export async function recordSaleJournal(
@@ -410,6 +451,7 @@ export async function recordSaleJournal(
     isCorrection: payload.isCorrection,
     createdBy: payload.createdBy,
     createdById: payload.createdById,
+    context: payload.context,
     lines,
   });
 }
@@ -704,6 +746,57 @@ export async function recordStockMovement(
   });
 }
 
+/**
+ * Memotong stok seluruh obat dalam satu penjualan dan mencatat kartu stoknya dengan satu perintah
+ * SQL, berapa pun jumlah obatnya. Baris stok dikunci berurutan agar dua kasir yang menjual obat
+ * yang sama tidak saling mengunci (deadlock).
+ *
+ * Mengembalikan productId yang berhasil dipotong. Produk yang tidak ada di hasilnya berarti
+ * stoknya tidak cukup, dan pemanggil wajib membatalkan transaksi.
+ */
+export async function deductSaleStock(
+  tx: Prisma.TransactionClient,
+  payload: {
+    branchId: string;
+    referenceId: string;
+    notes: string;
+    items: Array<{ productId: string; qty: number; unitCost: number }>;
+  }
+): Promise<Set<string>> {
+  const { branchId, referenceId, notes, items } = payload;
+  const rows = await tx.$queryRaw<Array<{ product_id: string }>>`
+    WITH item AS (
+      SELECT * FROM unnest(
+        ${items.map((i) => i.productId)}::text[],
+        ${items.map((i) => i.qty)}::int[],
+        ${items.map((i) => Math.max(0, Math.round(i.unitCost)))}::int[]
+      ) AS t(product_id, qty, unit_cost)
+    ),
+    locked AS (
+      SELECT inv.id, item.qty, item.unit_cost
+      FROM branch_inventories inv
+      JOIN item ON item.product_id = inv.product_id
+      WHERE inv.branch_id = ${branchId}
+      ORDER BY inv.id
+      FOR UPDATE OF inv
+    ),
+    deducted AS (
+      UPDATE branch_inventories inv
+      SET stock_qty = inv.stock_qty - locked.qty, updated_at = now() AT TIME ZONE 'UTC'
+      FROM locked
+      WHERE inv.id = locked.id AND inv.stock_qty >= locked.qty
+      RETURNING inv.product_id, inv.stock_qty, locked.qty, locked.unit_cost
+    )
+    INSERT INTO stock_movements
+      (id, branch_id, product_id, type, qty_out, unit_cost, balance_after, reference_id, notes, created_at)
+    SELECT gen_random_uuid()::text, ${branchId}, product_id, 'SALE', qty, unit_cost, stock_qty,
+      ${referenceId}, ${notes}, now() AT TIME ZONE 'UTC'
+    FROM deducted
+    RETURNING product_id
+  `;
+  return new Set(rows.map((r) => r.product_id));
+}
+
 // ============================================================================
 // BACKWARD-COMPATIBLE WRAPPERS FOR EXISTING API ROUTES
 // ============================================================================
@@ -724,11 +817,12 @@ export async function postSalePerpetualJournals(
     descriptionPrefix: string;
     createdBy?: string | null;
     createdById?: string | null;
+    context?: JournalContext;
   }
 ) {
   const cashOrBankCode = getPaymentAccountCode(params.paymentMethod);
   const cashOrBankName = COA[cashOrBankCode].name;
-  const now = new Date();
+  const now = params.context?.date ?? new Date();
 
   const subtotalFromParams =
     params.productRevenue +
@@ -751,6 +845,7 @@ export async function postSalePerpetualJournals(
     description: `${params.descriptionPrefix} (${params.journalRef})`,
     createdBy: params.createdBy,
     createdById: params.createdById,
+    context: params.context,
   });
 
   // Legacy AccountingJournal mirror preserved for existing [id]/route.ts & audit trail compatibility

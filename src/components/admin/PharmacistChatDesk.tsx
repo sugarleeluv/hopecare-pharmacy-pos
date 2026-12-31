@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   MessageSquareText,
@@ -25,6 +25,8 @@ import {
   Phone,
   Receipt,
   AlertCircle,
+  Search,
+  ChevronDown,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR, formatFullDateTimeWIB } from "@/lib/format";
@@ -46,6 +48,16 @@ interface RecommendedProdSnap {
   productId: string;
   name: string;
   sellPrice: number;
+  stockQty: number;
+}
+
+interface RxProductOption {
+  id: string;
+  name: string;
+  brand?: string;
+  sku?: string;
+  unit?: string;
+  drugClassification: string;
   stockQty: number;
 }
 
@@ -255,7 +267,7 @@ export function PharmacistChatDesk({
   onPendingCountChange,
   onCountsChange,
 }: PharmacistChatDeskProps) {
-  const { user, activeBranch, products, showToast } = useHopeCare();
+  const { user, activeBranch, products, refreshProducts, showToast } = useHopeCare();
   const isPharmacist = user?.role === "pharmacist";
   const canArchive =
     user?.role === "pharmacist" || user?.role === "super_admin";
@@ -309,6 +321,11 @@ export function PharmacistChatDesk({
 
   // Rx Verification Form
   const [rxProductId, setRxProductId] = useState<string>("");
+  const [branchRxProducts, setBranchRxProducts] = useState<RxProductOption[]>([]);
+  const [loadingRxProducts, setLoadingRxProducts] = useState(false);
+  const [rxDropdownOpen, setRxDropdownOpen] = useState(false);
+  const [rxProductSearch, setRxProductSearch] = useState("");
+  const [rxClassFilter, setRxClassFilter] = useState<"all" | "keras" | "otc">("all");
   const [signaNote, setSignaNote] = useState("3 x sehari 1 kaplet sesudah makan (dihabiskan)");
   const [pharmacistNote, setPharmacistNote] = useState("");
   const [imageLoadError, setImageLoadError] = useState(false);
@@ -393,14 +410,6 @@ export function PharmacistChatDesk({
     return () => clearInterval(timer);
   }, [activeBranch, loadConsultations]);
 
-  // Default selected Rx product to first keras product (Amoxicillin)
-  useEffect(() => {
-    if (!rxProductId && products.length > 0) {
-      const firstRx = products.find((p) => p.drugClassification === "keras") || products[0];
-      setRxProductId(firstRx.id);
-    }
-  }, [products, rxProductId]);
-
   const modeConsultations = consultations.filter((c) =>
     mode === "prescriptions"
       ? isPrescriptionSession(c)
@@ -423,6 +432,112 @@ export function PharmacistChatDesk({
   }, [mode, archiveFilter, consultations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeSession = visibleConsultations.find((c) => c.id === selectedId) || null;
+  const rxTargetBranchId = activeSession?.branchId || activeBranch?.id || "";
+
+  const loadBranchRxProducts = useCallback(async () => {
+    if (!rxTargetBranchId) return;
+    setLoadingRxProducts(true);
+    try {
+      const res = await fetch(
+        `/api/staff/products/search?branchId=${encodeURIComponent(rxTargetBranchId)}`,
+        { cache: "no-store" }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const mapped: RxProductOption[] = Array.isArray(data.products)
+          ? data.products.map(
+              (item: {
+                productId: string;
+                name: string;
+                brand?: string;
+                sku?: string;
+                unit?: string;
+                drugClassification: string;
+                stockQty: number;
+              }) => ({
+                id: item.productId,
+                name: item.name,
+                brand: item.brand,
+                sku: item.sku,
+                unit: item.unit,
+                drugClassification: item.drugClassification,
+                stockQty: item.stockQty,
+              })
+            )
+          : [];
+        if (mapped.length > 0) {
+          setBranchRxProducts(mapped);
+          return;
+        }
+      }
+      await refreshProducts();
+    } catch {
+      await refreshProducts();
+    } finally {
+      setLoadingRxProducts(false);
+    }
+  }, [rxTargetBranchId, refreshProducts]);
+
+  useEffect(() => {
+    if (rxTargetBranchId) {
+      void loadBranchRxProducts();
+    }
+  }, [rxTargetBranchId, loadBranchRxProducts]);
+
+  useEffect(() => {
+    if (rxModalMode === "approve" || rxModalMode === "all") {
+      void loadBranchRxProducts();
+    } else if (!rxModalMode) {
+      setRxDropdownOpen(false);
+      setRxProductSearch("");
+      setRxClassFilter("all");
+    }
+  }, [rxModalMode, loadBranchRxProducts]);
+
+  const availableRxProducts = useMemo<RxProductOption[]>(() => {
+    if (branchRxProducts.length > 0) return branchRxProducts;
+    return products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      brand: p.brand,
+      sku: p.sku,
+      unit: p.unit,
+      drugClassification: p.drugClassification,
+      stockQty: p.stockQty,
+    }));
+  }, [branchRxProducts, products]);
+
+  // Default selected Rx product to first available keras product
+  useEffect(() => {
+    if (availableRxProducts.length === 0) return;
+    if (!rxProductId || !availableRxProducts.some((p) => p.id === rxProductId)) {
+      const preferred =
+        availableRxProducts.find(
+          (p) => p.drugClassification === "keras" && p.stockQty > 0
+        ) ||
+        availableRxProducts.find((p) => p.drugClassification === "keras") ||
+        availableRxProducts[0];
+      if (preferred) setRxProductId(preferred.id);
+    }
+  }, [availableRxProducts, rxProductId]);
+
+  const filteredRxProducts = useMemo(() => {
+    const q = rxProductSearch.trim().toLowerCase();
+    return availableRxProducts.filter((p) => {
+      if (rxClassFilter === "keras" && p.drugClassification !== "keras") {
+        return false;
+      }
+      if (rxClassFilter === "otc" && p.drugClassification === "keras") {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.brand?.toLowerCase().includes(q) ?? false) ||
+        (p.sku?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [availableRxProducts, rxProductSearch, rxClassFilter]);
 
   useEffect(() => {
     setImageLoadError(false);
@@ -649,9 +764,9 @@ export function PharmacistChatDesk({
 
   const activeBadge = activeSession ? getQueueStatusBadge(activeSession, mode) : null;
   const selectedRxProduct =
-    products.find((p) => p.id === rxProductId) ||
-    products.find((p) => p.drugClassification === "keras") ||
-    products[0] ||
+    availableRxProducts.find((p) => p.id === rxProductId) ||
+    availableRxProducts.find((p) => p.drugClassification === "keras") ||
+    availableRxProducts[0] ||
     null;
   const approvedMsg = activeSession
     ? activeSession.messages.find((m) => m.isRxApproved)
@@ -1384,18 +1499,184 @@ export function PharmacistChatDesk({
                     <label className="font-semibold text-slate-900 block mb-1.5">
                       Pilih Obat untuk Di-Approve ke Antrean
                     </label>
-                    <select
-                      value={rxProductId}
-                      onChange={(e) => setRxProductId(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-medium focus:outline-none focus:border-[#0B57D0]"
+                    <button
+                      type="button"
+                      onClick={() => setRxDropdownOpen((prev) => !prev)}
+                      className={`w-full px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] hover:bg-white border text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
+                        rxDropdownOpen
+                          ? "border-[#0B57D0] ring-2 ring-blue-100 bg-white"
+                          : "border-slate-200"
+                      }`}
                     >
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          [{p.drugClassification === "keras" ? "Rx" : "OTC"}] {p.name} (Stok:{" "}
-                          {p.stockQty})
-                        </option>
-                      ))}
-                    </select>
+                      {loadingRxProducts && availableRxProducts.length === 0 ? (
+                        <span className="inline-flex items-center gap-2 text-slate-500">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0B57D0]" />
+                          <span>Memuat daftar obat...</span>
+                        </span>
+                      ) : selectedRxProduct ? (
+                        <span className="flex items-center gap-2 min-w-0 flex-1">
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 border ${
+                              selectedRxProduct.drugClassification === "keras"
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-blue-50 text-blue-700 border-blue-200"
+                            }`}
+                          >
+                            {selectedRxProduct.drugClassification === "keras"
+                              ? "Rx"
+                              : "OTC"}
+                          </span>
+                          <span className="font-medium text-slate-900 truncate">
+                            {selectedRxProduct.name}
+                          </span>
+                          <span
+                            className={`text-[11px] shrink-0 tabular-nums font-medium ${
+                              selectedRxProduct.stockQty > 0
+                                ? "text-emerald-700"
+                                : "text-rose-600"
+                            }`}
+                          >
+                            Stok: {selectedRxProduct.stockQty}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">Pilih obat...</span>
+                      )}
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                          rxDropdownOpen ? "rotate-180 text-[#0B57D0]" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {rxDropdownOpen && (
+                      <div className="mt-2 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+                        <div className="p-2.5 border-b border-slate-100 space-y-2 bg-[#F8FAFC]/80">
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={rxProductSearch}
+                              onChange={(e) => setRxProductSearch(e.target.value)}
+                              placeholder="Cari nama obat, merek, atau SKU..."
+                              className="w-full pl-8 pr-3 py-2 rounded-lg bg-white border border-slate-200 text-base sm:text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B57D0]"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {(
+                              [
+                                { id: "all", label: "Semua" },
+                                { id: "keras", label: "Obat Keras (Rx)" },
+                                { id: "otc", label: "Bebas / OTC" },
+                              ] as const
+                            ).map((tab) => {
+                              const active = rxClassFilter === tab.id;
+                              return (
+                                <button
+                                  key={tab.id}
+                                  type="button"
+                                  onClick={() => setRxClassFilter(tab.id)}
+                                  className={`px-2.5 py-1 rounded-full text-[11px] transition-colors cursor-pointer ${
+                                    active
+                                      ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
+                                      : "text-slate-600 border border-transparent hover:bg-slate-100/70 hover:text-slate-900"
+                                  }`}
+                                >
+                                  {tab.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
+                          {loadingRxProducts && availableRxProducts.length === 0 ? (
+                            <div className="py-6 flex items-center justify-center gap-2 text-xs text-slate-500">
+                              <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0]" />
+                              <span>Memuat daftar obat cabang...</span>
+                            </div>
+                          ) : availableRxProducts.length === 0 ? (
+                            <div className="py-6 px-4 flex flex-col items-center justify-center text-center gap-2">
+                              <p className="text-xs text-slate-500">
+                                Daftar obat cabang belum tersedia.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => void loadBranchRxProducts()}
+                                className="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-[#0B57D0] inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                                <span>Muat Ulang Daftar Obat</span>
+                              </button>
+                            </div>
+                          ) : filteredRxProducts.length === 0 ? (
+                            <div className="py-5 px-4 text-center text-xs text-slate-400">
+                              Tidak ada obat yang cocok dengan pencarian.
+                            </div>
+                          ) : (
+                            filteredRxProducts.map((p) => {
+                              const isSelected = p.id === rxProductId;
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setRxProductId(p.id);
+                                    setRxDropdownOpen(false);
+                                    setRxProductSearch("");
+                                  }}
+                                  className={`w-full text-left px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
+                                    isSelected ? "bg-blue-50/70" : "hover:bg-slate-50"
+                                  }`}
+                                >
+                                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                                    <span
+                                      className={`mt-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 border ${
+                                        p.drugClassification === "keras"
+                                          ? "bg-rose-50 text-rose-700 border-rose-200"
+                                          : "bg-blue-50 text-blue-700 border-blue-200"
+                                      }`}
+                                    >
+                                      {p.drugClassification === "keras"
+                                        ? "Rx"
+                                        : "OTC"}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-medium text-slate-900 truncate">
+                                        {p.name}
+                                      </p>
+                                      {(p.brand || p.unit) && (
+                                        <p className="text-[11px] text-slate-500 truncate">
+                                          {[p.brand, p.unit]
+                                            .filter(Boolean)
+                                            .join(" · ")}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums ${
+                                        p.stockQty > 0
+                                          ? "bg-emerald-50 text-emerald-700"
+                                          : "bg-rose-50 text-rose-700"
+                                      }`}
+                                    >
+                                      {p.stockQty > 0
+                                        ? `Stok: ${p.stockQty}`
+                                        : "Habis"}
+                                    </span>
+                                    {isSelected && (
+                                      <Check className="w-3.5 h-3.5 text-[#0B57D0] shrink-0" />
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1459,7 +1740,7 @@ export function PharmacistChatDesk({
                 <div className="grid grid-cols-3 gap-2">
                     <button
                       type="button"
-                      disabled={sending}
+                      disabled={sending || !rxProductId}
                       onClick={handleApproveAndInjectRx}
                       className="py-2.5 px-3 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                     >
@@ -1497,7 +1778,7 @@ export function PharmacistChatDesk({
                   {rxModalMode === "approve" && (
                     <button
                       type="button"
-                      disabled={sending}
+                      disabled={sending || !rxProductId}
                       onClick={handleApproveAndInjectRx}
                       className="py-2.5 px-5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                     >

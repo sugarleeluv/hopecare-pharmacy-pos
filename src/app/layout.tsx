@@ -70,7 +70,7 @@ export default function RootLayout({
       </head>
       <body
         suppressHydrationWarning
-        className="font-sans antialiased bg-[var(--surface-canvas)] text-[var(--text-primary)] min-h-[100dvh] overflow-x-hidden max-w-full flex flex-col selection:bg-[#3B82F6]/30 selection:text-[var(--text-primary)]"
+        className="font-sans antialiased bg-[var(--surface-canvas)] text-[var(--text-primary)] min-h-[100dvh] overflow-x-clip max-w-full flex flex-col selection:bg-[#3B82F6]/30 selection:text-[var(--text-primary)]"
       >
         <AppShell>{children}</AppShell>
         <PwaRegister />

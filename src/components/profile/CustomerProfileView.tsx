@@ -4,26 +4,33 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  User,
-  Receipt,
-  LogOut,
   Camera,
   KeyRound,
   CheckCircle2,
   Mail,
   Phone,
   Loader2,
-  PackageSearch,
   ShoppingBag,
-  Store,
   ShieldCheck,
   Eye,
   EyeOff,
   AlertCircle,
+  FileText,
+  Download,
+  PackageCheck,
+  LogOut,
+  RefreshCw,
+  Store,
+  Pill,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR, formatDateTimeWIB } from "@/lib/format";
-import { getDeliveryMethodLabel } from "@/lib/shipping";
+import {
+  exportCustomerInvoicePdf,
+  getInvoicePaymentLabel,
+  resolveInvoiceItemTotal,
+  type CustomerInvoiceData,
+} from "@/lib/pdf-invoice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,55 +55,63 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  CustomerAccountSidebar,
+  type CustomerProfileTab,
+} from "./CustomerAccountSidebar";
+import { CustomerInvoiceModal } from "./CustomerInvoiceModal";
+import { OrderTrackingView } from "@/components/orders/OrderTrackingView";
+import { PrescriptionChatPageView } from "@/components/chat/PrescriptionChatPageView";
 
-type ProfileTab = "biodata" | "transactions";
-
-interface CustomerTransactionItem {
-  id: string;
-  productName: string;
-  qty: number;
-  unitSellPrice: number;
-  lineTotal: number;
-}
-
-interface CustomerTransaction {
-  id: string;
-  invoiceNumber: string;
+interface CustomerTransaction extends CustomerInvoiceData {
   channel: string;
-  deliveryMethod: string;
-  shippingFee: number;
-  shippingAddress?: string | null;
-  paymentMethod: string;
-  status: string;
-  totalSales: number;
-  createdAt: string;
-  branch?: {
-    shortName: string;
-    name: string;
-  } | null;
-  items: CustomerTransactionItem[];
 }
 
-const STATUS_BADGE: Record<
-  string,
-  { label: string; variant: "success" | "warning" | "info" | "danger" }
-> = {
-  completed: { label: "Selesai", variant: "success" },
-  COMPLETED: { label: "Selesai", variant: "success" },
-  pending: { label: "Menunggu", variant: "warning" },
-  PENDING: { label: "Menunggu", variant: "warning" },
-  processing: { label: "Diproses", variant: "info" },
-  cancelled: { label: "Dibatalkan", variant: "danger" },
+const STATUS_META: Record<string, { label: string; textClass: string }> = {
+  completed: { label: "Selesai", textClass: "text-emerald-600" },
+  COMPLETED: { label: "Selesai", textClass: "text-emerald-600" },
+  ready: { label: "Siap Ambil", textClass: "text-[#0B57D0]" },
+  preparing: { label: "Disiapkan", textClass: "text-[#0B57D0]" },
+  processing: { label: "Diproses", textClass: "text-[#0B57D0]" },
+  pending_queue: { label: "Menunggu", textClass: "text-amber-600" },
+  pending: { label: "Menunggu", textClass: "text-amber-600" },
+  PENDING: { label: "Menunggu", textClass: "text-amber-600" },
+  scheduled_next_day: { label: "Terjadwal", textClass: "text-amber-600" },
+  cancelled: { label: "Dibatalkan", textClass: "text-rose-600" },
 };
+
+function getShortDeliveryLabel(method: string): string {
+  const norm = (method || "").toUpperCase();
+  if (norm === "GOSEND" || norm === "INSTANT_COURIER") return "GoSend";
+  if (norm === "PICKUP" || norm === "PICKUP_STORE") return "Pick Up";
+  if (norm === "SCHEDULED") return "Terjadwal";
+  if (norm === "WALK_IN") return "Walk-In";
+  return method || "Apotek";
+}
+
+function resolveTabFromParam(tabParam: string | null): CustomerProfileTab {
+  if (tabParam === "transactions") return "transactions";
+  if (tabParam === "chat") return "chat";
+  if (tabParam === "orders") return "orders";
+  return "biodata";
+}
+
+function isOrderCompletedOrCancelled(status: string): boolean {
+  const s = status.toLowerCase();
+  return s === "completed" || s === "cancelled";
+}
 
 export function CustomerProfileView() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, loadingAuth, refreshAuth, logout, showToast } = useHopeCare();
 
-  const initialTab: ProfileTab =
-    searchParams.get("tab") === "transactions" ? "transactions" : "biodata";
-  const [activeTab, setActiveTab] = useState<ProfileTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<CustomerProfileTab>(() =>
+    resolveTabFromParam(searchParams.get("tab"))
+  );
+  const [trackedInvoice, setTrackedInvoice] = useState<string>(
+    () => searchParams.get("invoice")?.trim() ?? ""
+  );
 
   // Biodata & Contact form state
   const [name, setName] = useState("");
@@ -121,17 +136,21 @@ export function CustomerProfileView() {
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  // Transaction list state
+  // Transaction list & invoice modal state
   const [transactions, setTransactions] = useState<CustomerTransaction[]>([]);
   const [loadingTx, setLoadingTx] = useState(false);
   const [txLoaded, setTxLoaded] = useState(false);
+  const [selectedInvoice, setSelectedInvoice] =
+    useState<CustomerTransaction | null>(null);
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<
+    string | null
+  >(null);
 
   useEffect(() => {
-    const tabParam = searchParams.get("tab");
-    if (tabParam === "transactions") {
-      setActiveTab("transactions");
-    } else if (tabParam === "biodata") {
-      setActiveTab("biodata");
+    setActiveTab(resolveTabFromParam(searchParams.get("tab")));
+    const invParam = searchParams.get("invoice");
+    if (invParam !== null) {
+      setTrackedInvoice(invParam.trim());
     }
   }, [searchParams]);
 
@@ -141,6 +160,21 @@ export function CustomerProfileView() {
       setPhone(user.phone ?? "");
     }
   }, [user]);
+
+  const handleSelectTab = useCallback(
+    (nextTab: CustomerProfileTab, invoiceNumber?: string) => {
+      setActiveTab(nextTab);
+      if (nextTab === "orders") {
+        setTrackedInvoice(invoiceNumber?.trim() ?? "");
+      }
+      const qs = new URLSearchParams({ tab: nextTab });
+      if (nextTab === "orders" && invoiceNumber?.trim()) {
+        qs.set("invoice", invoiceNumber.trim());
+      }
+      router.replace(`/profile?${qs.toString()}`, { scroll: false });
+    },
+    [router]
+  );
 
   const loadTransactions = useCallback(async () => {
     setLoadingTx(true);
@@ -163,6 +197,17 @@ export function CustomerProfileView() {
       void loadTransactions();
     }
   }, [activeTab, user, txLoaded, loadTransactions]);
+
+  const handleDownloadInvoicePdf = async (tx: CustomerTransaction) => {
+    setDownloadingInvoiceId(tx.id);
+    try {
+      await exportCustomerInvoicePdf(tx);
+    } catch {
+      showToast("Gagal membuat file PDF invoice. Silakan coba lagi.", "error");
+    } finally {
+      setDownloadingInvoiceId(null);
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,9 +349,9 @@ export function CustomerProfileView() {
 
   if (loadingAuth && !user) {
     return (
-      <main className="flex-1 bg-[#F4F9FC] py-16 px-4 flex items-center justify-center">
-        <div className="flex items-center gap-2 text-xs text-[#475569]">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0077B6]" />
+      <main className="flex-1 bg-[#F8FAFC] py-16 px-4 flex items-center justify-center">
+        <div className="flex items-center gap-2 text-xs text-slate-500">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0]" />
           <span>Memuat profil akun...</span>
         </div>
       </main>
@@ -317,492 +362,463 @@ export function CustomerProfileView() {
     return null;
   }
 
-  const initials = user.name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0])
-    .join("")
-    .toUpperCase();
+  const initials =
+    user.name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0])
+      .join("")
+      .toUpperCase() || "AK";
 
   const isEmailVerified =
     user.authProvider === "google" || user.authProvider === "hybrid";
 
   return (
-    <main className="flex-1 bg-[#F4F9FC] py-6 sm:py-8">
+    <main className="flex-1 bg-[#F8FAFC] py-6 sm:py-8">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col lg:flex-row gap-6 items-start">
-          {/* LEFT SIDEBAR (Tokopedia-style Account Menu) */}
-          <aside className="w-full lg:w-[260px] shrink-0 space-y-4">
-            <Card className="rounded-2xl border-[#E2E8F0] shadow-xs overflow-hidden">
-              <CardContent className="p-4 space-y-4">
-                {/* Summary */}
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-full bg-[#0B2545] text-white font-bold text-sm flex items-center justify-center overflow-hidden border border-[#E2E8F0] shrink-0">
-                    {user.avatarUrl ? (
-                      <img
-                        src={user.avatarUrl}
-                        alt={user.name}
-                        className="w-full h-full object-cover"
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
-                      initials
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-[#0B2545] truncate">
-                      {user.name}
-                    </p>
-                    <p className="text-[11px] text-[#64748B] truncate">
-                      {user.email}
-                    </p>
-                  </div>
-                </div>
-
-                <Separator />
-
-                {/* Sidebar Nav */}
-                <nav aria-label="Menu Profil Akun" className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("biodata")}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
-                      activeTab === "biodata"
-                        ? "bg-[#F4F9FC] text-[#0077B6] border border-[#0077B6]/20"
-                        : "text-[#475569] hover:bg-[#F4F9FC] hover:text-[#0B2545]"
-                    }`}
-                  >
-                    <User className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>Profil Saya</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("transactions")}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
-                      activeTab === "transactions"
-                        ? "bg-[#F4F9FC] text-[#0077B6] border border-[#0077B6]/20"
-                        : "text-[#475569] hover:bg-[#F4F9FC] hover:text-[#0B2545]"
-                    }`}
-                  >
-                    <Receipt className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>Daftar Transaksi</span>
-                  </button>
-
-                  <Link
-                    href="/prescription-chat"
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#475569] hover:bg-[#F4F9FC] hover:text-[#0B2545] transition-colors"
-                  >
-                    <PackageSearch
-                      className="w-4 h-4 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>Chat &amp; Resep Apoteker</span>
-                  </Link>
-
-                  <Link
-                    href="/lacak-pesanan"
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#475569] hover:bg-[#F4F9FC] hover:text-[#0B2545] transition-colors"
-                  >
-                    <PackageSearch
-                      className="w-4 h-4 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>Lacak Pesanan</span>
-                  </Link>
-
-                  <Separator className="my-2" />
-
-                  <button
-                    type="button"
-                    onClick={() => setLogoutDialogOpen(true)}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#B91C1C] hover:bg-rose-50 transition-colors"
-                  >
-                    <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>Keluar (Logout)</span>
-                  </button>
-                </nav>
-              </CardContent>
-            </Card>
-          </aside>
+          {/* PERSISTENT LEFT SIDEBAR (Never unmounts across all account views) */}
+          <CustomerAccountSidebar
+            userName={user.name}
+            userEmail={user.email}
+            avatarUrl={user.avatarUrl}
+            initials={initials}
+            activeTab={activeTab}
+            onSelectTab={(tab) => handleSelectTab(tab)}
+            onLogoutClick={() => setLogoutDialogOpen(true)}
+          />
 
           {/* RIGHT MAIN PANEL */}
           <section className="flex-1 min-w-0 w-full">
-            <Card className="rounded-2xl border-[#E2E8F0] shadow-xs overflow-hidden">
-              {/* Top Navigation Tabs */}
-              <div className="border-b border-[#E2E8F0] bg-white px-5 sm:px-6 flex items-center gap-6 overflow-x-auto">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("biodata")}
-                  className={`py-3.5 text-xs sm:text-sm font-bold border-b-2 transition-colors whitespace-nowrap ${
-                    activeTab === "biodata"
-                      ? "border-[#0077B6] text-[#0077B6]"
-                      : "border-transparent text-[#64748B] hover:text-[#0B2545]"
-                  }`}
-                >
-                  Biodata Diri
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("transactions")}
-                  className={`py-3.5 text-xs sm:text-sm font-bold border-b-2 transition-colors whitespace-nowrap ${
-                    activeTab === "transactions"
-                      ? "border-[#0077B6] text-[#0077B6]"
-                      : "border-transparent text-[#64748B] hover:text-[#0B2545]"
-                  }`}
-                >
-                  Daftar Transaksi
-                </button>
-              </div>
-
-              {/* TAB CONTENT */}
+            <Card className="rounded-2xl border-slate-200/90 bg-white shadow-xs overflow-hidden">
               <CardContent className="p-5 sm:p-7">
-                {activeTab === "biodata" ? (
-                  <div className="flex flex-col md:flex-row gap-7 items-start">
-                    {/* Left Column: Avatar Card + Password + Logout */}
-                    <div className="w-full md:w-[250px] shrink-0 space-y-3">
-                      <div className="p-4 rounded-2xl border border-[#E2E8F0] bg-[#F4F9FC]/60 space-y-3.5 text-center">
-                        <div className="w-40 h-40 mx-auto rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden flex items-center justify-center shadow-2xs">
-                          {user.avatarUrl ? (
-                            <img
-                              src={user.avatarUrl}
-                              alt={user.name}
-                              className="w-full h-full object-cover"
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <div className="w-full h-full bg-[#0B2545] text-white flex items-center justify-center text-3xl font-extrabold">
-                              {initials}
-                            </div>
-                          )}
-                        </div>
+                {activeTab === "biodata" && (
+                  <div className="space-y-6">
+                    <div className="pb-4 border-b border-slate-100">
+                      <h1 className="text-base font-bold text-slate-900">
+                        Profil &amp; Biodata Diri
+                      </h1>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Kelola informasi akun, kontak pengiriman, dan keamanan kata
+                        sandi Anda.
+                      </p>
+                    </div>
 
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept="image/jpeg,image/png"
-                          onChange={handleAvatarChange}
-                          className="hidden"
-                        />
+                    <div className="flex flex-col md:flex-row gap-7 items-start">
+                      {/* Left Column: Avatar Card + Password + Logout */}
+                      <div className="w-full md:w-[240px] shrink-0 space-y-3">
+                        <div className="p-4 rounded-2xl border border-slate-200/80 bg-[#F8FAFC] space-y-3.5 text-center">
+                          <div className="w-36 h-36 mx-auto rounded-2xl bg-white border border-slate-200 overflow-hidden flex items-center justify-center">
+                            {user.avatarUrl ? (
+                              <img
+                                src={user.avatarUrl}
+                                alt={user.name}
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              <div className="w-full h-full bg-[#0B57D0] text-white flex items-center justify-center text-3xl font-extrabold">
+                                {initials}
+                              </div>
+                            )}
+                          </div>
+
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png"
+                            onChange={handleAvatarChange}
+                            className="hidden"
+                          />
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={uploadingAvatar}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="w-full h-9 rounded-xl font-semibold text-xs border-slate-200 hover:bg-white hover:border-[#0B57D0]/40 hover:text-[#0B57D0]"
+                          >
+                            {uploadingAvatar ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Camera className="w-4 h-4" />
+                            )}
+                            <span>
+                              {uploadingAvatar ? "Mengunggah..." : "Pilih Foto"}
+                            </span>
+                          </Button>
+
+                          <p className="text-[11px] text-slate-500 leading-relaxed text-left">
+                            Maksimum 2 MB. Format: <strong>.JPG .JPEG .PNG</strong>
+                          </p>
+                        </div>
 
                         <Button
                           type="button"
                           variant="outline"
-                          disabled={uploadingAvatar}
-                          onClick={() => fileInputRef.current?.click()}
-                          className="w-full h-10 rounded-xl font-bold text-xs"
+                          onClick={() => {
+                            setPasswordError("");
+                            setPasswordModalOpen(true);
+                          }}
+                          className="w-full h-10 rounded-xl font-semibold text-xs justify-start border-slate-200 hover:border-[#0B57D0]/40 hover:text-[#0B57D0]"
                         >
-                          {uploadingAvatar ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Camera className="w-4 h-4" />
-                          )}
+                          <KeyRound
+                            className="w-4 h-4 text-[#0B57D0]"
+                            aria-hidden="true"
+                          />
                           <span>
-                            {uploadingAvatar ? "Mengunggah..." : "Pilih Foto"}
+                            {user.hasPassword
+                              ? "Ubah Kata Sandi"
+                              : "Buat Kata Sandi"}
                           </span>
                         </Button>
 
-                        <p className="text-[11px] text-[#64748B] leading-relaxed text-left">
-                          Besar file: maksimum 2 MB. Ekstensi file yang
-                          diperbolehkan: <strong>.JPG .JPEG .PNG</strong>
-                        </p>
+                        <Button
+                          type="button"
+                          variant="destructiveSoft"
+                          onClick={() => setLogoutDialogOpen(true)}
+                          className="w-full h-10 rounded-xl font-semibold text-xs justify-start md:hidden"
+                        >
+                          <LogOut className="w-4 h-4" aria-hidden="true" />
+                          <span>Keluar / Logout</span>
+                        </Button>
                       </div>
 
+                      {/* Right Column: Biodata Diri & Kontak */}
+                      <form
+                        onSubmit={handleSaveProfile}
+                        className="flex-1 w-full space-y-6"
+                      >
+                        {profileError && (
+                          <div
+                            role="alert"
+                            className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2"
+                          >
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                            <span>{profileError}</span>
+                          </div>
+                        )}
+
+                        <div className="space-y-4">
+                          <h2 className="text-sm font-bold text-slate-900">
+                            Biodata Diri
+                          </h2>
+
+                          <div className="grid sm:grid-cols-[135px_1fr] items-center gap-2 sm:gap-4">
+                            <Label
+                              htmlFor="profile-name"
+                              className="text-slate-600 font-medium"
+                            >
+                              Nama Lengkap
+                            </Label>
+                            <Input
+                              id="profile-name"
+                              type="text"
+                              required
+                              value={name}
+                              onChange={(e) => setName(e.target.value)}
+                              placeholder="Nama lengkap Anda"
+                              className="max-w-md"
+                            />
+                          </div>
+                        </div>
+
+                        <Separator />
+
+                        <div className="space-y-4">
+                          <h2 className="text-sm font-bold text-slate-900">
+                            Kontak
+                          </h2>
+
+                          <div className="grid sm:grid-cols-[135px_1fr] items-center gap-2 sm:gap-4">
+                            <span className="text-xs font-medium text-slate-600">
+                              Email
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                                <Mail
+                                  className="w-3.5 h-3.5 text-[#0B57D0]"
+                                  aria-hidden="true"
+                                />
+                                {user.email}
+                              </span>
+                              {isEmailVerified && (
+                                <Badge variant="success" className="text-[10px]">
+                                  <CheckCircle2
+                                    className="w-3 h-3"
+                                    aria-hidden="true"
+                                  />
+                                  Terverifikasi
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid sm:grid-cols-[135px_1fr] items-start gap-2 sm:gap-4">
+                            <Label
+                              htmlFor="profile-phone"
+                              className="text-slate-600 font-medium sm:pt-2.5"
+                            >
+                              Nomor HP / WA
+                            </Label>
+                            <div className="space-y-1.5 max-w-md w-full">
+                              <div className="relative">
+                                <Phone
+                                  className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                  aria-hidden="true"
+                                />
+                                <Input
+                                  id="profile-phone"
+                                  type="tel"
+                                  value={phone}
+                                  onChange={(e) => setPhone(e.target.value)}
+                                  placeholder="08xxxxxxxxxx"
+                                  className="pl-10"
+                                />
+                              </div>
+                              {!user.phone && (
+                                <p className="text-[11px] text-slate-500">
+                                  Tambahkan nomor WhatsApp aktif untuk konfirmasi
+                                  pesanan.
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="pt-1">
+                          <Button
+                            type="submit"
+                            disabled={savingProfile}
+                            className="rounded-xl font-semibold px-6 h-10 bg-[#0B57D0] hover:bg-[#0842A0] text-white"
+                          >
+                            {savingProfile && (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            )}
+                            <span>
+                              {savingProfile
+                                ? "Menyimpan..."
+                                : "Simpan Perubahan"}
+                            </span>
+                          </Button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === "transactions" && (
+                  <div className="space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                      <div>
+                        <h1 className="text-base font-bold text-slate-900">
+                          Daftar Transaksi
+                        </h1>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Riwayat pembelian dan invoice resmi akun {user.email}.
+                        </p>
+                      </div>
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => {
-                          setPasswordError("");
-                          setPasswordModalOpen(true);
-                        }}
-                        className="w-full h-10 rounded-xl font-semibold text-xs justify-start"
+                        size="sm"
+                        disabled={loadingTx}
+                        onClick={() => void loadTransactions()}
+                        className="rounded-xl border-slate-200 text-xs font-semibold text-slate-700 hover:bg-[#EFF6FF] hover:text-[#0B57D0] hover:border-[#BFDBFE]"
                       >
-                        <KeyRound
-                          className="w-4 h-4 text-[#0077B6]"
-                          aria-hidden="true"
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${
+                            loadingTx ? "animate-spin" : ""
+                          }`}
                         />
-                        <span>
-                          {user.hasPassword
-                            ? "Ubah Kata Sandi"
-                            : "Buat Kata Sandi"}
-                        </span>
-                      </Button>
-
-                      <Button
-                        type="button"
-                        variant="destructiveSoft"
-                        onClick={() => setLogoutDialogOpen(true)}
-                        className="w-full h-10 rounded-xl font-semibold text-xs justify-start"
-                      >
-                        <LogOut className="w-4 h-4" aria-hidden="true" />
-                        <span>Keluar / Logout</span>
-                      </Button>
-                    </div>
-
-                    {/* Right Column: Biodata Diri & Kontak */}
-                    <form
-                      onSubmit={handleSaveProfile}
-                      className="flex-1 w-full space-y-6"
-                    >
-                      {profileError && (
-                        <div
-                          role="alert"
-                          className="p-3 rounded-xl bg-[#FEE2E2]/80 border border-[#FECACA] text-[#B91C1C] text-xs font-medium flex items-start gap-2"
-                        >
-                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                          <span>{profileError}</span>
-                        </div>
-                      )}
-
-                      {/* Section 1: Ubah Biodata Diri */}
-                      <div className="space-y-4">
-                        <div>
-                          <h2 className="text-sm font-bold text-[#0B2545]">
-                            Ubah Biodata Diri
-                          </h2>
-                          <p className="text-[11px] text-[#64748B] mt-0.5">
-                            Nama lengkap ini digunakan pada label pengiriman dan
-                            verifikasi resep apoteker.
-                          </p>
-                        </div>
-
-                        <div className="grid sm:grid-cols-[140px_1fr] items-center gap-2 sm:gap-4">
-                          <Label
-                            htmlFor="profile-name"
-                            className="text-[#475569] font-medium"
-                          >
-                            Nama Lengkap
-                          </Label>
-                          <Input
-                            id="profile-name"
-                            type="text"
-                            required
-                            value={name}
-                            onChange={(e) => setName(e.target.value)}
-                            placeholder="Nama lengkap Anda"
-                            className="max-w-md"
-                          />
-                        </div>
-                      </div>
-
-                      <Separator />
-
-                      {/* Section 2: Ubah Kontak */}
-                      <div className="space-y-4">
-                        <div>
-                          <h2 className="text-sm font-bold text-[#0B2545]">
-                            Ubah Kontak
-                          </h2>
-                          <p className="text-[11px] text-[#64748B] mt-0.5">
-                            Pastikan nomor HP / WhatsApp aktif untuk konfirmasi
-                            pesanan dan pengiriman instan.
-                          </p>
-                        </div>
-
-                        <div className="grid sm:grid-cols-[140px_1fr] items-center gap-2 sm:gap-4">
-                          <span className="text-xs font-medium text-[#475569]">
-                            Email
-                          </span>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B2545]">
-                              <Mail
-                                className="w-3.5 h-3.5 text-[#0077B6]"
-                                aria-hidden="true"
-                              />
-                              {user.email}
-                            </span>
-                            {isEmailVerified && (
-                              <Badge variant="success" className="text-[10px]">
-                                <CheckCircle2
-                                  className="w-3 h-3"
-                                  aria-hidden="true"
-                                />
-                                Terverifikasi
-                              </Badge>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="grid sm:grid-cols-[140px_1fr] items-start gap-2 sm:gap-4">
-                          <Label
-                            htmlFor="profile-phone"
-                            className="text-[#475569] font-medium sm:pt-2.5"
-                          >
-                            Nomor HP / WA
-                          </Label>
-                          <div className="space-y-1.5 max-w-md w-full">
-                            <div className="relative">
-                              <Phone
-                                className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                                aria-hidden="true"
-                              />
-                              <Input
-                                id="profile-phone"
-                                type="tel"
-                                value={phone}
-                                onChange={(e) => setPhone(e.target.value)}
-                                placeholder="08xxxxxxxxxx"
-                                className="pl-10"
-                              />
-                            </div>
-                            {!user.phone && (
-                              <p className="text-[11px] text-[#64748B]">
-                                Belum ada nomor HP tersimpan. Tambahkan nomor
-                                WhatsApp Anda.
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="pt-2 flex items-center gap-3">
-                        <Button
-                          type="submit"
-                          variant="cta"
-                          size="lg"
-                          disabled={savingProfile}
-                          className="rounded-xl font-bold px-6"
-                        >
-                          {savingProfile && (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          )}
-                          <span>
-                            {savingProfile
-                              ? "Menyimpan..."
-                              : "Simpan Perubahan"}
-                          </span>
-                        </Button>
-                      </div>
-                    </form>
-                  </div>
-                ) : (
-                  /* TAB 2: DAFTAR TRANSAKSI */
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h2 className="text-sm font-bold text-[#0B2545]">
-                          Riwayat Pesanan Anda
-                        </h2>
-                        <p className="text-xs text-[#64748B]">
-                          Daftar transaksi obat &amp; alat kesehatan pada akun{" "}
-                          {user.email}.
-                        </p>
-                      </div>
-                      <Button asChild variant="outline" size="sm">
-                        <Link href="/lacak-pesanan">
-                          <PackageSearch className="w-3.5 h-3.5" />
-                          <span>Lacak Invoice</span>
-                        </Link>
+                        <span>Segarkan</span>
                       </Button>
                     </div>
 
                     {loadingTx ? (
-                      <div className="py-12 flex items-center justify-center gap-2 text-xs text-[#64748B]">
-                        <Loader2 className="w-4 h-4 animate-spin text-[#0077B6]" />
+                      <div className="py-14 flex items-center justify-center gap-2 text-xs text-slate-500">
+                        <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0]" />
                         <span>Memuat daftar transaksi...</span>
                       </div>
                     ) : transactions.length === 0 ? (
-                      <div className="py-14 text-center space-y-3 bg-[#F4F9FC]/60 rounded-2xl border border-[#E2E8F0]">
-                        <div className="w-12 h-12 rounded-2xl bg-white border border-[#E2E8F0] text-[#64748B] flex items-center justify-center mx-auto">
+                      <div className="py-14 text-center space-y-3 bg-[#F8FAFC] rounded-2xl border border-slate-200/80">
+                        <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
                           <ShoppingBag className="w-6 h-6" aria-hidden="true" />
                         </div>
                         <div className="space-y-1">
-                          <p className="text-sm font-bold text-[#0B2545]">
+                          <p className="text-sm font-bold text-slate-900">
                             Belum Ada Transaksi
                           </p>
-                          <p className="text-xs text-[#64748B] max-w-xs mx-auto">
-                            Pesanan yang Anda lakukan setelah login akan muncul
-                            di halaman ini.
+                          <p className="text-xs text-slate-500 max-w-xs mx-auto">
+                            Pesanan yang Anda lakukan setelah login akan tampil
+                            di halaman ini lengkap dengan invoice resmi.
                           </p>
                         </div>
-                        <Button asChild variant="cta" size="sm">
+                        <Button
+                          asChild
+                          size="sm"
+                          className="rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white"
+                        >
                           <Link href="/katalog">Mulai Belanja Obat</Link>
                         </Button>
                       </div>
                     ) : (
                       <div className="space-y-3">
                         {transactions.map((tx) => {
-                          const badge = STATUS_BADGE[tx.status] ?? {
+                          const statusMeta = STATUS_META[tx.status] ?? {
                             label: tx.status,
-                            variant: "info" as const,
+                            textClass: "text-[#0B57D0]",
                           };
+                          const firstItem = tx.items[0];
+                          const extraItemsCount = Math.max(
+                            0,
+                            tx.items.length - 1
+                          );
+                          const showTrackButton = !isOrderCompletedOrCancelled(
+                            tx.status
+                          );
+
                           return (
-                            <div
+                            <article
                               key={tx.id}
-                              className="p-4 rounded-2xl border border-[#E2E8F0] bg-white hover:border-[#CBD5E1] transition-colors space-y-3"
+                              className="rounded-xl border border-slate-200/90 bg-white overflow-hidden hover:border-[#BFDBFE] transition-colors"
                             >
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-bold text-[#0B2545] tabular-nums">
-                                    {tx.invoiceNumber}
+                              {/* Row 1: Compact Store & Status Header */}
+                              <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0 text-xs">
+                                  <Store
+                                    className="w-3.5 h-3.5 text-[#0B57D0] shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="font-semibold text-slate-900 truncate">
+                                    HopeCare {tx.branch?.shortName || "Apotek"}
                                   </span>
-                                  <span className="text-[#CBD5E1]">|</span>
-                                  <span className="inline-flex items-center gap-1 text-[#475569]">
-                                    <Store
-                                      className="w-3.5 h-3.5 text-[#0077B6]"
-                                      aria-hidden="true"
-                                    />
-                                    {tx.branch?.shortName ?? "Cabang"}
+                                  <span className="text-slate-300 hidden sm:inline">
+                                    &middot;
                                   </span>
-                                  <span className="text-[#64748B] text-[11px]">
+                                  <span className="text-[11px] text-slate-500 hidden sm:inline tabular-nums shrink-0">
                                     {formatDateTimeWIB(tx.createdAt)}
                                   </span>
-                                  <Badge variant="info" className="text-[10px]">
-                                    {getDeliveryMethodLabel(tx.deliveryMethod)} &bull;{" "}
-                                    {tx.shippingFee === 0
-                                      ? "Rp 0"
-                                      : formatIDR(tx.shippingFee)}
-                                  </Badge>
-                                  <Badge variant="secondary" className="text-[10px]">
-                                    {tx.paymentMethod.toUpperCase() === "CASH" ||
-                                    tx.paymentMethod.toUpperCase() === "CASH_COUNTER"
-                                      ? "Cash / Tunai"
-                                      : tx.paymentMethod.toUpperCase() === "QRIS"
-                                      ? "QRIS"
-                                      : tx.paymentMethod.toUpperCase()}
-                                  </Badge>
                                 </div>
-                                <Badge variant={badge.variant}>
-                                  {badge.label}
-                                </Badge>
+                                <span
+                                  className={`text-xs font-semibold uppercase tracking-wide shrink-0 ${statusMeta.textClass}`}
+                                >
+                                  {statusMeta.label}
+                                </span>
                               </div>
 
-                              <Separator />
+                              {/* Row 2: Single-Focus Product Row */}
+                              {firstItem && (
+                                <div className="px-4 py-3.5 flex items-center gap-3.5">
+                                  <div className="w-14 h-14 rounded-xl bg-[#F8FAFC] border border-slate-100 overflow-hidden flex items-center justify-center shrink-0">
+                                    {firstItem.imageUrl ? (
+                                      <img
+                                        src={firstItem.imageUrl}
+                                        alt={firstItem.productName}
+                                        className="w-full h-full object-contain p-1"
+                                      />
+                                    ) : (
+                                      <Pill
+                                        className="w-5 h-5 text-slate-300"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                  </div>
 
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div className="space-y-1 text-xs text-[#475569]">
-                                  {tx.items.slice(0, 3).map((item) => (
-                                    <p key={item.id}>
-                                      <strong className="text-[#0B2545]">
-                                        {item.productName}
-                                      </strong>{" "}
-                                      &times; {item.qty}
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-[13px] sm:text-sm font-medium text-slate-900 truncate">
+                                      {firstItem.productName}
                                     </p>
-                                  ))}
-                                  {tx.items.length > 3 && (
-                                    <p className="text-[11px] text-[#64748B]">
-                                      +{tx.items.length - 3} produk lainnya
+                                    <p className="text-xs text-slate-500 mt-0.5 truncate">
+                                      x{firstItem.qty}
+                                      {extraItemsCount > 0
+                                        ? ` · +${extraItemsCount} produk lainnya`
+                                        : ""}{" "}
+                                      &middot;{" "}
+                                      {getShortDeliveryLabel(tx.deliveryMethod)}{" "}
+                                      &middot;{" "}
+                                      {getInvoicePaymentLabel(tx.paymentMethod)}
                                     </p>
-                                  )}
-                                </div>
-                                <div className="sm:text-right shrink-0">
-                                  <p className="text-[11px] text-[#64748B]">
-                                    Total Belanja
+                                  </div>
+
+                                  <p className="text-xs text-slate-600 tabular-nums shrink-0">
+                                    {formatIDR(
+                                      resolveInvoiceItemTotal(firstItem)
+                                    )}
                                   </p>
-                                  <p className="text-sm font-extrabold text-[#0B2545] tabular-nums">
+                                </div>
+                              )}
+
+                              {/* Row 3: Shopee-Style Total & Actions Footer */}
+                              <div className="px-4 py-3 bg-[#FAFCFF] border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                                <div className="text-xs text-slate-500">
+                                  <span>Total Pesanan:</span>
+                                  <span className="ml-1.5 text-sm sm:text-base font-bold text-[#0B57D0] tabular-nums">
                                     {formatIDR(tx.totalSales)}
-                                  </p>
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {showTrackButton && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleSelectTab(
+                                          "orders",
+                                          tx.invoiceNumber
+                                        )
+                                      }
+                                      className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                    >
+                                      <PackageCheck className="w-3.5 h-3.5 text-[#0B57D0]" />
+                                      <span>Lacak</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedInvoice(tx)}
+                                    className="px-3.5 py-1.5 rounded-lg bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                  >
+                                    <FileText className="w-3.5 h-3.5" />
+                                    <span>Invoice</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={downloadingInvoiceId === tx.id}
+                                    onClick={() =>
+                                      void handleDownloadInvoicePdf(tx)
+                                    }
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-50 cursor-pointer"
+                                    aria-label={`Unduh PDF ${tx.invoiceNumber}`}
+                                  >
+                                    {downloadingInvoiceId === tx.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Download className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>PDF</span>
+                                  </button>
                                 </div>
                               </div>
-                              <p className="text-[11px] font-medium text-amber-800 bg-amber-50/80 border border-amber-200/70 rounded-lg px-2.5 py-1.5">
-                                Kebijakan Transaksi: Barang yang sudah di beli tidak dapat di kembalikan.
-                              </p>
-                            </div>
+                            </article>
                           );
                         })}
+
+                        <p className="text-[11px] text-slate-500 pt-1">
+                          Catatan: Barang yang sudah dibeli tidak dapat
+                          dikembalikan. Rincian lengkap tersedia pada dokumen
+                          invoice resmi.
+                        </p>
                       </div>
                     )}
                   </div>
+                )}
+
+                {activeTab === "chat" && <PrescriptionChatPageView embedded />}
+
+                {activeTab === "orders" && (
+                  <OrderTrackingView embedded initialInvoice={trackedInvoice} />
                 )}
               </CardContent>
             </Card>
@@ -810,17 +826,25 @@ export function CustomerProfileView() {
         </div>
       </div>
 
+      {/* INVOICE MODAL (Matches Admin Laporan Keuangan Template) */}
+      <CustomerInvoiceModal
+        invoice={selectedInvoice}
+        open={Boolean(selectedInvoice)}
+        onClose={() => setSelectedInvoice(null)}
+        onDownloadError={(msg) => showToast(msg, "error")}
+      />
+
       {/* PASSWORD MODAL (CREATE OR CHANGE) */}
       <Dialog open={passwordModalOpen} onOpenChange={setPasswordModalOpen}>
         <DialogContent className="sm:max-w-md rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="text-[#0B2545] flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-[#0077B6]" />
+            <DialogTitle className="text-slate-900 flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-[#0B57D0]" />
               <span>
                 {user.hasPassword ? "Ubah Kata Sandi" : "Buat Kata Sandi"}
               </span>
             </DialogTitle>
-            <DialogDescription className="text-xs text-[#475569]">
+            <DialogDescription className="text-xs text-slate-500">
               {user.hasPassword
                 ? "Masukkan kata sandi saat ini dan kata sandi baru akun Anda."
                 : "Anda masuk menggunakan Google SSO. Buat kata sandi agar juga bisa masuk lewat Email & Kata Sandi."}
@@ -831,7 +855,7 @@ export function CustomerProfileView() {
             {passwordError && (
               <div
                 role="alert"
-                className="p-3 rounded-xl bg-[#FEE2E2]/80 border border-[#FECACA] text-[#B91C1C] text-xs font-medium"
+                className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"
               >
                 {passwordError}
               </div>
@@ -867,7 +891,7 @@ export function CustomerProfileView() {
                   type="button"
                   onClick={() => setShowPasswords((prev) => !prev)}
                   aria-label="Tampilkan atau sembunyikan kata sandi"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#64748B] hover:text-[#0B2545]"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-900"
                 >
                   {showPasswords ? (
                     <EyeOff className="w-4 h-4" />
@@ -898,7 +922,11 @@ export function CustomerProfileView() {
               >
                 Batal
               </Button>
-              <Button type="submit" variant="cta" disabled={savingPassword}>
+              <Button
+                type="submit"
+                disabled={savingPassword}
+                className="bg-[#0B57D0] hover:bg-[#0842A0] text-white"
+              >
                 {savingPassword && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>Simpan Kata Sandi</span>
               </Button>

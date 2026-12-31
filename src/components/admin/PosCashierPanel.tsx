@@ -180,6 +180,7 @@ export function PosCashierPanel({
   const [customerName, setCustomerName] = useState("Pelanggan Walk-In");
   const [submittingPos, setSubmittingPos] = useState(false);
   const [holdingPos, setHoldingPos] = useState(false);
+  const [posError, setPosError] = useState<string | null>(null);
 
   // Member & Loyalty state
   const [memberQuery, setMemberQuery] = useState("");
@@ -594,36 +595,55 @@ export function PosCashierPanel({
     }
   };
 
+  useEffect(() => {
+    setPosError(null);
+  }, [
+    posCart,
+    paymentMethod,
+    cashReceivedInput,
+    approvedByPharmacistId,
+    activeBranch?.id,
+    posDeliveryMethod,
+    discountInput,
+  ]);
+
   const handleSubmitPos = async (holdMode: boolean) => {
     if (!activeBranch) return;
+    setPosError(null);
     if (posCart.length === 0) {
-      showToast("Tambahkan obat terlebih dahulu ke keranjang POS", "error");
+      const msg = "Tambahkan obat terlebih dahulu ke keranjang POS";
+      setPosError(msg);
+      showToast(msg, "error");
       return;
     }
 
     if (!holdMode) {
       if (hasKerasInCart && !approvedByPharmacistId) {
-        showToast(
-          "Pilih Apoteker cabang yang memverifikasi Obat Keras (Rx) sebelum pembayaran",
-          "error"
-        );
+        const msg =
+          "Pilih Apoteker cabang yang memverifikasi Obat Keras (Rx) sebelum pembayaran";
+        setPosError(msg);
+        showToast(msg, "error");
         return;
       }
       if (paymentMethod === "CASH" && !activeShift) {
-        showToast("Buka shift kasir terlebih dahulu sebelum transaksi tunai", "error");
+        const msg = "Buka shift kasir terlebih dahulu sebelum transaksi tunai";
+        setPosError(msg);
+        showToast(msg, "error");
         setShowOpenShiftModal(true);
         return;
       }
       if (paymentMethod === "CASH" && cashReceived < grandTotal) {
-        showToast("Nominal uang tunai diterima kurang dari total tagihan", "error");
+        const msg = "Nominal uang tunai diterima kurang dari total tagihan";
+        setPosError(msg);
+        showToast(msg, "error");
         return;
       }
     }
     if (posDeliveryMethod === "GOSEND" && !resolvedShippingAddress) {
-      showToast(
-        "GoSend hanya berlaku untuk pelanggan yang sudah mengisi alamat pengiriman",
-        "error"
-      );
+      const msg =
+        "GoSend hanya berlaku untuk pelanggan yang sudah mengisi alamat pengiriman";
+      setPosError(msg);
+      showToast(msg, "error");
       return;
     }
 
@@ -667,9 +687,11 @@ export function PosCashierPanel({
           })),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showToast(data.error || "Gagal memproses transaksi POS", "error");
+        const msg = data.error || "Gagal memproses transaksi POS";
+        setPosError(msg);
+        showToast(msg, "error");
         return;
       }
 
@@ -695,7 +717,9 @@ export function PosCashierPanel({
         );
       }
     } catch {
-      showToast("Gagal terhubung ke server transaksi POS", "error");
+      const msg = "Gagal terhubung ke server transaksi POS";
+      setPosError(msg);
+      showToast(msg, "error");
     } finally {
       setHoldingPos(false);
       setSubmittingPos(false);
@@ -1770,6 +1794,17 @@ export function PosCashierPanel({
                         Belum ada Apoteker aktif terdaftar di cabang ini.
                       </p>
                     )}
+                  </div>
+                )}
+
+                {/* INLINE POS ERROR ALERT */}
+                {posError && (
+                  <div
+                    role="alert"
+                    className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2"
+                  >
+                    <XCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                    <span>{posError}</span>
                   </div>
                 )}
 

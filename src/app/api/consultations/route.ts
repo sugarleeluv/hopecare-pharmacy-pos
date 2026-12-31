@@ -95,6 +95,11 @@ export async function GET(request: NextRequest) {
               avatarUrl: true,
             },
           },
+          pharmacist: {
+            select: {
+              avatarUrl: true,
+            },
+          },
           branch: {
             select: {
               id: true,

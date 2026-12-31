@@ -209,8 +209,22 @@ export async function GET(request: NextRequest) {
       const customerTransactions = await prisma.transaction.findMany({
         where,
         include: {
-          branch: { select: { id: true, code: true, shortName: true, name: true, address: true } },
-          items: true,
+          branch: {
+            select: {
+              id: true,
+              code: true,
+              shortName: true,
+              name: true,
+              address: true,
+              pharmacistName: true,
+              siaNumber: true,
+            },
+          },
+          items: {
+            include: {
+              product: { select: { imageUrl: true } },
+            },
+          },
         },
         orderBy: { createdAt: "desc" },
         take: 100,
@@ -220,7 +234,16 @@ export async function GET(request: NextRequest) {
         ({ totalHpp: _omitHpp, items, ...rest }) => ({
           ...rest,
           items: items.map(
-            ({ unitBuyHpp: _u, lineTotalHpp: _l, unitCost: _c, ...itemRest }) => itemRest
+            ({
+              unitBuyHpp: _u,
+              lineTotalHpp: _l,
+              unitCost: _c,
+              product,
+              ...itemRest
+            }) => ({
+              ...itemRest,
+              imageUrl: product?.imageUrl ?? null,
+            })
           ),
         })
       );
@@ -807,7 +830,12 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error: unknown) {
+    const errObj =
+      error && typeof error === "object"
+        ? (error as { code?: string; message?: string })
+        : {};
     const msg = error instanceof Error ? error.message : "";
+    const code = errObj.code ?? "";
     if (msg.startsWith("FORBIDDEN_ERROR:")) {
       return NextResponse.json(
         { error: msg.split(":").slice(1).join(":") },
@@ -823,6 +851,23 @@ export async function POST(request: NextRequest) {
       msg.startsWith("JOURNAL_")
     ) {
       return NextResponse.json({ error: msg.split(":").slice(1).join(":") }, { status: 400 });
+    }
+    if (
+      code === "P2028" ||
+      code === "P2024" ||
+      code === "P1001" ||
+      code === "P1008" ||
+      msg.toLowerCase().includes("transaction already closed") ||
+      msg.toLowerCase().includes("timed out fetching a new connection")
+    ) {
+      console.error("POST /api/transactions transient DB error:", code, msg);
+      return NextResponse.json(
+        {
+          error:
+            "Koneksi database sedang lambat, silakan coba klik Bayar sekali lagi.",
+        },
+        { status: 503 }
+      );
     }
     console.error("POST /api/transactions error:", error);
     return NextResponse.json(

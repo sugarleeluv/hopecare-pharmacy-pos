@@ -28,7 +28,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <div
-      className={`min-h-[100dvh] overflow-x-hidden max-w-full flex flex-col text-[var(--text-primary)] ${
+      className={`min-h-[100dvh] overflow-x-clip max-w-full flex flex-col text-[var(--text-primary)] ${
         isWhiteCanvasRoute
           ? "bg-white dark:bg-[#0A0F1C]"
           : "bg-[var(--surface-canvas)]"

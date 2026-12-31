@@ -137,6 +137,8 @@ export async function POST(request: NextRequest) {
             cashSales: 0,
             cashReturns: 0,
             cashReceivablePayments: 0,
+            cashRestocks: 0,
+            cashCancellations: 0,
             expectedCash: openingCash,
           },
         },

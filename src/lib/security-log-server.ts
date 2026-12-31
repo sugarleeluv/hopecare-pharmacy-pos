@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { userAgent, type NextRequest } from "next/server";
+import { after, userAgent, type NextRequest } from "next/server";
 import { getSupabaseAdmin } from "./supabase-admin";
 import type {
   ClientDeviceContext,
@@ -447,7 +447,7 @@ export async function insertSecurityLogServer(
     }
 
     const record = data as SecurityLogRecord;
-    void broadcastSecurityLog(record);
+    await broadcastSecurityLog(record);
 
     return { ok: true, id: record.id, log: record };
   } catch (err) {
@@ -466,5 +466,12 @@ export async function recordSecurityLogServer(
   input: RecordSecurityLogInput,
   request?: NextRequest | Request
 ): Promise<void> {
-  await insertSecurityLogServer(input, request);
+  const pending = insertSecurityLogServer(input, request);
+  try {
+    // Pemanggil memakai `void`; tanpa after() fungsi serverless bisa berhenti sebelum log tersimpan
+    after(() => pending);
+  } catch {
+    // Di luar konteks request (mis. skrip) after() tidak tersedia
+  }
+  await pending;
 }

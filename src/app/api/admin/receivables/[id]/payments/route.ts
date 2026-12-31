@@ -66,6 +66,16 @@ export async function POST(
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      const nextPaid = existing.paidAmount + amount;
+      const nextStatus = nextPaid >= existing.totalAmount ? "PAID" : "PARTIAL";
+      const claim = await tx.receivable.updateMany({
+        where: { id: existing.id, paidAmount: existing.paidAmount },
+        data: { paidAmount: nextPaid, status: nextStatus },
+      });
+      if (claim.count === 0) {
+        throw new Error("CONFLICT:Piutang ini baru saja diperbarui pengguna lain. Muat ulang lalu coba lagi.");
+      }
+
       const payment = await tx.receivablePayment.create({
         data: {
           receivableId: existing.id,
@@ -76,15 +86,8 @@ export async function POST(
         },
       });
 
-      const nextPaid = existing.paidAmount + amount;
-      const nextStatus = nextPaid >= existing.totalAmount ? "PAID" : "PARTIAL";
-
-      const receivable = await tx.receivable.update({
+      const receivable = await tx.receivable.findUniqueOrThrow({
         where: { id: existing.id },
-        data: {
-          paidAmount: nextPaid,
-          status: nextStatus,
-        },
       });
 
       const journal = await recordCreditPaymentJournal(tx, {
@@ -129,6 +132,9 @@ export async function POST(
     );
   } catch (error) {
     const msg = error instanceof Error ? error.message : "";
+    if (msg.startsWith("CONFLICT:")) {
+      return NextResponse.json({ error: msg.slice("CONFLICT:".length) }, { status: 409 });
+    }
     if (msg.startsWith("PERIOD_CLOSED:") || msg.startsWith("JOURNAL_")) {
       return NextResponse.json(
         { error: msg.split(":").slice(1).join(":") },

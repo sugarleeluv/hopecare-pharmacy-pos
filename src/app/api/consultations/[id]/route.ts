@@ -12,6 +12,7 @@ import {
   postSalePerpetualJournals,
   recordStockMovement,
 } from "@/lib/accounting";
+import { isPrescriptionFileUrl } from "@/lib/prescription-file";
 import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const patchConsultationSchema = z.object({
@@ -95,6 +96,16 @@ export async function PATCH(
       shippingAddress,
       paymentMethod,
     } = parsed.data;
+
+    if (
+      prescriptionImageUrl &&
+      !isPrescriptionFileUrl(
+        prescriptionImageUrl,
+        session.role === "customer" ? session.userId : null
+      )
+    ) {
+      return NextResponse.json({ error: "Lampiran resep tidak valid." }, { status: 400 });
+    }
 
     let actingStaffId: string | null = null;
     if (

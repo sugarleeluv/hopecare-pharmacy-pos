@@ -57,6 +57,14 @@ export async function POST(
     const variance = actualCash - breakdown.expectedCash;
 
     const result = await prisma.$transaction(async (tx) => {
+      const claim = await tx.cashierShift.updateMany({
+        where: { id: shift.id, status: "OPEN" },
+        data: { status: "CLOSED" },
+      });
+      if (claim.count === 0) {
+        throw new Error("CONFLICT:Shift ini sudah ditutup sebelumnya.");
+      }
+
       let varianceJournal = null;
       if (variance !== 0) {
         varianceJournal = await recordShiftVarianceJournal(tx, {
@@ -117,6 +125,9 @@ export async function POST(
     });
   } catch (error) {
     const msg = error instanceof Error ? error.message : "";
+    if (msg.startsWith("CONFLICT:")) {
+      return NextResponse.json({ error: msg.slice("CONFLICT:".length) }, { status: 409 });
+    }
     if (msg.startsWith("PERIOD_CLOSED:") || msg.startsWith("JOURNAL_")) {
       return NextResponse.json(
         { error: msg.split(":").slice(1).join(":") },

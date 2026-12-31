@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { setSessionCookie, verifyPassword } from "@/lib/auth";
 import { UserRole, canAccessReports, isStaffRole } from "@/lib/session-token";
 import { isReportRoute, sanitizeCallbackUrl } from "@/lib/callback-url";
+import { getClientIp, isRateLimited } from "@/lib/rate-limit";
 import {
   AUDIT_ACCEPT_CH_HEADER,
   recordSecurityLogServer,
@@ -191,6 +192,16 @@ export async function POST(request: NextRequest) {
     }
 
     const emailNormalized = parsed.data.email.trim().toLowerCase();
+    const ip = getClientIp(request);
+    if (
+      isRateLimited(`login:${ip}:${emailNormalized}`, 10) ||
+      isRateLimited(`login:${ip}`, 60)
+    ) {
+      return NextResponse.json(
+        { error: "Terlalu banyak percobaan login. Coba lagi dalam 1 menit." },
+        { status: 429 }
+      );
+    }
     const user = await findLoginUser(emailNormalized);
 
     const clientContext = parsed.data.clientContext

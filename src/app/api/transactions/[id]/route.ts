@@ -20,6 +20,9 @@ const updateStatusSchema = z.object({
   ]),
 });
 
+// Tahap pesanan hanya boleh maju. Status di luar daftar ini (Hold, selesai, retur) hanya bisa dibatalkan.
+const ORDER_STAGES = ["scheduled_next_day", "pending_queue", "preparing", "ready", "completed"];
+
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -100,6 +103,31 @@ export async function PATCH(
       }
       if (existing.status === nextStatus) {
         return existing;
+      }
+      if (nextStatus === "cancelled") {
+        if (existing.status === "RETURNED" || existing.status === "PARTIAL_RETURN") {
+          throw new Error("INVALID_STATUS:Transaksi yang sudah diretur tidak dapat dibatalkan.");
+        }
+      } else if (
+        !ORDER_STAGES.includes(existing.status) ||
+        ORDER_STAGES.indexOf(nextStatus) < ORDER_STAGES.indexOf(existing.status)
+      ) {
+        throw new Error(
+          existing.status === "PENDING"
+            ? "INVALID_STATUS:Transaksi ditahan (Hold) harus dilanjutkan dan dibayar lewat Kasir POS."
+            : "INVALID_STATUS:Status pesanan tidak dapat dimundurkan."
+        );
+      }
+
+      // Klaim atomik agar dua permintaan bersamaan tidak sama-sama mengembalikan stok
+      const claim = await tx.transaction.updateMany({
+        where: { id, status: existing.status },
+        data: { status: nextStatus },
+      });
+      if (claim.count === 0) {
+        throw new Error(
+          "INVALID_STATUS:Status pesanan baru saja diubah pengguna lain. Muat ulang halaman."
+        );
       }
 
       // Transition to completed: post deferred cash_counter perpetual journals if not yet posted
@@ -218,9 +246,8 @@ export async function PATCH(
         }
       }
 
-      return tx.transaction.update({
+      return tx.transaction.findUniqueOrThrow({
         where: { id },
-        data: { status: nextStatus },
         include: { items: true },
       });
     },
@@ -268,7 +295,11 @@ export async function PATCH(
         { status: 400 }
       );
     }
-    if (msg.startsWith("PERIOD_CLOSED:") || msg.startsWith("JOURNAL_")) {
+    if (
+      msg.startsWith("INVALID_STATUS:") ||
+      msg.startsWith("PERIOD_CLOSED:") ||
+      msg.startsWith("JOURNAL_")
+    ) {
       return NextResponse.json(
         { error: msg.split(":").slice(1).join(":") },
         { status: 400 }

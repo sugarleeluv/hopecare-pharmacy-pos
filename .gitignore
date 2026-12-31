@@ -22,7 +22,7 @@ prisma/*.db-wal
 # Patient uploaded prescription files (sensitive medical data)
 public/uploads/*
 !public/uploads/.gitkeep
-uploads/
+/uploads/
 
 # Logs & OS junk
 *.log

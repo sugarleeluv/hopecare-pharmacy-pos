@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSessionFromCookies, setSessionCookie } from "@/lib/auth";
+import { requireRoles, setSessionCookie } from "@/lib/auth";
 import { UserRole } from "@/lib/session-token";
 
 const updateProfileSchema = z.object({
@@ -22,13 +22,14 @@ const updateProfileSchema = z.object({
 
 export async function PATCH(request: NextRequest) {
   try {
-    const session = await getSessionFromCookies();
-    if (!session) {
-      return NextResponse.json(
-        { error: "Autentikasi diperlukan." },
-        { status: 401 }
-      );
-    }
+    const { session, errorResponse } = await requireRoles([
+      "customer",
+      "pharmacist",
+      "cashier_admin",
+      "accounting_staff",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
 
     const body = await request.json().catch(() => null);
     const parsed = updateProfileSchema.safeParse(body);
@@ -69,6 +70,7 @@ export async function PATCH(request: NextRequest) {
       email: updated.email,
       role: updated.role as UserRole,
       branchId: updated.branchId,
+      tokenVersion: updated.tokenVersion,
     });
 
     return NextResponse.json({

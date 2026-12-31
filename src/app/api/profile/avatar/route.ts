@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { prisma } from "@/lib/prisma";
-import { getSessionFromCookies } from "@/lib/auth";
+import { requireRoles } from "@/lib/auth";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024; // 2 MB
 const ALLOWED_AVATAR_TYPES: Record<string, string> = {
@@ -11,13 +11,14 @@ const ALLOWED_AVATAR_TYPES: Record<string, string> = {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getSessionFromCookies();
-    if (!session) {
-      return NextResponse.json(
-        { error: "Autentikasi diperlukan." },
-        { status: 401 }
-      );
-    }
+    const { session, errorResponse } = await requireRoles([
+      "customer",
+      "pharmacist",
+      "cashier_admin",
+      "accounting_staff",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
 
     const user = await prisma.user.findUnique({
       where: { id: session.userId },

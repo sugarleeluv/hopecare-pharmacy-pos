@@ -3,7 +3,8 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { generateJournalRef, parseJsonArray } from "@/lib/format";
-import { getSessionFromCookies } from "@/lib/auth";
+import { requireRoles } from "@/lib/auth";
+import { isPrescriptionFileUrl } from "@/lib/prescription-file";
 import { getGoSendFlatFee } from "@/lib/shipping";
 
 const createConsultationSchema = z.object({
@@ -21,13 +22,12 @@ const createConsultationSchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getSessionFromCookies();
-    if (!session) {
-      return NextResponse.json(
-        { error: "Autentikasi diperlukan untuk mengakses sesi konsultasi." },
-        { status: 401 }
-      );
-    }
+    const { session, errorResponse } = await requireRoles([
+      "customer",
+      "pharmacist",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
 
     const { searchParams } = new URL(request.url);
     const branchId = searchParams.get("branchId");
@@ -203,13 +203,12 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getSessionFromCookies();
-    if (!session) {
-      return NextResponse.json(
-        { error: "Autentikasi diperlukan untuk memulai konsultasi." },
-        { status: 401 }
-      );
-    }
+    const { session, errorResponse } = await requireRoles([
+      "customer",
+      "pharmacist",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
 
     const body = await request.json();
     const parsed = createConsultationSchema.safeParse(body);
@@ -228,6 +227,15 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
+    if (
+      data.prescriptionImageUrl &&
+      !isPrescriptionFileUrl(
+        data.prescriptionImageUrl,
+        session.role === "customer" ? session.userId : null
+      )
+    ) {
+      return NextResponse.json({ error: "Lampiran resep tidak valid." }, { status: 400 });
+    }
     const branch = await prisma.branch.findUnique({ where: { id: data.branchId } });
     if (!branch) {
       return NextResponse.json({ error: "Cabang tidak ditemukan" }, { status: 404 });

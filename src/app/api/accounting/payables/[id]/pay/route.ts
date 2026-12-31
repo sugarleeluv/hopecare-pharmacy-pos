@@ -108,6 +108,18 @@ export async function POST(
 
     const result = await prisma.$transaction(
       async (tx) => {
+        const claim = await tx.vendorPurchase.updateMany({
+          where: {
+            id: purchase.id,
+            paidAmount: purchase.paidAmount,
+            refundedAmount: purchase.refundedAmount,
+          },
+          data: { paidAmount: newPaidAmount, paymentStatus: newPaymentStatus },
+        });
+        if (claim.count === 0) {
+          throw new Error("CONFLICT:Tagihan PBF ini baru saja diperbarui pengguna lain. Muat ulang lalu coba lagi.");
+        }
+
         const payment = await tx.vendorPayablePayment.create({
           data: {
             vendorPurchaseId: purchase.id,
@@ -119,12 +131,8 @@ export async function POST(
           },
         });
 
-        const updatedPurchase = await tx.vendorPurchase.update({
+        const updatedPurchase = await tx.vendorPurchase.findUniqueOrThrow({
           where: { id: purchase.id },
-          data: {
-            paidAmount: newPaidAmount,
-            paymentStatus: newPaymentStatus,
-          },
         });
 
         const journal = await createBalancedJournal(tx, {
@@ -194,6 +202,9 @@ export async function POST(
     );
   } catch (error) {
     const msg = error instanceof Error ? error.message : "";
+    if (msg.startsWith("CONFLICT:")) {
+      return NextResponse.json({ error: msg.slice("CONFLICT:".length) }, { status: 409 });
+    }
     if (msg.startsWith("PERIOD_CLOSED:") || msg.startsWith("JOURNAL_")) {
       return NextResponse.json(
         { error: msg.split(":").slice(1).join(":") },

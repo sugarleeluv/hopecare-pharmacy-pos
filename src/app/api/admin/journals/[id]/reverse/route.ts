@@ -132,13 +132,13 @@ export async function POST(
 
     const result = await prisma.$transaction(
       async (tx) => {
-        await tx.journalEntry.update({
-          where: { id: target.id },
-          data: {
-            status: "REVERSED",
-            cancelReason: reason,
-          },
+        const claim = await tx.journalEntry.updateMany({
+          where: { id: target.id, status: { not: "REVERSED" } },
+          data: { status: "REVERSED", cancelReason: reason },
         });
+        if (claim.count === 0) {
+          throw new Error("JOURNAL_INVALID:Jurnal ini sudah dibatalkan (REVERSED) sebelumnya.");
+        }
 
         const reversalLines =
           mode === "REVERSE_ONLY" && hasCustomLines && lines

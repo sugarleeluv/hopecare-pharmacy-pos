@@ -40,23 +40,26 @@ export function formatFullDateTimeWIB(dateInput: Date | string): string {
   return `${datePart} · ${timePart} WIB`;
 }
 
+// 8 karakter acak: tidak mudah bentrok maupun ditebak, karena nomor invoice bisa dilacak tanpa login
+function randomCode(length = 8): string {
+  const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  return Array.from(
+    crypto.getRandomValues(new Uint8Array(length)),
+    (byte) => alphabet[byte % alphabet.length]
+  ).join("");
+}
+
+function wibDateStamp(): string {
+  return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10).replaceAll("-", "");
+}
+
 export function generateInvoiceNumber(branchCode: string, channel: "web_online" | "pos_offline"): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  const rand = Math.floor(1000 + Math.random() * 9000);
   const prefix = channel === "web_online" ? "INV" : "POS";
-  return `${prefix}/${y}${m}${d}/${branchCode.toUpperCase()}/${rand}`;
+  return `${prefix}/${wibDateStamp()}/${branchCode.toUpperCase()}/${randomCode()}`;
 }
 
 export function generateJournalRef(prefix: "PBF" | "EXP" | "RX" | "RTV", branchCode: string): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `${prefix}-${branchCode.toUpperCase()}-${y}${m}${d}-${rand}`;
+  return `${prefix}-${branchCode.toUpperCase()}-${wibDateStamp()}-${randomCode()}`;
 }
 
 export function parseJsonArray<T = string>(raw: string | null | undefined): T[] {

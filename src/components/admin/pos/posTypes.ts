@@ -123,6 +123,8 @@ export interface ShiftBreakdownDTO {
   cashSales: number;
   cashReturns: number;
   cashReceivablePayments: number;
+  cashRestocks?: number;
+  cashCancellations?: number;
   expectedCash: number;
 }
 

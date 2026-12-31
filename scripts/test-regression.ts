@@ -1,0 +1,193 @@
+/**
+ * Tes regresi keamanan & kas. MENULIS ke database, jadi hanya mau jalan di Postgres lokal.
+ *
+ *   1. Arahkan DATABASE_URL & DIRECT_URL ke Postgres lokal, lalu `prisma db push` dan `tsx prisma/seed.ts`
+ *   2. Jalankan server dengan env yang sama
+ *   3. TEST_BASE_URL=http://localhost:3000 tsx scripts/test-regression.ts
+ */
+import { prisma } from "@/lib/prisma";
+
+const BASE = process.env.TEST_BASE_URL || "http://localhost:3000";
+const dbHost = new URL(process.env.DATABASE_URL || "postgres://missing").hostname;
+if (!["localhost", "127.0.0.1"].includes(dbHost)) {
+  console.error(`Ditolak: DATABASE_URL mengarah ke "${dbHost}", bukan database lokal.`);
+  process.exit(1);
+}
+
+let failed = 0;
+function check(name: string, ok: boolean, detail: unknown = "") {
+  if (!ok) failed += 1;
+  console.log(`${ok ? "[PASS]" : "[FAIL]"} ${name}${ok ? "" : ` -> ${JSON.stringify(detail)}`}`);
+}
+
+async function api(path: string, cookie = "", method = "GET", body?: unknown) {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { cookie, ...(body ? { "content-type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    redirect: "manual",
+  });
+  const json = await res.json().catch(() => null);
+  const setCookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  return { status: res.status, json, setCookie };
+}
+
+async function login(email: string, password: string) {
+  const r = await api("/api/auth/login", "", "POST", { email, password });
+  if (r.status !== 200) throw new Error(`Login ${email} gagal: ${r.status} ${JSON.stringify(r.json)}`);
+  return r.setCookie;
+}
+
+async function main() {
+  const customerEmail = "hendra.darmadi@gmail.com";
+  const customer = await login(customerEmail, "Pasien#2026");
+  const cashier = await login("ajeng.kasir@hopecare.id", "KasirSmg#2026");
+  const pharmacist = await login("nadia.apoteker@hopecare.id", "AptSmg#2026");
+  const owner = await login("eka.aprilia@hopecare.id", "Owner#2026");
+
+  const cashierUser = await prisma.user.findUniqueOrThrow({ where: { email: "ajeng.kasir@hopecare.id" } });
+  const customerUser = await prisma.user.findUniqueOrThrow({ where: { email: customerEmail } });
+  const branchId = cashierUser.branchId!;
+  const productId = async (sku: string) => (await prisma.product.findUniqueOrThrow({ where: { sku } })).id;
+  const otc = await productId("PCT-500MG-01");
+  const rxApproved = await productId("AMX-500MG-02");
+  const rxForged = await productId("AML-5MG-14");
+  await prisma.branchInventory.updateMany({ where: { branchId }, data: { stockQty: 500 } });
+  const stock = async (id: string) =>
+    (await prisma.branchInventory.findUniqueOrThrow({ where: { branchId_productId: { branchId, productId: id } } })).stockQty;
+  const webOrder = (items: unknown[], extra = {}) =>
+    api("/api/transactions", customer, "POST", {
+      branchId, customerName: "Hendra", channel: "web_online", deliveryMethod: "PICKUP", paymentMethod: "QRIS", items, ...extra,
+    });
+  const posSale = (extra = {}) =>
+    api("/api/transactions", cashier, "POST", {
+      branchId, customerName: "Walk-in", channel: "pos_offline", deliveryMethod: "walk_in", paymentMethod: "CASH",
+      items: [{ productId: otc, qty: 1 }], ...extra,
+    });
+
+  // --- Akses akun ---
+  const takeover = await api("/api/auth/customer-email", "", "POST", { email: customerEmail });
+  check("Tidak bisa login hanya bermodal email", !takeover.setCookie.includes("hopecare_session"), takeover.status);
+
+  // --- Obat keras ---
+  const cons = await api("/api/consultations", customer, "POST", { branchId, prescriptionNotes: "Amoxicillin", mode: "pharmacist_live" });
+  const consId = cons.json?.consultation?.id;
+  await api(`/api/consultations/${consId}/messages`, customer, "POST", {
+    sender: "user", content: "halo", recommendedProductId: rxForged, isRxApproved: true,
+  });
+  const approve = await api(`/api/consultations/${consId}`, pharmacist, "PATCH", { action: "approve_rx", productId: rxApproved });
+  check("Apoteker tetap bisa menyetujui resep", approve.status === 200, approve.json);
+  const forged = await webOrder([{ productId: rxForged, qty: 1 }], { consultationId: consId });
+  check("Persetujuan resep palsu dari pelanggan ditolak", forged.status === 400, forged.status);
+  const legit = await webOrder([{ productId: rxApproved, qty: 1 }], { consultationId: consId });
+  check("Obat keras yang disetujui apoteker tetap bisa dibeli", legit.status === 201, legit.json);
+
+  // --- Lampiran & dokumen resep ---
+  const evil = await api(`/api/consultations/${consId}/messages`, customer, "POST", {
+    sender: "user", content: "x", attachmentUrl: "https://evil.example/login",
+  });
+  check("Lampiran ke situs luar ditolak", evil.status === 400, evil.status);
+  const ownUrl = `/api/uploads/file?path=${encodeURIComponent(`rx/${customerUser.id}/a.jpg`)}`;
+  const own = await api(`/api/consultations/${consId}/messages`, customer, "POST", { sender: "user", content: "x", attachmentUrl: ownUrl });
+  check("Lampiran milik sendiri diterima", own.status === 201, own.json);
+  check("Kasir tidak bisa membuka dokumen resep", (await api(ownUrl, cashier)).status === 403);
+  check("Apoteker boleh membuka dokumen resep", (await api(ownUrl, pharmacist)).status === 404, "404 = lolos izin, file memang tidak ada");
+
+  // --- Poin member ---
+  const member = await prisma.member.create({ data: { phone: `08${Date.now()}`, name: "Member Lain", points: 500 } });
+  const steal = await webOrder([{ productId: otc, qty: 5 }], { memberId: member.id, redeemPoints: 100 });
+  check("Pelanggan web tidak bisa memakai poin member lain", steal.status === 400, steal.status);
+
+  // --- Nomor invoice ---
+  const plain = await webOrder([{ productId: otc, qty: 2 }]);
+  check("Pesanan web biasa berhasil", plain.status === 201, plain.json);
+  check("Nomor invoice sulit ditebak", /\/[0-9A-Z]{8,}$/.test(plain.json?.transaction?.invoiceNumber ?? ""), plain.json?.transaction?.invoiceNumber);
+
+  // --- Alur status ---
+  const held = await posSale({ hold: true });
+  const heldDone = await api(`/api/transactions/${held.json?.transaction?.id}`, cashier, "PATCH", { status: "completed" });
+  check("Transaksi Hold tidak bisa langsung diselesaikan", heldDone.status === 400, heldDone.status);
+  const orderId = plain.json?.transaction?.id;
+  for (const status of ["preparing", "ready", "completed"]) {
+    const r = await api(`/api/transactions/${orderId}`, cashier, "PATCH", { status });
+    check(`Pesanan web maju ke ${status}`, r.status === 200, r.json);
+  }
+  const back = await api(`/api/transactions/${orderId}`, cashier, "PATCH", { status: "preparing" });
+  check("Pesanan selesai tidak bisa dimundurkan kasir", back.status === 400, back.status);
+
+  const toCancel = await webOrder([{ productId: otc, qty: 3 }]);
+  const before = await stock(otc);
+  const cancels = await Promise.all(
+    Array.from({ length: 6 }, () => api(`/api/transactions/${toCancel.json.transaction.id}`, owner, "PATCH", { status: "cancelled" }))
+  );
+  check("Pembatalan bersamaan mengembalikan stok sekali saja", (await stock(otc)) === before + 3,
+    { selisih: (await stock(otc)) - before, status: cancels.map((c) => c.status) });
+
+  // --- Kas shift ---
+  await prisma.cashierShift.updateMany({ where: { branchId, status: "OPEN" }, data: { status: "CLOSED", closedAt: new Date() } });
+  await api("/api/admin/shifts", cashier, "POST", { branchId, openingCash: 1_000_000 });
+  const sale = await posSale();
+  const saleTotal = sale.json.transaction.totalSales as number;
+  const cancelled = await posSale();
+  await api(`/api/transactions/${cancelled.json.transaction.id}`, owner, "PATCH", { status: "cancelled" });
+  const restock = await api("/api/inventories/restock", cashier, "POST", {
+    branchId, productId: otc, qty: 10, buyPriceHpp: 5000, supplierName: "PBF Tes", paymentMethod: "kas",
+  });
+  check("Restock tunai berhasil", restock.status === 201, restock.json);
+  const shift = (await api(`/api/admin/shifts?branchId=${branchId}`, cashier)).json;
+  check("Kas seharusnya memperhitungkan restock & pembatalan tunai",
+    shift.activeShift.expectedCash === 1_000_000 + saleTotal - 50_000,
+    { dapat: shift.activeShift.expectedCash, harus: 1_000_000 + saleTotal - 50_000 });
+  const closes = await Promise.all(
+    Array.from({ length: 5 }, () => api(`/api/admin/shifts/${shift.activeShift.id}/close`, cashier, "POST", { actualCash: 1_000_000 }))
+  );
+  check("Shift hanya bisa ditutup sekali", closes.filter((c) => c.status === 200).length === 1, closes.map((c) => c.status));
+
+  // --- Utang & refund vendor bersamaan ---
+  const debt = await api("/api/inventories/restock", owner, "POST", {
+    branchId, productId: otc, qty: 10, buyPriceHpp: 5000, supplierName: "PBF Tes", paymentMethod: "utang",
+  });
+  const debtId = debt.json.vendorPurchase.id as string;
+  await Promise.all(
+    Array.from({ length: 5 }, () => api(`/api/accounting/payables/${debtId}/pay`, owner, "POST", { amount: 50_000, paymentSource: "bank" }))
+  );
+  const paid = await prisma.vendorPayablePayment.aggregate({ where: { vendorPurchaseId: debtId }, _sum: { amount: true } });
+  check("Utang PBF tidak bisa terbayar dobel", paid._sum.amount === 50_000, paid._sum.amount);
+
+  const refund = await api("/api/admin/vendor-refunds", cashier, "POST", {
+    vendorPurchaseId: restock.json.vendorPurchase.id, qty: 4, refundReason: "Kemasan rusak",
+  });
+  const beforeRefund = await stock(otc);
+  await Promise.all(
+    Array.from({ length: 5 }, () => api(`/api/admin/vendor-refunds/${refund.json.refund.id}/review`, owner, "POST", { action: "APPROVE" }))
+  );
+  check("Refund vendor hanya diproses sekali", (await stock(otc)) === beforeRefund - 4, beforeRefund - (await stock(otc)));
+
+  // --- Sesi: dijalankan terakhir karena mengubah token_version ---
+  await prisma.user.update({ where: { id: customerUser.id }, data: { tokenVersion: { increment: 1 } } });
+  check("Sesi yang dicabut tidak bisa membaca konsultasi", (await api("/api/consultations", customer)).status === 401);
+  check("Sesi yang dicabut tidak bisa mengubah profil",
+    (await api("/api/profile", customer, "PATCH", { name: "Penyusup" })).status === 401);
+  const fresh = await login(customerEmail, "Pasien#2026");
+  const patched = await api("/api/profile", fresh, "PATCH", { name: customerUser.name });
+  const me = await api("/api/auth/me?portal=customer", patched.setCookie);
+  check("Tetap login setelah menyimpan profil", me.json?.user?.id === customerUser.id, me.json);
+
+  const attempts: number[] = [];
+  for (let i = 0; i < 15; i += 1) {
+    attempts.push((await api("/api/auth/login", "", "POST", { email: "tebak@hopecare.id", password: `salah${i}` })).status);
+  }
+  check("Tebak password beruntun dibatasi", attempts.includes(429), attempts);
+
+  console.log(failed ? `\n${failed} tes gagal` : "\nSemua tes lolos");
+}
+
+main()
+  .catch((e) => {
+    failed += 1;
+    console.error("[ERROR]", e);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+    process.exit(failed ? 1 : 0);
+  });

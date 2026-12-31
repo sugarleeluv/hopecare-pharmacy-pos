@@ -225,6 +225,22 @@ export function CloseShiftModal({
               +{formatIDR(breakdown.cashSales)}
             </span>
           </div>
+          {(breakdown.cashRestocks ?? 0) > 0 && (
+            <div className="flex justify-between">
+              <span className="text-slate-600">- Restock Dibayar Tunai</span>
+              <span className="font-semibold text-rose-600 tabular-nums">
+                -{formatIDR(breakdown.cashRestocks ?? 0)}
+              </span>
+            </div>
+          )}
+          {(breakdown.cashCancellations ?? 0) > 0 && (
+            <div className="flex justify-between">
+              <span className="text-slate-600">- Penjualan Tunai Dibatalkan</span>
+              <span className="font-semibold text-rose-600 tabular-nums">
+                -{formatIDR(breakdown.cashCancellations ?? 0)}
+              </span>
+            </div>
+          )}
           <div className="flex justify-between pt-2 border-t border-slate-200 font-bold text-sm text-slate-900">
             <span>Kas Seharusnya (Expected Cash)</span>
             <span className="tabular-nums">{formatIDR(breakdown.expectedCash)}</span>

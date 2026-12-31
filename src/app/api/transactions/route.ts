@@ -10,6 +10,7 @@ import { generateInvoiceNumber } from "@/lib/format";
 import { evaluatePromoCode } from "@/lib/promo";
 import { calculateGoSendShippingFee } from "@/lib/shipping";
 import { assertBranchAccess, getSessionFromCookies, requireRoles } from "@/lib/auth";
+import { getClientIp, isRateLimited } from "@/lib/rate-limit";
 import { recordSecurityLogServer } from "@/lib/security-log-server";
 
 const createTransactionSchema = z.object({
@@ -74,6 +75,12 @@ export async function GET(request: NextRequest) {
         return NextResponse.json(
           { error: "Autentikasi diperlukan untuk melihat daftar transaksi." },
           { status: 401 }
+        );
+      }
+      if (isRateLimited(`invoice:${getClientIp(request)}`, 20)) {
+        return NextResponse.json(
+          { error: "Terlalu banyak pencarian. Coba lagi sebentar." },
+          { status: 429 }
         );
       }
       where.invoiceNumber = invoiceNumber;
@@ -297,6 +304,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (data.channel === "web_online" && (data.memberId || data.redeemPoints > 0)) {
+      return NextResponse.json(
+        { error: "Poin member hanya dapat digunakan melalui Kasir POS." },
+        { status: 400 }
+      );
+    }
+
     const isCashPos =
       data.channel === "pos_offline" && data.paymentMethod === "CASH";
 
@@ -374,7 +388,7 @@ export async function POST(request: NextRequest) {
           where: { id: data.consultationId },
           include: {
             messages: {
-              where: { isRxApproved: true },
+              where: { isRxApproved: true, sender: "pharmacist" },
             },
           },
         });
@@ -395,11 +409,7 @@ export async function POST(request: NextRequest) {
             "RX_ERROR:Resep belum disetujui (APPROVED) oleh Apoteker SIPA."
           );
         }
-        if (
-          resolvedCustomerId &&
-          consultation.customerId &&
-          consultation.customerId !== resolvedCustomerId
-        ) {
+        if (consultation.customerId !== resolvedCustomerId) {
           throw new Error(
             "RX_ERROR:Sesi resep tidak sesuai dengan akun pelanggan yang sedang login."
           );
@@ -436,7 +446,7 @@ export async function POST(request: NextRequest) {
         } else if (data.consultationId) {
           const consultation = await tx.consultation.findUnique({
             where: { id: data.consultationId },
-            include: { messages: { where: { isRxApproved: true } } },
+            include: { messages: { where: { isRxApproved: true, sender: "pharmacist" } } },
           });
           if (
             !consultation ||

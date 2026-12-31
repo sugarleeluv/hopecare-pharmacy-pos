@@ -1,0 +1,159 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { readFile, unlink } from "fs/promises";
+import path from "path";
+import { requireRoles } from "@/lib/auth";
+import { isStaffRole } from "@/lib/session-token";
+
+const BUCKET_NAME = "prescriptions";
+
+function getMimeFromPath(filePath: string): string {
+  const ext = filePath.split(".").pop()?.toLowerCase();
+  if (ext === "pdf") return "application/pdf";
+  if (ext === "png") return "image/png";
+  if (ext === "webp") return "image/webp";
+  return "image/jpeg";
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const { session, errorResponse } = await requireRoles([
+      "customer",
+      "pharmacist",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
+
+    const rawPath = request.nextUrl.searchParams.get("path")?.trim() ?? "";
+    if (
+      !rawPath ||
+      !rawPath.startsWith("rx/") ||
+      rawPath.includes("..") ||
+      rawPath.includes("\\")
+    ) {
+      return NextResponse.json(
+        { error: "Path file resep tidak valid." },
+        { status: 400 }
+      );
+    }
+
+    // Ownership guard: customers can only read files uploaded under their own userId prefix
+    const segments = rawPath.split("/");
+    const ownerPrefix = segments.length >= 3 ? segments[1] : null;
+    if (!isStaffRole(session.role) && ownerPrefix !== session.userId) {
+      return NextResponse.json(
+        { error: "Akses ditolak untuk dokumen resep ini." },
+        { status: 403 }
+      );
+    }
+
+    let fileBuffer: Buffer | null = null;
+    const contentType = getMimeFromPath(rawPath);
+
+    // 1. Try local private fallback first if present (fast) or Supabase Storage
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    if (supabaseUrl && serviceRoleKey) {
+      const supabase = createClient(supabaseUrl, serviceRoleKey, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+        },
+      });
+      const { data, error } = await supabase.storage
+        .from(BUCKET_NAME)
+        .download(rawPath);
+      if (!error && data) {
+        const arrayBuf = await data.arrayBuffer();
+        fileBuffer = Buffer.from(arrayBuf);
+      }
+    }
+
+    if (!fileBuffer) {
+      try {
+        const localFullPath = path.join(
+          process.cwd(),
+          "uploads",
+          ...rawPath.split("/")
+        );
+        fileBuffer = await readFile(localFullPath);
+      } catch {
+        fileBuffer = null;
+      }
+    }
+
+    if (!fileBuffer) {
+      return NextResponse.json(
+        { error: "Dokumen resep tidak ditemukan." },
+        { status: 404 }
+      );
+    }
+
+    return new NextResponse(new Uint8Array(fileBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Disposition": "inline",
+        "Cache-Control": "private, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch (error) {
+    console.error("GET /api/uploads/file error:", error);
+    return NextResponse.json(
+      { error: "Gagal memuat dokumen resep." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const { session, errorResponse } = await requireRoles([
+      "customer",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
+
+    const rawPath = request.nextUrl.searchParams.get("path")?.trim() ?? "";
+    if (
+      !rawPath ||
+      !rawPath.startsWith("rx/") ||
+      rawPath.includes("..") ||
+      rawPath.includes("\\")
+    ) {
+      return NextResponse.json({ error: "Invalid path" }, { status: 400 });
+    }
+
+    const segments = rawPath.split("/");
+    const ownerPrefix = segments.length >= 3 ? segments[1] : null;
+    if (!isStaffRole(session.role) && ownerPrefix !== session.userId) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (supabaseUrl && serviceRoleKey) {
+      const supabase = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      await supabase.storage.from(BUCKET_NAME).remove([rawPath]);
+    }
+
+    try {
+      const localFullPath = path.join(
+        process.cwd(),
+        "uploads",
+        ...rawPath.split("/")
+      );
+      await unlink(localFullPath);
+    } catch {
+      // Ignore if file was only in Supabase
+    }
+
+    return NextResponse.json({ deleted: true });
+  } catch {
+    return NextResponse.json({ deleted: false }, { status: 500 });
+  }
+}

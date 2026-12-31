@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { generateChatbotResponse } from "@/lib/chatbot";
 import { parseJsonArray } from "@/lib/format";
 import { assertBranchAccess, requireRoles } from "@/lib/auth";
+import { isPrescriptionFileUrl } from "@/lib/prescription-file";
 import { hydrateMessagesForBranch } from "@/lib/consultation-hydration";
 
 const recommendationItemInputSchema = z.object({
@@ -18,7 +19,6 @@ const postMessageSchema = z.object({
   content: z.string().optional().default(""),
   recommendedProductId: z.string().optional().nullable(),
   recommendationItems: z.array(recommendationItemInputSchema).max(10).optional(),
-  isRxApproved: z.boolean().optional().default(false),
   signaNote: z.string().optional().nullable(),
   attachmentUrl: z.string().optional().nullable(),
 });
@@ -54,6 +54,16 @@ export async function POST(
         { error: "Pesan atau rekomendasi produk tidak boleh kosong." },
         { status: 400 }
       );
+    }
+
+    if (
+      data.attachmentUrl &&
+      !isPrescriptionFileUrl(
+        data.attachmentUrl,
+        session.role === "customer" ? session.userId : null
+      )
+    ) {
+      return NextResponse.json({ error: "Lampiran tidak valid." }, { status: 400 });
     }
 
     const consultation = await prisma.consultation.findUnique({
@@ -160,8 +170,8 @@ export async function POST(
           data.recommendedProductId ??
           preparedRecommendationRows[0]?.productId ??
           null,
-        isRxApproved: data.isRxApproved ?? false,
-        signaNote: data.signaNote ?? null,
+        // isRxApproved sengaja tidak diterima dari klien: hanya aksi approve_rx yang boleh mengesahkan obat keras
+        signaNote: data.sender === "pharmacist" ? data.signaNote ?? null : null,
         attachmentUrl: data.attachmentUrl ?? null,
         ...(preparedRecommendationRows.length > 0
           ? {

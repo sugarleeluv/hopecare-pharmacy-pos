@@ -153,6 +153,7 @@ export async function GET(request: NextRequest) {
       email: user.email,
       role: "customer",
       branchId: null,
+      tokenVersion: user.tokenVersion,
     });
 
     const destination = new URL(safeCallback, origin);

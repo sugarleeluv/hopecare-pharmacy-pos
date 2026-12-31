@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "crypto";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
-import { getSessionFromCookies } from "@/lib/auth";
+import { requireRoles } from "@/lib/auth";
 
 const BUCKET_NAME = "prescriptions";
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -43,13 +43,12 @@ function resolveMimeType(ext: string, originalType: string): string {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getSessionFromCookies();
-    if (!session) {
-      return NextResponse.json(
-        { error: "Autentikasi diperlukan untuk mengunggah resep dokter." },
-        { status: 401 }
-      );
-    }
+    const { session, errorResponse } = await requireRoles([
+      "customer",
+      "pharmacist",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
 
     const formData = await request.formData();
     const file = formData.get("file");

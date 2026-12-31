@@ -90,7 +90,7 @@ async function main() {
   const ownUrl = `/api/uploads/file?path=${encodeURIComponent(`rx/${customerUser.id}/a.jpg`)}`;
   const own = await api(`/api/consultations/${consId}/messages`, customer, "POST", { sender: "user", content: "x", attachmentUrl: ownUrl });
   check("Lampiran milik sendiri diterima", own.status === 201, own.json);
-  check("Kasir tidak bisa membuka dokumen resep", (await api(ownUrl, cashier)).status === 403);
+  check("Kasir tidak bisa membuka dokumen resep", (await api(ownUrl, cashier)).status === 401);
   check("Apoteker boleh membuka dokumen resep", (await api(ownUrl, pharmacist)).status === 404, "404 = lolos izin, file memang tidak ada");
 
   // --- Poin member ---

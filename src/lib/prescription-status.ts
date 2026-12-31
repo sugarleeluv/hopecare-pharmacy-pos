@@ -66,6 +66,11 @@ export function getPrescriptionStatusMeta(raw: string | null | undefined): {
 
 export function isPdfAttachmentUrl(url: string | null | undefined): boolean {
   if (!url) return false;
-  const decoded = decodeURIComponent(url).toLowerCase();
+  let decoded = url.toLowerCase();
+  try {
+    decoded = decodeURIComponent(url).toLowerCase();
+  } catch {
+    // URL berisi "%" yang tidak valid: periksa apa adanya agar halaman tidak crash
+  }
   return decoded.split("?")[0].endsWith(".pdf") || decoded.includes(".pdf");
 }

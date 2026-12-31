@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { LayoutGroup, motion } from "framer-motion";
 import {
   PackagePlus,
+  Building2,
+  Plus,
   Search,
   AlertTriangle,
   Check,
@@ -17,6 +19,7 @@ import {
   Wallet,
   Boxes,
   Package,
+  Pill,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { getSwrCache, setSwrCache } from "@/lib/swr-cache";
@@ -27,7 +30,7 @@ import { AdminClayKpiCard } from "./AdminClayKpiCard";
 interface VendorRefundDTO {
   id: string;
   qty: number;
-  unitCost: number;
+  unitBuyPrice: number;
   refundAmount: number;
   refundReason: string;
   refundDate: string;
@@ -40,6 +43,18 @@ interface VendorRefundDTO {
   createdAt: string;
 }
 
+interface SupplierPartnerDTO {
+  id: string;
+  code: string | null;
+  name: string;
+  category: string | null;
+  phone: string | null;
+  contactPerson: string | null;
+  address: string | null;
+  defaultDueDays: number;
+  isActive: boolean;
+}
+
 interface VendorPurchaseDTO {
   id: string;
   purchaseRef: string;
@@ -49,7 +64,7 @@ interface VendorPurchaseDTO {
   batchNo: string | null;
   qty: number;
   refundedQty: number;
-  unitCost: number;
+  unitBuyPrice: number;
   totalCost: number;
   paymentMethod: string;
   refundStatus: string;
@@ -57,6 +72,7 @@ interface VendorPurchaseDTO {
   createdAt: string;
   branch: { id: string; name: string; code: string };
   product: { id: string; sku: string; name: string; unit: string };
+  partner?: { id: string; code: string | null; name: string } | null;
   refunds: VendorRefundDTO[];
 }
 
@@ -72,6 +88,7 @@ interface InventoryRowDTO {
   unit: string;
   category: string;
   drugClassification: string;
+  imageUrl?: string | null;
   batchNo: string;
   expiredDate: string;
   stockQty: number;
@@ -92,21 +109,23 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const isCashier = user?.role === "cashier_admin";
   const canViewHpp = user?.role === "super_admin" || user?.role === "accounting_staff";
   const canReviewRefund = user?.role === "super_admin" || user?.role === "accounting_staff";
+  const canManageSuppliers = user?.role === "super_admin" || user?.role === "accounting_staff";
   const canRestock = user?.role === "super_admin" || user?.role === "cashier_admin";
 
   const [activeTab, setActiveTab] = useState<"inventory" | "purchases">("inventory");
   const [vendorPurchases, setVendorPurchases] = useState<VendorPurchaseDTO[]>([]);
   const [loadingPurchases, setLoadingPurchases] = useState(false);
-  const [scopeBranch, setScopeBranch] = useState<string>("all");
   const [search, setSearch] = useState("");
+  const [purchaseSearch, setPurchaseSearch] = useState("");
+  const [purchaseVendorFilter, setPurchaseVendorFilter] = useState("all");
   const [stockStatusFilter, setStockStatusFilter] = useState<"all" | "low" | "out">(
     "all"
   );
   const [classificationFilter, setClassificationFilter] = useState<
     "all" | "bebas" | "bebas_terbatas" | "keras"
   >("all");
-  const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [rows, setRows] = useState<InventoryRowDTO[]>([]);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [branchInventoriesForModal, setBranchInventoriesForModal] = useState<
     InventoryRowDTO[]
   >([]);
@@ -121,7 +140,12 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const [modalOpen, setModalOpen] = useState(false);
   const [targetBranchId, setTargetBranchId] = useState("");
   const [selectedProductId, setSelectedProductId] = useState("");
-  const [supplierName, setSupplierName] = useState("PBF Kimia Farma Trading & Distribution");
+  const [productSearchOpen, setProductSearchOpen] = useState(false);
+  const [productModalSearch, setProductModalSearch] = useState("");
+  const [suppliers, setSuppliers] = useState<SupplierPartnerDTO[]>([]);
+  const [loadingSuppliers, setLoadingSuppliers] = useState(false);
+  const [selectedSupplierId, setSelectedSupplierId] = useState("");
+  const [supplierName, setSupplierName] = useState("");
   const [qty, setQty] = useState("20");
   const [buyPriceHpp, setBuyPriceHpp] = useState("5500");
   const [sellPrice, setSellPrice] = useState("");
@@ -129,6 +153,18 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const [expiredDate, setExpiredDate] = useState("2028-12");
   const [paymentMethod, setPaymentMethod] = useState<"kas" | "bank" | "utang">("bank");
   const [submitting, setSubmitting] = useState(false);
+
+  // Kelola Supplier Modal State
+  const [supplierModalOpen, setSupplierModalOpen] = useState(false);
+  const [supplierSearch, setSupplierSearch] = useState("");
+  const [showAddSupplierForm, setShowAddSupplierForm] = useState(false);
+  const [savingSupplier, setSavingSupplier] = useState(false);
+  const [newSupplierName, setNewSupplierName] = useState("");
+  const [newSupplierCode, setNewSupplierCode] = useState("");
+  const [newSupplierPhone, setNewSupplierPhone] = useState("");
+  const [newSupplierContact, setNewSupplierContact] = useState("");
+  const [newSupplierDueDays, setNewSupplierDueDays] = useState("30");
+  const [newSupplierAddress, setNewSupplierAddress] = useState("");
 
   // Vendor Refund state
   const [refundTarget, setRefundTarget] = useState<VendorPurchaseDTO | null>(null);
@@ -140,9 +176,7 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const [rejectNote, setRejectNote] = useState("");
   const [submittingRefund, setSubmittingRefund] = useState(false);
 
-  const effectiveBranchId = canViewHpp
-    ? scopeBranch
-    : activeBranch?.id ?? "all";
+  const effectiveBranchId = activeBranch?.id ?? "";
 
   const loadInventories = useCallback(async () => {
     if (!effectiveBranchId) return;
@@ -219,10 +253,42 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     }
   }, [effectiveBranchId, showToast]);
 
+  const loadSuppliers = useCallback(async () => {
+    setLoadingSuppliers(true);
+    try {
+      const res = await fetch("/api/admin/partners?type=SUPPLIER", {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const activeSuppliers = ((data.partners || []) as SupplierPartnerDTO[]).filter(
+          (s) => s.isActive !== false
+        );
+        setSuppliers(activeSuppliers);
+        if (activeSuppliers.length > 0) {
+          setSelectedSupplierId((prevId) => {
+            const exists = activeSuppliers.some((s) => s.id === prevId);
+            if (prevId && exists) return prevId;
+            setSupplierName(activeSuppliers[0].name);
+            return activeSuppliers[0].id;
+          });
+        }
+      }
+    } catch {
+      // ignore silent supplier load error
+    } finally {
+      setLoadingSuppliers(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadInventories();
     loadVendorPurchases();
   }, [loadInventories, loadVendorPurchases]);
+
+  useEffect(() => {
+    loadSuppliers();
+  }, [loadSuppliers]);
 
   // Keep complete unfiltered product list for the modal dropdown regardless of table search
   const loadModalCatalog = useCallback(async (branchIdToLoad: string) => {
@@ -244,12 +310,13 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
   const openRestockForRow = async (row?: InventoryRowDTO) => {
     const resolvedBranchId =
       row?.branchId ||
-      (scopeBranch !== "all" ? scopeBranch : "") ||
       activeBranch?.id ||
       branches[0]?.id ||
       "";
     setTargetBranchId(resolvedBranchId);
-    await loadModalCatalog(resolvedBranchId);
+    setProductSearchOpen(false);
+    setProductModalSearch("");
+    await Promise.all([loadModalCatalog(resolvedBranchId), loadSuppliers()]);
 
     const firstRow = row || rows[0];
     if (firstRow) {
@@ -264,9 +331,57 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     setModalOpen(true);
   };
 
-  const handleTargetBranchChange = async (newBranchId: string) => {
-    setTargetBranchId(newBranchId);
-    await loadModalCatalog(newBranchId);
+  const closeRestockModal = () => {
+    setModalOpen(false);
+    setProductSearchOpen(false);
+    setProductModalSearch("");
+  };
+
+  const handleCreateSupplier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSupplierName.trim()) {
+      showToast("Nama supplier / PBF wajib diisi.", "error");
+      return;
+    }
+    setSavingSupplier(true);
+    try {
+      const res = await fetch("/api/admin/partners", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "SUPPLIER",
+          name: newSupplierName.trim(),
+          code: newSupplierCode.trim() || undefined,
+          category: "PBF",
+          phone: newSupplierPhone.trim() || undefined,
+          contactPerson: newSupplierContact.trim() || undefined,
+          address: newSupplierAddress.trim() || undefined,
+          defaultDueDays: Number(newSupplierDueDays) || 30,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Gagal menambahkan supplier PBF baru.", "error");
+        return;
+      }
+      const created = data.partner as SupplierPartnerDTO | undefined;
+      setNewSupplierName("");
+      setNewSupplierCode("");
+      setNewSupplierPhone("");
+      setNewSupplierContact("");
+      setNewSupplierDueDays("30");
+      setNewSupplierAddress("");
+      setShowAddSupplierForm(false);
+      await loadSuppliers();
+      if (created?.id) {
+        setSelectedSupplierId(created.id);
+        setSupplierName(created.name);
+      }
+      setSupplierModalOpen(false);
+      showToast("Supplier baru berhasil ditambahkan dan dipilih.", "success");
+    } finally {
+      setSavingSupplier(false);
+    }
   };
 
   const handleProductSelectChange = (prodId: string) => {
@@ -286,8 +401,14 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     e.preventDefault();
     const numQty = Number(qty);
     const numHpp = Number(buyPriceHpp);
+    const selectedSupplierObj = suppliers.find((s) => s.id === selectedSupplierId);
+    const resolvedSupplier = selectedSupplierObj?.name || supplierName.trim();
     if (!targetBranchId || !selectedProductId || numQty <= 0 || numHpp <= 0) {
       showToast("Mohon lengkapi jumlah & harga beli HPP yang valid", "error");
+      return;
+    }
+    if (!selectedSupplierId && !resolvedSupplier) {
+      showToast("Mohon pilih supplier / PBF terlebih dahulu", "error");
       return;
     }
 
@@ -304,7 +425,8 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
           ...(isCashier ? {} : { sellPrice: sellPrice ? Number(sellPrice) : undefined }),
           batchNo: batchNo.trim() || undefined,
           expiredDate: expiredDate.trim() || undefined,
-          supplierName: supplierName.trim() || "PBF Distributor",
+          partnerId: selectedSupplierId || undefined,
+          supplierName: resolvedSupplier,
           paymentMethod,
         }),
       });
@@ -314,38 +436,10 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
         return;
       }
 
-      setModalOpen(false);
+      closeRestockModal();
       await Promise.all([loadInventories(), loadVendorPurchases(), refreshProducts()]);
       onDataChanged?.();
       showToast(data.message, "success");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleQuickRestock = async (row: InventoryRowDTO) => {
-    setSubmitting(true);
-    try {
-      const res = await fetch("/api/inventories/restock", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          branchId: row.branchId,
-          productId: row.productId,
-          qty: 10,
-          buyPriceHpp: row.buyPriceHpp,
-          supplierName: "Quick Restock PBF",
-          paymentMethod: "kas",
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        await Promise.all([loadInventories(), loadVendorPurchases(), refreshProducts()]);
-        onDataChanged?.();
-        showToast(`+10 unit ${row.name} berhasil masuk stok & auto-jurnal!`, "success");
-      } else {
-        showToast(data.error || "Gagal quick restock", "error");
-      }
     } finally {
       setSubmitting(false);
     }
@@ -438,27 +532,75 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
     return Array.from(new Map(sourceList.map((r) => [r.productId, r])).values());
   }, [branchInventoriesForModal, rows]);
 
-  const availableCategories = useMemo(() => {
-    const set = new Set<string>();
-    for (const row of rows) {
-      if (row.category) set.add(row.category);
+  const selectedModalProduct = useMemo(
+    () => uniqueProducts.find((p) => p.productId === selectedProductId) || null,
+    [uniqueProducts, selectedProductId]
+  );
+
+  const filteredModalProducts = useMemo(() => {
+    const q = productModalSearch.trim().toLowerCase();
+    if (!q) return uniqueProducts;
+    const matches = uniqueProducts.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.brand.toLowerCase().includes(q)
+    );
+    if (
+      selectedModalProduct &&
+      !matches.some((p) => p.productId === selectedModalProduct.productId)
+    ) {
+      return [selectedModalProduct, ...matches];
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, "id"));
-  }, [rows]);
+    return matches;
+  }, [uniqueProducts, productModalSearch, selectedModalProduct]);
+
+  const modalQuickMatches = useMemo(() => {
+    const q = productModalSearch.trim().toLowerCase();
+    if (!q) return [];
+    return uniqueProducts
+      .filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.sku.toLowerCase().includes(q) ||
+          p.brand.toLowerCase().includes(q)
+      )
+      .slice(0, 6);
+  }, [uniqueProducts, productModalSearch]);
+
+  const filteredSuppliers = useMemo(() => {
+    const q = supplierSearch.trim().toLowerCase();
+    if (!q) return suppliers;
+    return suppliers.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        (s.code || "").toLowerCase().includes(q) ||
+        (s.contactPerson || "").toLowerCase().includes(q) ||
+        (s.phone || "").toLowerCase().includes(q)
+    );
+  }, [suppliers, supplierSearch]);
+
+  const vendorFilterOptions = useMemo(() => {
+    const set = new Set<string>();
+    vendorPurchases.forEach((p) => {
+      const label = (p.partner?.name || p.supplierName || "").trim();
+      if (label) set.add(label);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "id-ID"));
+  }, [vendorPurchases]);
 
   const hasActiveInventoryFilter =
     Boolean(search.trim()) ||
     stockStatusFilter !== "all" ||
-    classificationFilter !== "all" ||
-    categoryFilter !== "all" ||
-    (isSuperAdmin && scopeBranch !== "all");
+    classificationFilter !== "all";
+
+  const hasActivePurchaseFilter =
+    Boolean(purchaseSearch.trim()) || purchaseVendorFilter !== "all";
 
   const handleResetInventoryFilters = () => {
     setSearch("");
     setStockStatusFilter("all");
     setClassificationFilter("all");
-    setCategoryFilter("all");
-    if (isSuperAdmin) setScopeBranch("all");
   };
 
   const displayedRows = useMemo(() => {
@@ -471,10 +613,30 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       ) {
         return false;
       }
-      if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
       return true;
     });
-  }, [rows, stockStatusFilter, classificationFilter, categoryFilter]);
+  }, [rows, stockStatusFilter, classificationFilter]);
+
+  const displayedPurchases = useMemo(() => {
+    const q = purchaseSearch.trim().toLowerCase();
+    return vendorPurchases.filter((p) => {
+      const vendorLabel = (p.partner?.name || p.supplierName || "").trim();
+      if (purchaseVendorFilter !== "all" && vendorLabel !== purchaseVendorFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        p.product.name.toLowerCase().includes(q) ||
+        vendorLabel.toLowerCase().includes(q) ||
+        p.purchaseRef.toLowerCase().includes(q)
+      );
+    });
+  }, [vendorPurchases, purchaseSearch, purchaseVendorFilter]);
+
+  const selectedModalBranchName =
+    branches.find((b) => b.id === targetBranchId)?.shortName ||
+    activeBranch?.shortName ||
+    "Cabang";
 
   return (
     <div className="space-y-5">
@@ -576,47 +738,20 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
 
       {activeTab === "inventory" ? (
       <>
-      {/* Unified Table Card (Odoo-Lite Toolbar + Table) */}
+      {/* Unified Table Card (Clean Single-Line Toolbar + Branch-Synced Table) */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            {canRestock && (
-              <button
-                type="button"
-                onClick={() => openRestockForRow()}
-                className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition"
-              >
-                <PackagePlus className="w-3.5 h-3.5" />
-                <span>Restock Stok</span>
-              </button>
-            )}
-
-            <div className="relative w-52 sm:w-60">
+            <div className="relative w-52 sm:w-64">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari obat, SKU, nomor batch..."
+                placeholder="Cari obat, SKU, atau batch..."
                 className="w-full pl-8 pr-3 py-2 text-xs rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
               />
             </div>
-
-            {canViewHpp && (
-              <select
-                value={scopeBranch}
-                onChange={(e) => setScopeBranch(e.target.value)}
-                aria-label="Filter Cabang"
-                className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0B57D0] cursor-pointer"
-              >
-                <option value="all">Semua Cabang ({branches.length})</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.shortName}
-                  </option>
-                ))}
-              </select>
-            )}
 
             <select
               value={classificationFilter}
@@ -634,27 +769,11 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               <option value="keras">Keras (Rx)</option>
             </select>
 
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              aria-label="Filter Kategori"
-              className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#0B57D0] cursor-pointer"
-            >
-              <option value="all">Semua Kategori</option>
-              {availableCategories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center gap-1 p-1 bg-white rounded-full border border-slate-200/80 text-[11px]">
               {[
                 { key: "all", label: "Semua" },
-                { key: "low", label: "Stok Menipis" },
-                { key: "out", label: "Stok Habis" },
+                { key: "low", label: "Menipis" },
+                { key: "out", label: "Habis" },
               ].map((opt) => (
                 <button
                   key={opt.key}
@@ -683,15 +802,29 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                 <span>Reset</span>
               </button>
             )}
+          </div>
 
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={loadInventories}
-              className="p-2 rounded-xl bg-[#F8FAFC] hover:bg-[#EBF2FF] border border-slate-200 text-[#0B57D0] transition cursor-pointer"
+              className="w-9 h-9 rounded-xl bg-[#F8FAFC] hover:bg-[#EBF2FF] border border-slate-200 text-[#0B57D0] flex items-center justify-center transition cursor-pointer"
               title="Refresh stok"
+              aria-label="Refresh stok"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             </button>
+
+            {canRestock && (
+              <button
+                type="button"
+                onClick={() => openRestockForRow()}
+                className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition"
+              >
+                <PackagePlus className="w-3.5 h-3.5" />
+                <span>Restock</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -699,111 +832,115 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
           <table className="w-full text-left text-xs">
             <thead className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
               <tr>
-                <th className="p-3.5">SKU &amp; Nama Obat</th>
-                {effectiveBranchId === "all" && <th className="p-3.5">Cabang</th>}
-                <th className="p-3.5">Golongan</th>
-                <th className="p-3.5">No. Batch</th>
-                <th className="p-3.5">Exp. Date</th>
-                <th className="p-3.5 text-center">Stok</th>
-                {canViewHpp && <th className="p-3.5 text-right">Harga Beli (HPP)</th>}
-                <th className="p-3.5 text-right">Harga Jual</th>
-                <th className="p-3.5 text-center">Status</th>
-                <th className="p-3.5 text-center">Aksi Restock</th>
+                <th className="py-3 px-4 font-medium">Produk</th>
+                <th className="py-3 px-3.5 font-medium whitespace-nowrap">Exp. Date</th>
+                <th className="py-3 px-3.5 text-right font-medium whitespace-nowrap">Stok (pcs)</th>
+                <th className="py-3 px-3.5 text-right font-medium whitespace-nowrap">Harga</th>
+                {canRestock && (
+                  <th className="py-3 px-4 text-right font-medium whitespace-nowrap">Aksi</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {displayedRows.map((r) => (
-                <tr key={r.id} className="hover:bg-[#F8FAFC] transition">
-                  <td className="p-3.5">
-                    <span className="font-extrabold text-slate-900 block">{r.name}</span>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      {r.sku} &bull; {r.brand}
-                    </span>
+              {loading && displayedRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4 + (canRestock ? 1 : 0)}
+                    className="py-12 text-center text-slate-500"
+                  >
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#0B57D0]" />
+                    <span>Memuat data inventori cabang...</span>
                   </td>
-                  {effectiveBranchId === "all" && (
-                    <td className="p-3.5 font-semibold text-[#0B57D0]">{r.branchShortName}</td>
-                  )}
-                  <td className="p-3.5">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        r.drugClassification === "keras"
-                          ? "bg-rose-100 text-rose-800"
-                          : r.drugClassification === "bebas_terbatas"
-                          ? "bg-blue-100 text-blue-800"
-                          : "bg-emerald-100 text-emerald-800"
+                </tr>
+              ) : displayedRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4 + (canRestock ? 1 : 0)}
+                    className="py-12 text-center text-slate-500"
+                  >
+                    Tidak ada produk yang cocok dengan filter.
+                  </td>
+                </tr>
+              ) : (
+                displayedRows.map((r) => (
+                  <tr key={r.id} className="hover:bg-[#F8FAFC] transition">
+                    <td className="py-3 px-4 min-w-[220px]">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-[#F8FAFC] border border-slate-100 overflow-hidden flex items-center justify-center shrink-0">
+                          {r.imageUrl && !failedImages[r.id] ? (
+                            <img
+                              src={r.imageUrl}
+                              alt={r.name}
+                              loading="lazy"
+                              onError={() =>
+                                setFailedImages((prev) => ({
+                                  ...prev,
+                                  [r.id]: true,
+                                }))
+                              }
+                              className="w-full h-full object-contain p-1"
+                            />
+                          ) : (
+                            <Pill
+                              className="w-4 h-4 text-slate-300"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-medium text-slate-900 truncate">
+                            {r.name}
+                          </span>
+                          {r.drugClassification === "keras" && (
+                            <span className="px-1.5 py-0.5 rounded-md text-[10px] font-medium shrink-0 bg-rose-50 text-rose-600">
+                              Rx
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+
+                    <td className="py-3 px-3.5 text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                      {r.expiredDate}
+                    </td>
+
+                    <td
+                      className={`py-3 px-3.5 text-right whitespace-nowrap font-medium tabular-nums ${
+                        r.stockQty <= 0
+                          ? "text-rose-600"
+                          : r.isLowStock
+                          ? "text-amber-700"
+                          : "text-slate-900"
                       }`}
                     >
-                      {r.drugClassification === "keras"
-                        ? "Keras (Rx)"
-                        : r.drugClassification === "bebas_terbatas"
-                        ? "Terbatas"
-                        : "Bebas"}
-                    </span>
-                  </td>
-                  <td className="p-3.5 font-mono text-[11px] text-slate-600">{r.batchNo}</td>
-                  <td className="p-3.5 font-mono text-[11px] text-slate-600">
-                    {r.expiredDate}
-                  </td>
-                  <td
-                    className={`p-3.5 text-center font-black tabular-nums ${
-                      r.isLowStock ? "text-rose-600" : "text-slate-900"
-                    }`}
-                  >
-                    {r.stockQty}
-                  </td>
-                  {canViewHpp && (
-                    <td className="p-3.5 text-right font-mono text-slate-700 tabular-nums">
-                      {r.buyPriceHpp !== null ? formatIDR(r.buyPriceHpp) : "—"}
+                      {r.stockQty.toLocaleString("id-ID")}
                     </td>
-                  )}
-                  <td className="p-3.5 text-right font-mono font-bold text-[#0B57D0] tabular-nums">
-                    {formatIDR(r.sellPrice)}
-                  </td>
-                  <td className="p-3.5 text-center">
-                    {r.stockQty <= 0 ? (
-                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">
-                        Habis
+
+                    <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                      <span className="font-semibold text-[#0B57D0] tabular-nums block">
+                        {formatIDR(r.sellPrice)}
                       </span>
-                    ) : r.isLowStock ? (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
-                        Low Stock
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                        Aman
-                      </span>
-                    )}
-                  </td>
-                  <td className="p-3.5 text-center">
-                    {canRestock ? (
-                      <div className="inline-flex items-center gap-1.5">
-                        {r.buyPriceHpp !== null && (
-                          <button
-                            type="button"
-                            disabled={submitting}
-                            onClick={() => handleQuickRestock(r)}
-                            className="px-2 py-1 rounded-lg bg-[#F8FAFC] hover:bg-[#EBF2FF] text-slate-900 font-bold text-[10px] border border-slate-200 transition"
-                            title="Quick Restock +10 unit tunai"
-                          >
-                            +10 Tunai
-                          </button>
-                        )}
+                      {canViewHpp && r.buyPriceHpp !== null && (
+                        <span className="text-[11px] text-slate-400 tabular-nums block mt-0.5">
+                          HPP {formatIDR(r.buyPriceHpp)}
+                        </span>
+                      )}
+                    </td>
+
+                    {canRestock && (
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => openRestockForRow(r)}
-                          className="px-2 py-1 rounded-lg bg-[#0B57D0] hover:bg-[#0947AD] text-white font-bold text-[10px] transition"
+                          className="px-3.5 py-1.5 rounded-full bg-blue-50/90 hover:bg-[#0B57D0] text-[#0B57D0] hover:text-white border border-blue-100/80 font-medium text-[11px] transition cursor-pointer"
                         >
-                          Faktur PBF
+                          Restock
                         </button>
-                      </div>
-                    ) : (
-                      <span className="text-[10px] text-slate-400 font-semibold">
-                        Read-Only
-                      </span>
+                      </td>
                     )}
-                  </td>
-                </tr>
-              ))}
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -813,6 +950,57 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-52 sm:w-64">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={purchaseSearch}
+                onChange={(e) => setPurchaseSearch(e.target.value)}
+                placeholder="Cari produk atau supplier..."
+                className="w-full pl-8 pr-3 py-2 text-xs rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
+              />
+            </div>
+
+            <select
+              value={purchaseVendorFilter}
+              onChange={(e) => setPurchaseVendorFilter(e.target.value)}
+              aria-label="Filter Vendor"
+              className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#0B57D0] cursor-pointer max-w-[230px]"
+            >
+              <option value="all">
+                Semua Vendor ({vendorFilterOptions.length})
+              </option>
+              {vendorFilterOptions.map((vendor) => (
+                <option key={vendor} value={vendor}>
+                  {vendor}
+                </option>
+              ))}
+            </select>
+
+            {hasActivePurchaseFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPurchaseSearch("");
+                  setPurchaseVendorFilter("all");
+                }}
+                className="px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-blue-50 border border-slate-200 text-slate-600 hover:text-[#0B57D0] font-semibold text-xs inline-flex items-center gap-1 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={loadVendorPurchases}
+              className="w-9 h-9 rounded-xl border border-slate-200 bg-[#F8FAFC] text-[#0B57D0] hover:bg-blue-50 flex items-center justify-center cursor-pointer transition"
+              title="Refresh pembelian vendor"
+              aria-label="Refresh pembelian vendor"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingPurchases ? "animate-spin" : ""}`} />
+            </button>
             {canRestock && (
               <button
                 type="button"
@@ -820,191 +1008,179 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                 className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition"
               >
                 <PackagePlus className="w-3.5 h-3.5" />
-                <span>Restock Stok</span>
+                <span>Restock</span>
               </button>
             )}
-            {isSuperAdmin && (
-              <select
-                value={scopeBranch}
-                onChange={(e) => setScopeBranch(e.target.value)}
-                aria-label="Filter Cabang Pembelian"
-                className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0B57D0] cursor-pointer"
-              >
-                <option value="all">Semua Cabang ({branches.length})</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.shortName}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="pl-1">
-              <h4 className="text-xs font-bold text-slate-900">
-                Riwayat Pembelian Vendor (PBF) &amp; Refund
-              </h4>
-            </div>
           </div>
-          <button
-            type="button"
-            onClick={loadVendorPurchases}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-[#0B57D0] cursor-pointer transition"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingPurchases ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </button>
         </div>
 
         <div className="w-full overflow-x-auto admin-thin-scroll">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
-                <th className="py-3 px-4">Ref / Tanggal</th>
-                <th className="py-3 px-4">Produk & Vendor</th>
-                <th className="py-3 px-4">Cabang</th>
-                <th className="py-3 px-4 text-right">Qty Beli</th>
-                <th className="py-3 px-4 text-right">Total HPP</th>
-                <th className="py-3 px-4">Status Refund</th>
-                <th className="py-3 px-4 text-right">Aksi</th>
+                <th className="py-3 px-4 font-medium">Produk</th>
+                <th className="py-3 px-3.5 font-medium whitespace-nowrap">Vendor / Supplier</th>
+                <th className="py-3 px-3.5 text-right font-medium whitespace-nowrap">Qty</th>
+                <th className="py-3 px-3.5 text-right font-medium whitespace-nowrap">Total</th>
+                <th className="py-3 px-3.5 font-medium whitespace-nowrap">Status</th>
+                <th className="py-3 px-4 text-right font-medium whitespace-nowrap">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {loadingPurchases && vendorPurchases.length === 0 ? (
+              {loadingPurchases && displayedPurchases.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-500">
+                  <td colSpan={6} className="py-12 text-center text-slate-500">
                     <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#0B57D0]" />
-                    Memuat data pembelian vendor...
+                    <span>Memuat data pembelian vendor...</span>
                   </td>
                 </tr>
-              ) : vendorPurchases.length === 0 ? (
+              ) : displayedPurchases.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-500">
-                    Belum ada riwayat pembelian vendor yang tercatat. Gunakan tombol &ldquo;Input Pembelian Stok (Restock PBF)&rdquo; untuk mencatat pembelian baru.
+                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                    {hasActivePurchaseFilter
+                      ? "Tidak ada pembelian yang cocok dengan filter."
+                      : "Belum ada riwayat pembelian vendor di cabang ini."}
                   </td>
                 </tr>
               ) : (
-                vendorPurchases.map((p) => {
+                displayedPurchases.map((p) => {
                   const pendingRefund = p.refunds.find(
                     (r) => r.status === "PENDING_REFUND_APPROVAL"
                   );
                   const latestRefund = p.refunds[0];
                   const remainingQty = p.qty - p.refundedQty;
+                  const vendorDisplayName = p.partner?.name || p.supplierName || "—";
+                  const paymentLabel =
+                    p.paymentMethod === "kas"
+                      ? "Kas"
+                      : p.paymentMethod === "bank"
+                      ? "Bank"
+                      : p.paymentMethod === "utang"
+                      ? "Utang"
+                      : p.paymentMethod;
+                  const purchaseDate = new Date(p.createdAt).toLocaleDateString(
+                    "id-ID",
+                    {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                    }
+                  );
 
                   return (
-                    <tr key={p.id} className="hover:bg-[#F8FAFC]/80 transition-colors">
-                      <td className="py-3 px-4 align-top">
-                        <p className="font-mono font-bold text-slate-900">{p.purchaseRef}</p>
+                    <tr key={p.id} className="hover:bg-[#F8FAFC] transition-colors">
+                      <td className="py-3 px-4 min-w-[200px]">
+                        <p className="font-medium text-slate-900">{p.product.name}</p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          {new Date(p.createdAt).toLocaleDateString("id-ID", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric",
-                          })}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 align-top">
-                        <p className="font-bold text-slate-900">{p.product.name}</p>
-                        <p className="text-[11px] text-slate-500">
-                          Supplier: <span className="font-semibold text-slate-700">{p.supplierName}</span>
-                          {p.batchNo ? ` • Batch ${p.batchNo}` : ""}
+                          {purchaseDate}
                         </p>
                         {latestRefund && (
-                          <div className="mt-1.5 text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 space-y-0.5">
-                            <p className="text-slate-700">
-                              <span className="font-semibold">Alasan Refund:</span> {latestRefund.refundReason} ({latestRefund.qty} {p.product.unit} • {formatIDR(latestRefund.refundAmount)})
-                            </p>
-                            {latestRefund.rejectionNote && (
-                              <p className="text-rose-700 font-medium">
-                                Catatan Penolakan: {latestRefund.rejectionNote}
-                              </p>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 align-top">
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
-                          {p.branch.name}
-                        </span>
-                        <p className="text-[10px] text-slate-400 mt-1 uppercase">{p.paymentMethod}</p>
-                      </td>
-                      <td className="py-3 px-4 text-right align-top tabular-nums">
-                        <p className="font-bold text-slate-900">
-                          {p.qty} {p.product.unit}
-                        </p>
-                        {p.refundedQty > 0 && (
-                          <p className="text-[11px] text-rose-600 font-semibold">
-                            Diretur: {p.refundedQty}
+                          <p
+                            className={`text-[11px] mt-0.5 truncate max-w-[300px] ${
+                              latestRefund.rejectionNote
+                                ? "text-rose-600"
+                                : "text-slate-500"
+                            }`}
+                          >
+                            {latestRefund.rejectionNote
+                              ? `Ditolak: ${latestRefund.rejectionNote}`
+                              : `Alasan: ${latestRefund.refundReason}`}
                           </p>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right align-top tabular-nums">
-                        <p className="font-bold text-slate-900">{formatIDR(p.totalCost)}</p>
-                        <p className="text-[11px] text-slate-400">@ {formatIDR(p.unitCost)}</p>
+                      <td className="py-3 px-3.5 min-w-[180px]">
+                        <div className="flex items-start gap-2">
+                          <span className="mt-0.5 w-6 h-6 rounded-lg bg-[#EFF6FF] text-[#0B57D0] flex items-center justify-center shrink-0">
+                            <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-medium text-slate-800 leading-snug">
+                              {vendorDisplayName}
+                            </p>
+                            {p.partner?.code && (
+                              <span className="inline-block mt-0.5 text-[10px] font-mono text-slate-400">
+                                {p.partner.code}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </td>
-                      <td className="py-3 px-4 align-top">
-                        {p.refundStatus === "PENDING_REFUND_APPROVAL" ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
-                            <Clock className="w-3 h-3" />
-                            Menunggu Approval Admin
-                          </span>
-                        ) : p.refundStatus === "REFUNDED" ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                            <CheckCircle2 className="w-3 h-3" />
-                            REFUNDED
-                          </span>
-                        ) : p.refundStatus === "PARTIALLY_REFUNDED" ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">
-                            <CheckCircle2 className="w-3 h-3" />
-                            PARTIAL REFUND
-                          </span>
-                        ) : p.refundStatus === "REJECTED" ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">
-                            <XCircle className="w-3 h-3" />
-                            Ditolak Admin
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 font-medium">Normal</span>
+                      <td className="py-3 px-3.5 text-right whitespace-nowrap tabular-nums">
+                        <p className="font-semibold text-slate-900">
+                          {p.qty} {p.product.unit}
+                        </p>
+                        {p.refundedQty > 0 && (
+                          <p className="text-[11px] text-rose-600 font-medium mt-0.5">
+                            &minus;{p.refundedQty} retur
+                          </p>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right align-top">
-                        <div className="flex flex-col items-end gap-1.5">
-                          {pendingRefund &&
-                            canReviewRefund &&
-                            (isSuperAdmin || pendingRefund.requestedBy !== user?.name) && (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={submittingRefund}
-                                onClick={() => handleReviewRefund(pendingRefund.id, "APPROVE")}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                disabled={submittingRefund}
-                                onClick={() => {
-                                  setRejectTarget(pendingRefund);
-                                  setRejectNote("");
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold disabled:opacity-50"
-                              >
-                                <XCircle className="w-3.5 h-3.5" />
-                                Tolak
-                              </button>
-                            </div>
-                          )}
-                          {!pendingRefund && remainingQty > 0 && (
+                      <td className="py-3 px-3.5 text-right whitespace-nowrap tabular-nums">
+                        <p className="font-semibold text-[#0B57D0]">
+                          {formatIDR(p.totalCost)}
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {paymentLabel}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3.5 whitespace-nowrap">
+                        {p.refundStatus === "PENDING_REFUND_APPROVAL" ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80">
+                            <Clock className="w-3 h-3" />
+                            Menunggu
+                          </span>
+                        ) : p.refundStatus === "REFUNDED" ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Selesai
+                          </span>
+                        ) : p.refundStatus === "PARTIALLY_REFUNDED" ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#EFF6FF] text-[#0B57D0] border border-[#BFDBFE]">
+                            Sebagian
+                          </span>
+                        ) : p.refundStatus === "REJECTED" ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/80">
+                            <XCircle className="w-3 h-3" />
+                            Ditolak
+                          </span>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {pendingRefund &&
+                        canReviewRefund &&
+                        (isSuperAdmin || pendingRefund.requestedBy !== user?.name) ? (
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => openRefundModal(p)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F8FAFC] hover:bg-sky-100 border border-[#0B57D0]/25 text-slate-900 text-[11px] font-bold"
+                              disabled={submittingRefund}
+                              onClick={() => handleReviewRefund(pendingRefund.id, "APPROVE")}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
                             >
-                              <RotateCcw className="w-3.5 h-3.5 text-[#0B57D0]" />
-                              Ajukan Refund
+                              Setujui
                             </button>
-                          )}
-                        </div>
+                            <button
+                              type="button"
+                              disabled={submittingRefund}
+                              onClick={() => {
+                                setRejectTarget(pendingRefund);
+                                setRejectNote("");
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : !pendingRefund && remainingQty > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => openRefundModal(p)}
+                            className="px-3 py-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#0B57D0] text-[#0B57D0] hover:text-white border border-[#BFDBFE] font-semibold text-[11px] transition cursor-pointer"
+                          >
+                            Refund
+                          </button>
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -1016,225 +1192,678 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
       </div>
       )}
 
-      {/* RESTOCK PBF MODAL */}
+      {/* RESTOCK MODAL */}
       {modalOpen && (
-        <div className="fixed inset-0 z-[70] bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full border border-[#0B57D0]/20 p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-[#0B57D0] text-white flex items-center justify-center">
+        <div
+          onClick={closeRestockModal}
+          className="fixed inset-0 z-[70] bg-slate-950/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl shadow-2xl shadow-slate-900/15 max-w-lg w-full max-h-[90vh] flex flex-col border border-slate-200/90 overflow-hidden"
+          >
+            {/* Header */}
+            <div className="px-5 py-4 bg-gradient-to-r from-[#F4F8FF] via-[#FAFCFF] to-white border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-[#0B57D0] text-white shadow-sm shadow-blue-600/20 flex items-center justify-center shrink-0">
                   <PackagePlus className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="font-black text-slate-900 text-base">
-                    Input Pembelian Stok (Restock PBF / Supplier)
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Otomatis menambah stok cabang &amp; jurnal Dr Persediaan (1-104)
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-bold text-slate-900 text-sm">
+                      Restock Stok Obat
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#0B57D0] border border-[#BFDBFE]/80 text-[10px] font-semibold">
+                      Cabang {selectedModalBranchName}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                    Catat barang masuk &amp; sinkronkan stok cabang
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-900"
+                onClick={closeRestockModal}
+                aria-label="Tutup modal restock"
+                className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer transition shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmitRestock} className="space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <form
+              onSubmit={handleSubmitRestock}
+              className="flex-1 flex flex-col min-h-0 text-xs"
+            >
+              <div className="p-5 space-y-4 overflow-y-auto admin-thin-scroll flex-1">
+                {/* Produk Obat + Inline Search Button */}
                 <div>
-                  <label className="font-bold text-slate-900 block mb-1">Cabang Tujuan *</label>
-                  <select
-                    value={targetBranchId}
-                    disabled={!isSuperAdmin}
-                    onChange={(e) => handleTargetBranchChange(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold disabled:opacity-70"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.shortName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold text-slate-900 block mb-1">
-                    Nama PBF / Supplier *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={supplierName}
-                    onChange={(e) => setSupplierName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold"
-                  />
-                </div>
-              </div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="font-semibold text-slate-700">
+                      Produk Obat
+                    </label>
+                    {selectedModalProduct && (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold tabular-nums">
+                        Stok: {selectedModalProduct.stockQty}{" "}
+                        {selectedModalProduct.unit}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={selectedProductId}
+                      onChange={(e) => handleProductSelectChange(e.target.value)}
+                      className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-medium focus:outline-none focus:bg-white focus:border-[#0B57D0] cursor-pointer"
+                    >
+                      {filteredModalProducts.map((p) => (
+                        <option key={p.productId} value={p.productId}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProductSearchOpen((prev) => {
+                          if (prev) setProductModalSearch("");
+                          return !prev;
+                        })
+                      }
+                      title="Cari obat"
+                      aria-label="Cari obat"
+                      className={`w-10 h-10 shrink-0 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+                        productSearchOpen
+                          ? "bg-[#0B57D0] text-white border-[#0B57D0] shadow-sm shadow-blue-600/20"
+                          : "bg-[#F8FAFC] hover:bg-[#EFF6FF] text-slate-600 hover:text-[#0B57D0] border-slate-200 hover:border-[#BFDBFE]"
+                      }`}
+                    >
+                      <Search className="w-4 h-4" />
+                    </button>
+                  </div>
 
-              <div>
-                <label className="font-bold text-slate-900 block mb-1">Pilih Produk Obat *</label>
-                <select
-                  value={selectedProductId}
-                  onChange={(e) => handleProductSelectChange(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold"
-                >
-                  {uniqueProducts.map((p) => (
-                    <option key={p.productId} value={p.productId}>
-                      {p.name} ({p.sku})
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  {productSearchOpen && (
+                    <div className="mt-2 rounded-2xl border border-[#BFDBFE]/80 bg-[#F8FBFF] p-2.5 space-y-2">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          autoFocus
+                          value={productModalSearch}
+                          onChange={(e) => setProductModalSearch(e.target.value)}
+                          placeholder="Ketik nama obat atau SKU..."
+                          className="w-full pl-8 pr-8 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs focus:outline-none focus:border-[#0B57D0]"
+                        />
+                        {productModalSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setProductModalSearch("")}
+                            aria-label="Hapus pencarian obat"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="font-bold text-slate-900 block mb-1">Qty Beli *</label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={qty}
-                    onChange={(e) => setQty(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-bold tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-900 block mb-1">HPP / Unit *</label>
-                  <input
-                    type="number"
-                    min={100}
-                    required
-                    value={buyPriceHpp}
-                    onChange={(e) => setBuyPriceHpp(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-bold tabular-nums"
-                  />
-                </div>
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="font-bold text-slate-900 block mb-1">
-                    Harga Jual {isCashier ? "(Terkunci)" : ""}
-                  </label>
-                  <input
-                    type="number"
-                    min={100}
-                    disabled={isCashier}
-                    value={sellPrice}
-                    onChange={(e) => setSellPrice(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold tabular-nums disabled:opacity-60 disabled:cursor-not-allowed"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-900 block mb-1">No. Batch Baru</label>
-                  <input
-                    type="text"
-                    value={batchNo}
-                    onChange={(e) => setBatchNo(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-900 block mb-1">Expired Date</label>
-                  <input
-                    type="text"
-                    value={expiredDate}
-                    onChange={(e) => setExpiredDate(e.target.value)}
-                    placeholder="YYYY-MM"
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-900 block mb-1">
-                  Metode Pembayaran Kulakan PBF *
-                </label>
-                <select
-                  value={paymentMethod}
-                  onChange={(e) =>
-                    setPaymentMethod(e.target.value as "kas" | "bank" | "utang")
-                  }
-                  className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-bold"
-                >
-                  <option value="kas">Tunai Laci Kasir (Cr 1-101 Kas Tunai)</option>
-                  {!isCashier && (
-                    <option value="bank">Transfer Bank (Cr 1-102 Bank / Kas Digital)</option>
+                      {productModalSearch.trim() && (
+                        <div className="max-h-40 overflow-y-auto admin-thin-scroll divide-y divide-slate-100 rounded-xl bg-white border border-slate-200/80">
+                          {modalQuickMatches.length === 0 ? (
+                            <p className="px-3 py-2.5 text-[11px] text-slate-400 text-center">
+                              Obat tidak ditemukan.
+                            </p>
+                          ) : (
+                            modalQuickMatches.map((p) => (
+                              <button
+                                key={p.productId}
+                                type="button"
+                                onClick={() => {
+                                  handleProductSelectChange(p.productId);
+                                  setProductSearchOpen(false);
+                                  setProductModalSearch("");
+                                }}
+                                className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-[#EFF6FF] transition cursor-pointer ${
+                                  p.productId === selectedProductId
+                                    ? "bg-[#EFF6FF]/70"
+                                    : ""
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-medium text-slate-900 truncate">
+                                    {p.name}
+                                  </p>
+                                  <p className="text-[10px] text-slate-400 font-mono">
+                                    {p.sku}
+                                  </p>
+                                </div>
+                                <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full shrink-0 tabular-nums">
+                                  Stok {p.stockQty}
+                                </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
-                  <option value="utang">
-                    Kredit / Tempo PBF 30 Hari (Cr 2-101 Utang Dagang)
-                  </option>
-                </select>
+                </div>
+
+                {/* Supplier / PBF Dropdown + Kelola Supplier Button */}
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="font-semibold text-slate-700">
+                      Supplier / PBF
+                    </label>
+                    <span className="text-[10px] text-slate-400">
+                      Master Supplier
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={selectedSupplierId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setSelectedSupplierId(nextId);
+                        const match = suppliers.find((s) => s.id === nextId);
+                        setSupplierName(match?.name || "");
+                      }}
+                      disabled={loadingSuppliers && suppliers.length === 0}
+                      className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-medium focus:outline-none focus:bg-white focus:border-[#0B57D0] disabled:opacity-60 cursor-pointer"
+                    >
+                      {loadingSuppliers && suppliers.length === 0 ? (
+                        <option value="">Memuat data supplier...</option>
+                      ) : suppliers.length === 0 ? (
+                        <option value="">
+                          Belum ada supplier — klik Kelola Supplier
+                        </option>
+                      ) : (
+                        suppliers.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                            {s.code ? ` (${s.code})` : ""}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSupplierSearch("");
+                        setShowAddSupplierForm(false);
+                        setSupplierModalOpen(true);
+                      }}
+                      title="Kelola Supplier / Tambah Supplier Baru"
+                      aria-label="Kelola Supplier"
+                      className="w-10 h-10 shrink-0 rounded-xl bg-[#EFF6FF] hover:bg-[#0B57D0] text-[#0B57D0] hover:text-white border border-[#BFDBFE] flex items-center justify-center transition cursor-pointer"
+                    >
+                      <Building2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Qty, HPP / Unit, Harga Jual */}
+                <div
+                  className={`grid gap-3 ${
+                    isCashier ? "grid-cols-2" : "grid-cols-3"
+                  }`}
+                >
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1.5">
+                      Qty
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={qty}
+                      onChange={(e) => setQty(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold tabular-nums focus:outline-none focus:bg-white focus:border-[#0B57D0]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1.5">
+                      HPP / Unit
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-400 pointer-events-none">
+                        Rp
+                      </span>
+                      <input
+                        type="number"
+                        min={100}
+                        required
+                        value={buyPriceHpp}
+                        onChange={(e) => setBuyPriceHpp(e.target.value)}
+                        className="w-full h-10 pl-8 pr-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold tabular-nums focus:outline-none focus:bg-white focus:border-[#0B57D0]"
+                      />
+                    </div>
+                  </div>
+                  {!isCashier && (
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1.5">
+                        Harga Jual
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-400 pointer-events-none">
+                          Rp
+                        </span>
+                        <input
+                          type="number"
+                          min={100}
+                          value={sellPrice}
+                          onChange={(e) => setSellPrice(e.target.value)}
+                          className="w-full h-10 pl-8 pr-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-semibold tabular-nums focus:outline-none focus:bg-white focus:border-[#0B57D0]"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Exp Date & No Batch */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1.5">
+                      Exp. Date
+                    </label>
+                    <input
+                      type="text"
+                      value={expiredDate}
+                      onChange={(e) => setExpiredDate(e.target.value)}
+                      placeholder="YYYY-MM"
+                      className="w-full h-10 px-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-mono focus:outline-none focus:bg-white focus:border-[#0B57D0]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1.5">
+                      No. Batch{" "}
+                      <span className="font-normal text-slate-400">
+                        (opsional)
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      value={batchNo}
+                      onChange={(e) => setBatchNo(e.target.value)}
+                      placeholder="Contoh: B26-001"
+                      className="w-full h-10 px-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 font-mono focus:outline-none focus:bg-white focus:border-[#0B57D0]"
+                    />
+                  </div>
+                </div>
+
+                {/* Metode Pembayaran Segmented Pills */}
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1.5">
+                    Metode Pembayaran
+                  </label>
+                  <div
+                    className={`grid gap-2 ${
+                      isCashier ? "grid-cols-2" : "grid-cols-3"
+                    }`}
+                  >
+                    {(
+                      [
+                        { value: "kas", label: "Kas Tunai" },
+                        ...(!isCashier
+                          ? [{ value: "bank", label: "Transfer Bank" }]
+                          : []),
+                        { value: "utang", label: "Utang PBF" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = paymentMethod === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            setPaymentMethod(opt.value as "kas" | "bank" | "utang")
+                          }
+                          className={`h-9 px-3 rounded-xl border text-[11px] transition cursor-pointer ${
+                            active
+                              ? "bg-[#EFF6FF] border-[#0B57D0] text-[#0B57D0] font-semibold shadow-sm shadow-blue-600/5"
+                              : "bg-[#F8FAFC] border-slate-200 text-slate-600 hover:bg-slate-100/70 font-medium"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Summary Box */}
+                <div className="px-4 py-3 bg-[#F0F6FF] rounded-2xl flex items-center justify-between gap-3 border border-[#BFDBFE]/80">
+                  <div>
+                    <p className="text-slate-700 font-semibold text-xs">
+                      Total Pembelian
+                    </p>
+                    <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                      {Number(qty) || 0} unit &times;{" "}
+                      {formatIDR(Number(buyPriceHpp) || 0)}
+                    </p>
+                  </div>
+                  <span className="font-bold text-[#0B57D0] text-base tabular-nums">
+                    {formatIDR(totalInvoicePreview)}
+                  </span>
+                </div>
               </div>
 
-              <div className="p-3.5 bg-[#F8FAFC] rounded-xl flex items-center justify-between border border-slate-200/80">
-                <span className="text-slate-600 font-semibold">
-                  Total Nilai Faktur Pembelian:
-                </span>
-                <span className="font-black text-[#0B57D0] text-base tabular-nums">
-                  {formatIDR(totalInvoicePreview)}
-                </span>
+              <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={closeRestockModal}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer transition"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-sm shadow-blue-600/20 transition"
+                >
+                  {submitting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  <span>Simpan Restock</span>
+                </button>
               </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-3.5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {submitting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Check className="w-4 h-4" />
-                )}
-                <span>Simpan Restock &amp; Posting Auto-Jurnal</span>
-              </button>
             </form>
           </div>
         </div>
       )}
+
+      {/* KELOLA SUPPLIER MODAL (STACKED z-[80]) */}
+      {supplierModalOpen && (
+        <div
+          onClick={() => setSupplierModalOpen(false)}
+          className="fixed inset-0 z-[80] bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl shadow-2xl shadow-slate-900/20 max-w-lg w-full max-h-[85vh] flex flex-col border border-slate-200/90 overflow-hidden text-xs"
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-[#F4F8FF] via-[#FAFCFF] to-white border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-[#0B57D0] text-white shadow-sm shadow-blue-600/20 flex items-center justify-center shrink-0">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    Kelola Supplier / PBF
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                    Pilih supplier terdaftar atau tambahkan PBF baru
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSupplierModalOpen(false)}
+                aria-label="Tutup modal kelola supplier"
+                className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer transition shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 max-h-[70vh] overflow-y-auto admin-thin-scroll">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={supplierSearch}
+                    onChange={(e) => setSupplierSearch(e.target.value)}
+                    placeholder="Cari supplier..."
+                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-[#0B57D0]"
+                  />
+                </div>
+                {canManageSuppliers && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSupplierForm((prev) => !prev)}
+                    className={`px-3 py-2 rounded-xl font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+                      showAddSupplierForm
+                        ? "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        : "bg-[#0B57D0] hover:bg-[#0842A0] text-white"
+                    }`}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Supplier Baru</span>
+                  </button>
+                )}
+              </div>
+
+              {isCashier && (
+                <div className="px-3 py-2 rounded-xl bg-[#F0F6FF] border border-[#BFDBFE]/70 text-[#1E3A8A] text-[11px]">
+                  Penambahan supplier PBF baru dikelola oleh Owner / Akuntansi.
+                </div>
+              )}
+
+              {canManageSuppliers && showAddSupplierForm && (
+                <form
+                  onSubmit={handleCreateSupplier}
+                  className="p-4 rounded-2xl bg-[#F8FBFF] border border-[#BFDBFE]/80 space-y-3"
+                >
+                  <p className="font-bold text-slate-900 text-xs">
+                    Tambah Supplier Baru
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="sm:col-span-2">
+                      <label className="font-semibold text-slate-700 block mb-1">
+                        Nama Supplier / PBF *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newSupplierName}
+                        onChange={(e) => setNewSupplierName(e.target.value)}
+                        placeholder="Contoh: PT Enseval Putera Megatrading"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">
+                        Kode <span className="font-normal text-slate-400">(opsional)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={newSupplierCode}
+                        onChange={(e) => setNewSupplierCode(e.target.value)}
+                        placeholder="PBF-EPM"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-mono focus:outline-none focus:border-[#0B57D0]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">
+                        No. Telepon
+                      </label>
+                      <input
+                        type="text"
+                        value={newSupplierPhone}
+                        onChange={(e) => setNewSupplierPhone(e.target.value)}
+                        placeholder="024-xxxxxxx"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">
+                        Kontak PIC
+                      </label>
+                      <input
+                        type="text"
+                        value={newSupplierContact}
+                        onChange={(e) => setNewSupplierContact(e.target.value)}
+                        placeholder="Nama sales / PIC"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">
+                        Termin Utang (Hari)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={180}
+                        value={newSupplierDueDays}
+                        onChange={(e) => setNewSupplierDueDays(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 tabular-nums focus:outline-none focus:border-[#0B57D0]"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="font-semibold text-slate-700 block mb-1">
+                        Alamat <span className="font-normal text-slate-400">(opsional)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={newSupplierAddress}
+                        onChange={(e) => setNewSupplierAddress(e.target.value)}
+                        placeholder="Alamat lengkap distributor"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddSupplierForm(false)}
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingSupplier}
+                      className="px-3.5 py-1.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      {savingSupplier && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      )}
+                      <span>Simpan Supplier</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="space-y-2">
+                {loadingSuppliers && suppliers.length === 0 ? (
+                  <div className="py-8 text-center text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin mx-auto mb-2 text-[#0B57D0]" />
+                    Memuat daftar supplier...
+                  </div>
+                ) : filteredSuppliers.length === 0 ? (
+                  <div className="py-8 text-center text-slate-500 rounded-2xl border border-dashed border-slate-200">
+                    Tidak ada supplier yang cocok.
+                  </div>
+                ) : (
+                  filteredSuppliers.map((s) => {
+                    const isSelected = s.id === selectedSupplierId;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSupplierId(s.id);
+                          setSupplierName(s.name);
+                          setSupplierModalOpen(false);
+                        }}
+                        className={`w-full text-left p-3 rounded-2xl border transition flex items-center justify-between gap-3 cursor-pointer ${
+                          isSelected
+                            ? "bg-[#EFF6FF] border-[#0B57D0]/60 shadow-sm shadow-blue-600/5"
+                            : "bg-white border-slate-200/80 hover:border-[#BFDBFE] hover:bg-[#FAFCFF]"
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-slate-900 truncate">
+                              {s.name}
+                            </span>
+                            {s.code && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 font-mono text-[10px] font-semibold">
+                                {s.code}
+                              </span>
+                            )}
+                            {s.category && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-blue-50 text-[#0B57D0] text-[10px] font-semibold">
+                                {s.category}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {[s.contactPerson, s.phone]
+                              .filter(Boolean)
+                              .join(" • ") || "Kontak belum diisi"}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold whitespace-nowrap">
+                            Termin {s.defaultDueDays}H
+                          </span>
+                          {isSelected && (
+                            <span className="w-5 h-5 rounded-full bg-[#0B57D0] text-white flex items-center justify-center">
+                              <Check className="w-3 h-3" />
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* AJUKAN REFUND VENDOR MODAL */}
       {refundTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          onClick={() => setRefundTarget(null)}
+          className="fixed inset-0 z-[70] bg-slate-950/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmitRefund}
-            className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+            className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden text-xs"
           >
-            <div className="bg-[#0B57D0] text-white px-6 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <RotateCcw className="w-5 h-5 text-[#0B57D0]" />
-                <div>
-                  <h3 className="font-bold text-sm">Ajukan Refund Pembelian Vendor</h3>
-                  <p className="text-[11px] text-sky-200">{refundTarget.purchaseRef}</p>
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-white">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#0B57D0] flex items-center justify-center shrink-0">
+                  <RotateCcw className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    Ajukan Refund Vendor
+                  </h3>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {refundTarget.product.name}
+                  </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setRefundTarget(null)}
-                className="p-1.5 rounded-lg hover:bg-white/10"
+                aria-label="Tutup modal refund"
+                className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-6 space-y-4">
-              <div className="bg-[#F8FAFC] rounded-xl p-3 border border-slate-200 text-xs space-y-1">
-                <p className="font-bold text-slate-900">{refundTarget.product.name}</p>
-                <p className="text-slate-600">
-                  Vendor: <span className="font-semibold">{refundTarget.supplierName}</span> • Cabang:{" "}
-                  <span className="font-semibold">{refundTarget.branch.name}</span>
-                </p>
-                <p className="text-slate-600 tabular-nums">
-                  Maksimal retur: <span className="font-bold">{refundTarget.qty - refundTarget.refundedQty} {refundTarget.product.unit}</span> (@ {formatIDR(refundTarget.unitCost)})
-                </p>
-              </div>
+            <div className="p-5 space-y-3.5">
+              <p className="text-[11px] text-slate-600 bg-[#F8FAFC] border border-slate-200/80 rounded-xl px-3 py-2">
+                {refundTarget.supplierName} &middot; Maks.{" "}
+                <strong className="text-slate-900 tabular-nums">
+                  {refundTarget.qty - refundTarget.refundedQty} {refundTarget.product.unit}
+                </strong>
+              </p>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-slate-900 block mb-1">
-                    Kuantitas Retur *
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Qty Retur
                   </label>
                   <input
                     type="number"
@@ -1243,68 +1872,62 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
                     required
                     value={refundQty}
                     onChange={(e) => setRefundQty(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 tabular-nums"
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 font-semibold text-slate-900 tabular-nums focus:outline-none focus:bg-white focus:border-[#0B57D0]"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-slate-900 block mb-1">
-                    Tanggal Retur *
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Tanggal Retur
                   </label>
                   <input
                     type="date"
                     required
                     value={refundDate}
                     onChange={(e) => setRefundDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900"
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 focus:outline-none focus:bg-white focus:border-[#0B57D0]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-900 block mb-1">
-                  Alasan Refund / Retur ke Vendor *
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Alasan Refund
                 </label>
                 <textarea
                   rows={2}
                   required
                   value={refundReason}
                   onChange={(e) => setRefundReason(e.target.value)}
-                  placeholder="Contoh: Kemasan rusak saat penerimaan / mendekati expired date"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-900"
+                  placeholder="Contoh: Kemasan rusak atau mendekati kedaluwarsa"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 focus:outline-none focus:bg-white focus:border-[#0B57D0]"
                 />
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-slate-900 block mb-1">
-                  Catatan Referensi Retur (Opsional)
-                </label>
-                <input
-                  type="text"
-                  value={refundNotes}
-                  onChange={(e) => setRefundNotes(e.target.value)}
-                  placeholder="No. Nota Retur / Surat Jalan PBF"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-900"
-                />
-              </div>
-
-              <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between">
-                <span className="text-amber-900 font-medium">Estimasi Dana Refund:</span>
-                <span className="font-extrabold text-slate-900 tabular-nums">
-                  {formatIDR((Number(refundQty) || 0) * refundTarget.unitCost)}
+              <div className="px-3.5 py-2.5 bg-[#FAFCFF] border border-slate-200/80 rounded-xl flex items-center justify-between">
+                <span className="text-slate-600 font-medium">Estimasi Refund</span>
+                <span className="font-bold text-[#0B57D0] text-sm tabular-nums">
+                  {formatIDR((Number(refundQty) || 0) * refundTarget.unitBuyPrice)}
                 </span>
               </div>
+            </div>
 
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-[#F8FAFC] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRefundTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
               <button
                 type="submit"
                 disabled={submittingRefund}
-                className="w-full py-3 rounded-xl bg-[#0B57D0] hover:bg-[#0B57D0] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                {submittingRefund ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <RotateCcw className="w-4 h-4" />
+                {submittingRefund && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 )}
-                <span>Kirim Pengajuan Refund (Perlu Approval Admin)</span>
+                <span>Ajukan Refund</span>
               </button>
             </div>
           </form>
@@ -1313,8 +1936,12 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
 
       {/* TOLAK REFUND VENDOR MODAL */}
       {rejectTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          onClick={() => setRejectTarget(null)}
+          className="fixed inset-0 z-[70] bg-slate-950/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
               if (rejectNote.trim().length < 5) {
@@ -1323,55 +1950,61 @@ export function InventoryRestockPanel({ onDataChanged }: InventoryRestockPanelPr
               }
               handleReviewRefund(rejectTarget.id, "REJECT", rejectNote.trim());
             }}
-            className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden"
+            className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden text-xs"
           >
-            <div className="bg-rose-700 text-white px-6 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <XCircle className="w-5 h-5" />
-                <h3 className="font-bold text-sm">Tolak Pengajuan Refund Vendor</h3>
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-white">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                  <XCircle className="w-4 h-4" />
+                </div>
+                <h3 className="font-bold text-slate-900 text-sm">
+                  Tolak Pengajuan Refund
+                </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setRejectTarget(null)}
-                className="p-1.5 rounded-lg hover:bg-white/10"
+                aria-label="Tutup modal tolak refund"
+                className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-6 space-y-4">
-              <p className="text-xs text-slate-600">
-                Menolak pengajuan ini tidak akan mengubah stok inventori maupun jurnal laporan keuangan.
+            <div className="p-5 space-y-3">
+              <p className="text-xs text-slate-500">
+                Stok dan jurnal tidak akan berubah jika pengajuan ditolak.
               </p>
               <div>
-                <label className="text-xs font-bold text-slate-900 block mb-1">
-                  Catatan Penolakan Admin *
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Alasan Penolakan
                 </label>
                 <textarea
                   rows={3}
                   required
                   value={rejectNote}
                   onChange={(e) => setRejectNote(e.target.value)}
-                  placeholder="Jelaskan alasan penolakan refund vendor..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-900"
+                  placeholder="Tuliskan alasan penolakan refund..."
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 focus:outline-none focus:bg-white focus:border-rose-500"
                 />
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRejectTarget(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingRefund}
-                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
-                >
-                  {submittingRefund ? "Memproses..." : "Konfirmasi Tolak"}
-                </button>
-              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-[#F8FAFC] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={submittingRefund}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {submittingRefund ? "Memproses..." : "Konfirmasi Tolak"}
+              </button>
             </div>
           </form>
         </div>

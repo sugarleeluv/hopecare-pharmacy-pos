@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { LayoutGroup, motion } from "framer-motion";
 import {
   BookOpen,
+  ScrollText,
   CreditCard,
   ArrowRightLeft,
   Users,
@@ -36,8 +37,9 @@ import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR, formatDateTimeWIB } from "@/lib/format";
 import { IOS_SPRING_PILL } from "@/lib/admin-motion";
 import { AdminClayKpiCard } from "./AdminClayKpiCard";
+import { GeneralLedgerPanel } from "./GeneralLedgerPanel";
 
-type WorkspaceTab = "journals" | "payables" | "coa-periods";
+type WorkspaceTab = "journals" | "ledger" | "payables" | "coa-periods";
 
 interface JournalLineDTO {
   id: string;
@@ -212,6 +214,9 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
   const initialRange = getInitialWibRange();
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("journals");
+  const [ledgerFocus, setLedgerFocus] = useState<{ code: string } | null>(null);
+  const [ledgerVisited, setLedgerVisited] = useState(false);
+  const [detailFromLedger, setDetailFromLedger] = useState(false);
   const [branchFilter, setBranchFilter] = useState<string>("all");
   const [startDate, setStartDate] = useState(initialRange.startDate);
   const [endDate, setEndDate] = useState(initialRange.endDate);
@@ -615,6 +620,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
 
   useEffect(() => {
     if (activeTab === "journals") loadJournals();
+    else if (activeTab === "ledger") setLedgerVisited(true);
     else if (activeTab === "payables") loadPayables();
     else if (activeTab === "coa-periods") loadCoaAndPeriods();
   }, [activeTab, loadJournals, loadPayables, loadCoaAndPeriods]);
@@ -886,6 +892,36 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openLedgerForAccount = (code: string) => {
+    setLedgerFocus({ code });
+    setActiveTab("ledger");
+  };
+
+  const openJournalFromLedger = async (journalEntryId: string) => {
+    if (juModalOpen) {
+      showToast("Simpan atau tutup dulu form jurnal yang masih terbuka di Entri Jurnal", "error");
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin/journals/${encodeURIComponent(journalEntryId)}`, {
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.entry) {
+        showToast(data.error || "Gagal memuat detail jurnal", "error");
+        return;
+      }
+      setDetailEntry(data.entry);
+      setShowCorrectForm(false);
+      setCancelReason("");
+      setLastReversalNumber(null);
+      setDetailFromLedger(true);
+      setActiveTab("journals");
+    } catch {
+      showToast("Gagal terhubung ke server jurnal", "error");
     }
   };
 
@@ -1194,6 +1230,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
           {(
             [
               { id: "journals", label: "Entri Jurnal", icon: BookOpen },
+              { id: "ledger", label: "Buku Besar", icon: ScrollText },
               { id: "payables", label: "Utang PBF", icon: Wallet },
               { id: "coa-periods", label: "Bagan Akun", icon: Landmark },
             ] as const
@@ -1312,19 +1349,9 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
           </div>
 
           {/* Main Card: 3 Metadata Fields (NO Jenis Jurnal / JU) + Borderless Item Jurnal Table */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6">
-            {/* Metadata Form: ONLY Referensi, Tanggal Akuntansi, Cabang */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-6">
+            {/* Metadata Form: Tanggal Akuntansi, Cabang, lalu Referensi selebar kartu */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1.5">Referensi</label>
-                <input
-                  type="text"
-                  value={juRef}
-                  onChange={(e) => setJuRef(e.target.value)}
-                  placeholder="Contoh: Penyesuaian Beban Akhir Bulan"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
-                />
-              </div>
               <div>
                 <label className="font-semibold text-slate-700 block mb-1.5">
                   Tanggal Akuntansi
@@ -1349,6 +1376,16 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="md:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1.5">Referensi</label>
+                <input
+                  type="text"
+                  value={juRef}
+                  onChange={(e) => setJuRef(e.target.value)}
+                  placeholder="Contoh: Penyesuaian Beban Akhir Bulan"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
+                />
               </div>
             </div>
 
@@ -1570,11 +1607,12 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                 setShowCorrectForm(false);
                 setCancelReason("");
                 setLastReversalNumber(null);
+                if (detailFromLedger) setActiveTab("ledger");
               }}
               className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Kembali ke Entri Jurnal</span>
+              <span>{detailFromLedger ? "Kembali ke Buku Besar" : "Kembali ke Entri Jurnal"}</span>
             </button>
 
             <div className="flex items-center gap-2">
@@ -1649,19 +1687,9 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
           </div>
 
           {/* Main Read-Only Card */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6 text-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-6 text-xs">
             {/* Read-only Metadata Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div>
-                <span className="text-[11px] font-semibold text-slate-400 block mb-1">
-                  Referensi
-                </span>
-                <p className="font-semibold text-slate-900">
-                  {detailEntry.referenceId
-                    ? `${detailEntry.referenceId}: ${detailEntry.description}`
-                    : detailEntry.description}
-                </p>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <span className="text-[11px] font-semibold text-slate-400 block mb-1">
                   Tanggal Akuntansi
@@ -1682,6 +1710,16 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                 </span>
                 <p className="font-semibold text-slate-900">
                   {detailEntry.partner?.name || detailEntry.partnerName || "-"}
+                </p>
+              </div>
+              <div className="sm:col-span-3">
+                <span className="text-[11px] font-semibold text-slate-400 block mb-1">
+                  Referensi
+                </span>
+                <p className="font-medium leading-relaxed text-slate-900 break-words">
+                  {detailEntry.referenceId
+                    ? `${detailEntry.referenceId}: ${detailEntry.description}`
+                    : detailEntry.description}
                 </p>
               </div>
             </div>
@@ -1984,7 +2022,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {detailEntry.lines.map((l) => (
-                          <tr key={l.id}>
+                          <tr key={l.id} className="whitespace-nowrap">
                             <td className="py-3 pr-3 font-medium text-slate-900">
                               <span className="font-mono text-[#0B57D0] mr-1.5">
                                 {l.account.code}
@@ -2079,44 +2117,36 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
             />
           </div>
 
-          {/* Unified Table Card: Toolbar + 8-Column Table + Footer Pagination */}
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-            {/* Toolbar */}
-            <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          {/* Kartu tabel: toolbar, daftar jurnal, pagination */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-100 space-y-3 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={openNewManualModal}
-                  className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Baru</span>
-                </button>
-
-                <div className="relative w-52 sm:w-60">
+                <div className="relative flex-1 min-w-[200px]">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Cari nomor, rekanan, referensi..."
-                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#0B57D0]"
+                    className="w-full h-9 pl-8 pr-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#0B57D0]"
                   />
                 </div>
 
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F8FAFC] border border-slate-200">
+                <div className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 focus-within:border-[#0B57D0]">
                   <input
                     type="date"
+                    aria-label="Dari tanggal"
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="bg-transparent text-xs text-slate-800 focus:outline-none"
+                    className="bg-transparent text-xs text-slate-700 focus:outline-none"
                   />
                   <span className="text-slate-400">-</span>
                   <input
                     type="date"
+                    aria-label="Sampai tanggal"
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
-                    className="bg-transparent text-xs text-slate-800 focus:outline-none"
+                    className="bg-transparent text-xs text-slate-700 focus:outline-none"
                   />
                 </div>
 
@@ -2124,7 +2154,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                   aria-label="Filter Cabang"
                   value={branchFilter}
                   onChange={(e) => setBranchFilter(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-semibold text-slate-800"
+                  className="h-9 px-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#0B57D0] cursor-pointer"
                 >
                   <option value="all">Semua Cabang</option>
                   {branches.map((b) => (
@@ -2135,8 +2165,8 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                 </select>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1 p-1 bg-white rounded-full border border-slate-200/80 text-[11px]">
                   {(
                     [
                       { id: "ALL", label: "Semua" },
@@ -2144,33 +2174,42 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                       { id: "DRAFT", label: "Draft" },
                       { id: "REVERSED", label: "Dibatalkan" },
                     ] as const
-                  ).map((pill) => {
-                    const active = statusFilter === pill.id;
-                    return (
-                      <button
-                        key={pill.id}
-                        type="button"
-                        onClick={() => setStatusFilter(pill.id)}
-                        className={`px-3 py-1.5 rounded-full text-xs transition cursor-pointer ${
-                          active
-                            ? "bg-blue-50/90 text-blue-600 font-medium border border-blue-100/80"
-                            : "bg-white text-slate-600 font-normal border border-slate-200 hover:bg-slate-100/70 hover:text-slate-900"
-                        }`}
-                      >
-                        {pill.label}
-                      </button>
-                    );
-                  })}
+                  ).map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      aria-pressed={statusFilter === pill.id}
+                      onClick={() => setStatusFilter(pill.id)}
+                      className={`px-3 py-1 rounded-full border transition cursor-pointer ${
+                        statusFilter === pill.id
+                          ? "bg-blue-50/90 text-blue-600 font-medium border-blue-100/80"
+                          : "text-slate-600 font-normal border-transparent hover:bg-slate-100/70 hover:text-slate-900"
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={loadJournals}
-                  title="Segarkan"
-                  className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={loadJournals}
+                    title="Segarkan"
+                    aria-label="Segarkan entri jurnal"
+                    className="w-9 h-9 rounded-xl bg-[#F8FAFC] hover:bg-[#EBF2FF] border border-slate-200 text-[#0B57D0] flex items-center justify-center transition cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openNewManualModal}
+                    className="h-9 px-3.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Jurnal Baru</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -2186,16 +2225,14 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
             ) : (
               <>
                 <div className="w-full overflow-x-auto admin-thin-scroll">
-                  <table className="w-full text-xs">
+                  <table className="w-full min-w-[680px] text-xs">
                     <thead>
                       <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
                         <th className="text-left py-3 px-4 font-medium">Tanggal</th>
-                        <th className="text-left py-3 px-4 font-medium">Nomor Jurnal</th>
-                        <th className="text-left py-3 px-4 font-medium">Rekanan</th>
-                        <th className="text-left py-3 px-4 font-medium">Referensi</th>
-                        <th className="text-left py-3 px-4 font-medium">Jenis</th>
+                        <th className="text-left py-3 px-4 font-medium">Jurnal</th>
+                        <th className="text-left py-3 px-4 font-medium">Keterangan</th>
                         <th className="text-right py-3 px-4 font-medium">Total</th>
-                        <th className="text-center py-3 px-4 font-medium">Status</th>
+                        <th className="text-left py-3 px-4 font-medium">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -2208,12 +2245,15 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                           : isReversed
                           ? "Dibatalkan"
                           : "Terekam";
-                        // SOLID / FULL OPACITY STATUS BADGES (NO /10 transparency)
                         const statusClass = isDraft
-                          ? "bg-amber-500 text-white"
+                          ? "text-amber-700"
                           : isReversed
-                          ? "bg-rose-600 text-white"
-                          : "bg-emerald-600 text-white";
+                          ? "text-rose-600"
+                          : "text-slate-600";
+                        const partnerLabel = entry.partner?.name || entry.partnerName;
+                        const referenceLabel = entry.referenceId
+                          ? `${entry.referenceId}: ${entry.description}`
+                          : entry.description;
 
                         return (
                           <tr
@@ -2223,45 +2263,43 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                                 openEditDraftModal(entry);
                               } else {
                                 setDetailEntry(entry);
+                                setDetailFromLedger(false);
                                 setShowCorrectForm(false);
                                 setCancelReason("");
                                 setLastReversalNumber(null);
                               }
                             }}
-                            className="cursor-pointer hover:bg-[#EFF6FF]/60 transition-colors"
+                            className="cursor-pointer hover:bg-[#F8FAFC] transition-colors"
                           >
-                            <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap tabular-nums">
+                            <td className="py-3 px-4 text-slate-500 whitespace-nowrap tabular-nums">
                               {formatShortDateWIB(entry.date)}
                             </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              <span
-                                className={`font-mono font-bold ${
-                                  isDraft ? "text-amber-600" : "text-slate-900"
-                                }`}
-                              >
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <span className="block font-medium text-slate-900 tabular-nums">
                                 {entry.entryNumber}
                               </span>
+                              <span className="block mt-0.5 text-[11px] text-slate-500">
+                                {formatJournalTypeLabel(entry.journalType)}
+                              </span>
                             </td>
-                            <td className="py-3.5 px-4 text-slate-700 max-w-[180px] truncate">
-                              {entry.partner?.name || entry.partnerName || "-"}
+                            <td className="py-3 px-4 w-full max-w-0">
+                              <span
+                                className="block truncate text-slate-700"
+                                title={referenceLabel}
+                              >
+                                {referenceLabel}
+                              </span>
+                              {partnerLabel && (
+                                <span className="block mt-0.5 truncate text-[11px] text-slate-500">
+                                  {partnerLabel}
+                                </span>
+                              )}
                             </td>
-                            <td className="py-3.5 px-4 text-slate-700 max-w-[260px] truncate">
-                              {entry.referenceId
-                                ? `${entry.referenceId}: ${entry.description}`
-                                : entry.description}
-                            </td>
-                            <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
-                              {formatJournalTypeLabel(entry.journalType)}
-                            </td>
-                            <td className="py-3.5 px-4 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                            <td className="py-3 px-4 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                               {formatIDR(totalDebit)}
                             </td>
-                            <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                              <span
-                                className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${statusClass}`}
-                              >
-                                {statusLabel}
-                              </span>
+                            <td className={`py-3 px-4 whitespace-nowrap font-medium ${statusClass}`}>
+                              {statusLabel}
                             </td>
                           </tr>
                         );
@@ -2285,7 +2323,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
-                    <span className="px-2.5 py-1 rounded-lg bg-[#EFF6FF] text-[#0B57D0] font-semibold tabular-nums">
+                    <span className="px-1.5 text-slate-700 font-medium tabular-nums">
                       {page} / {totalPages}
                     </span>
                     <button
@@ -2338,7 +2376,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
           {showAddSupplierForm && (
             <form
               onSubmit={handleCreateSupplierInline}
-              className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 text-xs"
+              className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4 text-xs"
             >
               <h3 className="font-bold text-slate-900 text-sm">Tambah Supplier PBF Baru</h3>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -2429,7 +2467,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
             </form>
           )}
 
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-[#FAFAFA] border-b border-slate-200/80 text-slate-500 text-[11px] font-medium">
@@ -2511,7 +2549,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
             </span>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 text-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-5 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
                 <label className="font-semibold text-slate-800 block mb-1.5">No. Faktur *</label>
@@ -3309,19 +3347,16 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
               </div>
 
               <div>
-                <label className="font-semibold text-slate-800 block mb-1.5">
-                  Saldo Normal *
-                </label>
-                <select
-                  aria-label="Saldo Normal"
-                  value={accNormalBalance}
-                  disabled={Boolean(editingAccount?.isSystem)}
-                  onChange={(e) => setAccNormalBalance(e.target.value as "DEBIT" | "CREDIT")}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 font-medium focus:outline-none focus:border-[#0B57D0] disabled:bg-slate-50 disabled:text-slate-500"
+                <span className="font-semibold text-slate-800 block mb-1.5">Saldo Normal</span>
+                <p
+                  aria-live="polite"
+                  className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 font-medium"
                 >
-                  <option value="DEBIT">Debit</option>
-                  <option value="CREDIT">Kredit</option>
-                </select>
+                  {accNormalBalance === "DEBIT" ? "Debit" : "Kredit"}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Terisi otomatis dari kategori{accIsContra ? " dan status akun kontra" : ""}
+                </p>
               </div>
             </div>
 
@@ -3450,7 +3485,7 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
               </div>
             </div>
 
-            {/* Table TANPA kolom Aksi — seluruh baris dapat diklik */}
+            {/* Klik baris membuka Buku Besar akun; edit lewat tombol di kolom terakhir */}
             <div className="w-full overflow-x-auto admin-thin-scroll">
               <table className="w-full text-xs">
                 <thead>
@@ -3460,13 +3495,14 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                     <th className="text-left py-3 px-4 font-medium w-36">Kategori</th>
                     <th className="text-left py-3 px-4 font-medium w-32">Saldo Normal</th>
                     <th className="text-center py-3 px-4 font-medium w-28">Tipe</th>
-                    <th className="text-center py-3 px-5 font-medium w-28">Status</th>
+                    <th className="text-center py-3 px-4 font-medium w-28">Status</th>
+                    <th className="text-right py-3 px-5 font-medium w-20">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {paginatedAccounts.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-10 text-center text-slate-400">
+                      <td colSpan={7} className="py-10 text-center text-slate-400">
                         Tidak ada akun yang cocok dengan filter pencarian.
                       </td>
                     </tr>
@@ -3487,7 +3523,8 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                       return (
                         <tr
                           key={acc.id}
-                          onClick={() => openEditAccountEditor(acc)}
+                          onClick={() => openLedgerForAccount(acc.code)}
+                          title={`Buka Buku Besar ${acc.code}`}
                           className="hover:bg-slate-50/80 transition cursor-pointer"
                         >
                           <td className="py-3 px-5 font-mono font-semibold text-slate-900">
@@ -3523,6 +3560,18 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
                             >
                               {isActive ? "Aktif" : "Nonaktif"}
                             </span>
+                          </td>
+                          <td className="py-3 px-5 text-right">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditAccountEditor(acc);
+                              }}
+                              className="font-semibold text-[#0B57D0] hover:underline cursor-pointer"
+                            >
+                              {isSuperAdmin ? "Edit" : "Detail"}
+                            </button>
                           </td>
                         </tr>
                       );
@@ -3575,6 +3624,18 @@ export function AccountingWorkspacePanel({ onDataChanged }: AccountingWorkspaceP
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* SUB-TAB: BUKU BESAR — tetap terpasang agar filter tidak hilang saat membuka jurnal */}
+      {(ledgerVisited || activeTab === "ledger") && (
+        <div hidden={activeTab !== "ledger"}>
+          <GeneralLedgerPanel
+            active={activeTab === "ledger"}
+            initialRange={initialRange}
+            focus={ledgerFocus}
+            onOpenJournal={openJournalFromLedger}
+          />
         </div>
       )}
 

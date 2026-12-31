@@ -26,6 +26,46 @@ const updateDraftSchema = z.object({
     .optional(),
 });
 
+/** GET /api/admin/journals/[id] — satu jurnal lengkap, dipakai saat membuka detail dari Buku Besar. */
+export async function GET(
+  _request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { session, errorResponse } = await requireRoles([
+      "accounting_staff",
+      "super_admin",
+    ]);
+    if (errorResponse) return errorResponse;
+
+    const { id } = await context.params;
+    const entry = await prisma.journalEntry.findUnique({
+      where: { id },
+      include: {
+        branch: { select: { id: true, code: true, shortName: true } },
+        partner: { select: { id: true, code: true, name: true, type: true } },
+        correctedJournal: { select: { id: true, entryNumber: true, status: true } },
+        lines: {
+          include: {
+            account: { select: { code: true, name: true, category: true } },
+          },
+        },
+      },
+    });
+    if (!entry) {
+      return NextResponse.json({ error: "Jurnal tidak ditemukan" }, { status: 404 });
+    }
+
+    const branchErr = assertBranchAccess(session, entry.branchId);
+    if (branchErr) return branchErr;
+
+    return NextResponse.json({ entry });
+  } catch (error) {
+    console.error("GET /api/admin/journals/[id] error:", error);
+    return NextResponse.json({ error: "Gagal memuat detail jurnal" }, { status: 500 });
+  }
+}
+
 /**
  * PATCH /api/admin/journals/[id]
  * CRUD ketat: HANYA jurnal berstatus DRAFT yang boleh diedit atau direkam (DRAFT -> POSTED).

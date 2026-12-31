@@ -22,7 +22,9 @@ import {
   ADMIN_PANEL_TRANSITION,
   IOS_SPRING_PILL,
 } from "@/lib/admin-motion";
+import { buildPrintDocument, escapeHtml } from "@/lib/print-report";
 import { AdminClayKpiCard } from "./AdminClayKpiCard";
+import { ReportPreviewModal } from "./ReportPreviewModal";
 
 type HistoryType = "sales" | "purchases";
 
@@ -103,6 +105,8 @@ export function TransactionHistoryReportPanel({
     totalRevenue: 0,
     totalExpense: 0,
   });
+
+  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
     const qs = new URLSearchParams({
@@ -300,19 +304,8 @@ export function TransactionHistoryReportPanel({
     showToast(`File Excel ${filename} berhasil diunduh`, "success");
   };
 
-  const handlePrintPdf = () => {
-    const win = window.open("", "_blank", "width=1024,height=768");
-    if (!win) {
-      showToast("Popup diblokir browser. Izinkan popup untuk Cetak PDF.", "error");
-      return;
-    }
-
-    const esc = (s: string) =>
-      String(s)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+  const handleOpenPreview = () => {
+    const esc = escapeHtml;
 
     const headersHtml = isSales
       ? `<th>No</th><th>Tanggal</th><th>No. Invoice</th><th>Produk</th><th style="text-align:right">Qty</th><th style="text-align:right">Harga Satuan</th><th style="text-align:right">Diskon</th><th style="text-align:right">Total</th><th>Metode Bayar</th>`
@@ -368,55 +361,18 @@ export function TransactionHistoryReportPanel({
           <td></td>
         </tr>`;
 
-    win.document.write(`<!doctype html>
-<html lang="id">
-<head>
-  <meta charset="utf-8" />
-  <title>${esc(reportTitle)} - HopeCare Apotek</title>
-  <style>
-    @page { size: A4 landscape; margin: 14mm; }
-    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #0f172a; margin: 0; font-size: 11px; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0B57D0; padding-bottom: 10px; margin-bottom: 14px; }
-    .brand { font-size: 16px; font-weight: 800; color: #0B57D0; }
-    .sub { font-size: 11px; color: #64748b; margin-top: 2px; }
-    .title { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
-    .meta { font-size: 11px; color: #475569; margin-bottom: 12px; }
-    table { width: 100%; border-collapse: collapse; }
-    thead th { background: #0B57D0; color: #ffffff; text-align: left; padding: 8px 10px; font-weight: 600; font-size: 11px; }
-    tbody td { padding: 7px 10px; border-bottom: 1px solid #e2e8f0; }
-    tr.total-row td { background: #f8fafc; font-weight: 700; border-top: 2px solid #cbd5e1; padding: 9px 10px; }
-    .footer { margin-top: 16px; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
-  </style>
-</head>
-<body>
-  <div class="header">
-    <div>
-      <div class="brand">HopeCare Apotek</div>
-      <div class="sub">PT HopeCare Farma Indonesia · Portal Internal</div>
-    </div>
-    <div style="text-align:right">
-      <div class="title">${esc(reportTitle)}</div>
-      <div class="sub">Toko: ${esc(branchLabel)}</div>
-    </div>
-  </div>
-  <div class="meta">
-    Total Transaksi: <strong>${summary.totalTransactions}</strong> &nbsp;|&nbsp;
+    setPreviewHtml(
+      buildPrintDocument({
+        title: reportTitle,
+        branchLabel,
+        metaHtml: `Total Transaksi: <strong>${summary.totalTransactions}</strong> &nbsp;|&nbsp;
     Total Produk: <strong>${summary.totalQty} Pcs</strong> &nbsp;|&nbsp;
     Total Diskon: <strong>${esc(formatIDR(summary.totalDiscount))}</strong> &nbsp;|&nbsp;
-    ${isSales ? "Total Pendapatan" : "Total Pengeluaran"}: <strong>${esc(formatIDR(grandTotalAmount))}</strong>
-  </div>
-  <table>
-    <thead><tr>${headersHtml}</tr></thead>
-    <tbody>${rowsHtml}${totalRowHtml}</tbody>
-  </table>
-  <div class="footer">
-    <span>Dicetak dari Sistem Akuntansi &amp; Laporan HopeCare Apotek</span>
-    <span>Tanggal Cetak: ${esc(formatDdMmYyyy(new Date().toISOString()))}</span>
-  </div>
-  <script>window.onload = function(){ window.print(); };</script>
-</body>
-</html>`);
-    win.document.close();
+    ${isSales ? "Total Pendapatan" : "Total Pengeluaran"}: <strong>${esc(formatIDR(grandTotalAmount))}</strong>`,
+        headHtml: `<tr>${headersHtml}</tr>`,
+        bodyHtml: `${rowsHtml}${totalRowHtml}`,
+      })
+    );
   };
 
   return (
@@ -441,8 +397,9 @@ export function TransactionHistoryReportPanel({
           </button>
           <button
             type="button"
-            onClick={handlePrintPdf}
-            className="px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+            onClick={handleOpenPreview}
+            disabled={loading}
+            className="disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Cetak PDF</span>
@@ -740,6 +697,14 @@ export function TransactionHistoryReportPanel({
           </div>
         </div>
       </motion.div>
+
+      {previewHtml !== null && (
+        <ReportPreviewModal
+          html={previewHtml}
+          subtitle={`${reportTitle}, ${branchLabel}`}
+          onClose={() => setPreviewHtml(null)}
+        />
+      )}
     </div>
   );
 }

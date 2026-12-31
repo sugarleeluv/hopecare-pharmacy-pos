@@ -16,11 +16,13 @@ interface AdminClayKpiCardProps {
 }
 
 const UNIFORM_CARD_CLASS =
-  "rounded-2xl bg-white border border-slate-200/80 shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 flex items-center justify-between gap-3";
+  "min-w-0 rounded-2xl bg-white border border-slate-200/80 shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4";
 const UNIFORM_ICON_CLASS =
-  "w-10 h-10 rounded-xl bg-blue-50/90 text-blue-600 border border-blue-100/80 flex items-center justify-center shrink-0";
-const UNIFORM_LABEL_CLASS = "text-[11px] font-medium text-slate-500 block";
-const UNIFORM_VALUE_CLASS = "text-lg font-semibold text-slate-900 tabular-nums mt-1";
+  "w-7 h-7 rounded-lg bg-blue-50/90 text-blue-600 flex items-center justify-center shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5";
+const UNIFORM_LABEL_CLASS = "min-w-0 text-[11px] leading-snug font-medium text-slate-500";
+// Ukuran angka mengikuti lebar kartu (cqi) supaya nominal panjang tidak keluar dari kotak
+const UNIFORM_VALUE_CLASS =
+  "mt-2 text-[length:clamp(0.8125rem,9.5cqi,1.125rem)] leading-tight font-semibold text-slate-900 tabular-nums [overflow-wrap:anywhere]";
 
 const SUBTITLE_CLASSES: Record<AdminClayKpiSubtitleTone, string> = {
   default: "text-[11px] text-slate-400 mt-0.5 block",
@@ -38,14 +40,18 @@ export function AdminClayKpiCard({
 }: AdminClayKpiCardProps) {
   return (
     <div className={`${UNIFORM_CARD_CLASS} ${className}`.trim()}>
-      <div className="min-w-0">
-        <span className={UNIFORM_LABEL_CLASS}>{label}</span>
+      <div className="[container-type:inline-size]">
+        <div className="flex items-center justify-between gap-2 min-h-7">
+          <span className={UNIFORM_LABEL_CLASS}>{label}</span>
+          <span className={UNIFORM_ICON_CLASS} aria-hidden="true">
+            {icon}
+          </span>
+        </div>
         <p className={UNIFORM_VALUE_CLASS}>{value}</p>
         {subtitle ? (
           <span className={SUBTITLE_CLASSES[subtitleTone]}>{subtitle}</span>
         ) : null}
       </div>
-      <div className={UNIFORM_ICON_CLASS}>{icon}</div>
     </div>
   );
 }

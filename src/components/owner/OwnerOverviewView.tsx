@@ -5,6 +5,7 @@ import {
   Calendar,
   ChevronDown,
   Download,
+  Loader2,
   MapPin,
   Menu,
   Receipt,
@@ -19,7 +20,6 @@ import {
 import {
   OWNER_RANGE_OPTIONS,
   computeOwnerOverviewMetrics,
-  downloadOwnerOverviewCsv,
   fetchOwnerOverview,
   formatCompactIDR,
   formatExactIDR,
@@ -31,6 +31,7 @@ import {
   type OwnerOverviewApiResponse,
   type RawBranchRevenueRecord,
 } from "@/lib/owner-overview";
+import { exportOwnerOverviewPdf } from "@/lib/pdf-owner-overview";
 import { getSwrCache, setSwrCache } from "@/lib/swr-cache";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { OwnerPortalSidebar } from "./OwnerPortalSidebar";
@@ -67,6 +68,10 @@ export function OwnerOverviewView({ embedded = false }: OwnerOverviewViewProps) 
     OwnerBranchOption[]
   >([]);
   const [rawBranches, setRawBranches] = useState<RawBranchRevenueRecord[]>([]);
+  const [currentWindow, setCurrentWindow] = useState<
+    { start: string; end: string } | undefined
+  >(undefined);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -85,6 +90,7 @@ export function OwnerOverviewView({ embedded = false }: OwnerOverviewViewProps) 
     if (cached && refreshTick === 0) {
       setAvailableBranches(cached.availableBranches);
       setRawBranches(cached.branches);
+      setCurrentWindow(cached.currentWindow);
       setLoading(false);
     } else if (!cached) {
       setLoading(true);
@@ -100,6 +106,7 @@ export function OwnerOverviewView({ embedded = false }: OwnerOverviewViewProps) 
         setSwrCache(cacheKey, res);
         setAvailableBranches(res.availableBranches);
         setRawBranches(res.branches);
+        setCurrentWindow(res.currentWindow);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -122,13 +129,45 @@ export function OwnerOverviewView({ embedded = false }: OwnerOverviewViewProps) 
   const rangeMeta = getRangeMeta(selectedRange);
   const topBranch = metrics.branches[0];
 
-  const handleExport = () => {
+  const handleExport = async () => {
+    if (exportingPdf) return;
     if (metrics.branches.length === 0) {
       showToast("Tidak ada data cabang untuk diunduh.", "info");
       return;
     }
-    downloadOwnerOverviewCsv(metrics, rangeMeta.label);
-    showToast("Laporan overview berhasil diunduh (CSV).", "success");
+
+    const selectedBranch = availableBranches.find(
+      (b) => b.id === selectedBranchId
+    );
+    const branchCount = availableBranches.length || metrics.branches.length;
+    const branchScopeLabel = selectedBranch
+      ? selectedBranch.name
+      : `Konsolidasi Seluruh Cabang (${branchCount} Cabang)`;
+    const branchSlug = selectedBranch
+      ? (selectedBranch.code || selectedBranch.name)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+      : "semua-cabang";
+
+    setExportingPdf(true);
+    try {
+      await exportOwnerOverviewPdf({
+        metrics,
+        range: selectedRange,
+        periodLabel: rangeMeta.label,
+        comparisonLabel: rangeMeta.comparisonLabel,
+        growthColumnLabel: rangeMeta.growthColumnLabel,
+        branchScopeLabel,
+        branchSlug,
+        currentWindow,
+      });
+      showToast("Laporan overview berhasil diunduh (PDF).", "success");
+    } catch {
+      showToast("Gagal membuat laporan PDF. Silakan coba lagi.", "error");
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   const handleSidebarSection = (key: "overview" | "branches" | "settings") => {
@@ -227,10 +266,28 @@ export function OwnerOverviewView({ embedded = false }: OwnerOverviewViewProps) 
           <button
             type="button"
             onClick={handleExport}
-            className="bg-blue-50/90 hover:bg-blue-100/80 text-blue-600 border border-blue-100/80 shadow-none rounded-full px-4 py-2 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            disabled={exportingPdf || loading || metrics.branches.length === 0}
+            className="bg-blue-50/90 hover:bg-blue-100/80 text-blue-600 border border-blue-100/80 shadow-none rounded-full px-4 py-2 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <Download strokeWidth={1.75} className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Unduh Laporan</span>
+            {exportingPdf ? (
+              <>
+                <Loader2
+                  strokeWidth={1.75}
+                  className="w-3.5 h-3.5 animate-spin"
+                  aria-hidden="true"
+                />
+                <span>Menyiapkan PDF...</span>
+              </>
+            ) : (
+              <>
+                <Download
+                  strokeWidth={1.75}
+                  className="w-3.5 h-3.5"
+                  aria-hidden="true"
+                />
+                <span>Unduh Laporan</span>
+              </>
+            )}
           </button>
 
           {/* Refresh Button */}

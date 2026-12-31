@@ -45,6 +45,7 @@ export interface GeneralLedgerResponse {
   totalCredit: number;
   rows: Array<{
     id: string;
+    journalEntryId: string;
     date: string;
     entryNumber: string;
     referenceType: string;
@@ -57,6 +58,33 @@ export interface GeneralLedgerResponse {
     credit: number;
     runningBalance: number;
   }>;
+}
+
+/** Ringkasan Buku Besar semua akun. Saldo = debit - kredit. */
+export interface LedgerSummaryResponse {
+  draftCount: number;
+  accounts: Array<{
+    code: string;
+    name: string;
+    openingBalance: number;
+    totalDebit: number;
+    totalCredit: number;
+    closingBalance: number;
+  }>;
+}
+
+export interface LedgerLineDTO {
+  id: string;
+  accountCode?: string;
+  journalEntryId: string;
+  date: string;
+  entryNumber: string;
+  referenceId?: string | null;
+  branchName: string;
+  partnerName?: string | null;
+  description: string;
+  debit: number;
+  credit: number;
 }
 
 export interface TrialBalanceResponse {

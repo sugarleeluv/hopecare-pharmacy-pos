@@ -39,6 +39,7 @@ export async function GET(request: NextRequest) {
       include: {
         branch: { select: { id: true, code: true, shortName: true } },
         product: { select: { id: true, sku: true, name: true, unit: true } },
+        partner: { select: { id: true, code: true, name: true } },
         refunds: { orderBy: { createdAt: "desc" } },
       },
       orderBy: { createdAt: "desc" },

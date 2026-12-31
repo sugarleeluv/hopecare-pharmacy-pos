@@ -17,6 +17,7 @@ const restockSchema = z.object({
   sellPrice: z.number().int().positive().optional(),
   batchNo: z.string().min(2).optional(),
   expiredDate: z.string().min(4).optional(),
+  partnerId: z.string().optional().nullable(),
   supplierName: z.string().min(2).default("PBF Kimia Farma Trading"),
   paymentMethod: z.enum(["kas", "bank", "utang"]),
 });
@@ -47,6 +48,7 @@ export async function POST(request: NextRequest) {
       sellPrice,
       batchNo,
       expiredDate,
+      partnerId,
       supplierName,
       paymentMethod,
     } = parsed.data;
@@ -64,9 +66,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [branch, product] = await Promise.all([
+    const [branch, product, partner] = await Promise.all([
       prisma.branch.findUnique({ where: { id: branchId } }),
       prisma.product.findUnique({ where: { id: productId } }),
+      partnerId
+        ? prisma.partner.findFirst({
+            where: { id: partnerId, type: "SUPPLIER", isActive: true },
+          })
+        : Promise.resolve(null),
     ]);
 
     if (!branch) {
@@ -75,6 +82,12 @@ export async function POST(request: NextRequest) {
     if (!product) {
       return NextResponse.json({ error: "Produk obat tidak ditemukan" }, { status: 404 });
     }
+
+    const resolvedSupplierName = partner?.name || supplierName;
+    const resolvedDueDate =
+      paymentMethod === "utang"
+        ? new Date(Date.now() + (partner?.defaultDueDays ?? 30) * 86400_000)
+        : null;
 
     const totalCost = qty * buyPriceHpp;
     const journalRef = generateJournalRef("PBF", branch.code);
@@ -140,7 +153,7 @@ export async function POST(request: NextRequest) {
           totalCost,
           productName: product.name,
           qty,
-          supplierName,
+          supplierName: resolvedSupplierName,
           createdBy: session.name,
           createdById: session.userId,
         });
@@ -152,7 +165,7 @@ export async function POST(request: NextRequest) {
           qtyIn: qty,
           unitCost: buyPriceHpp,
           referenceId: journalRef,
-          notes: `Restock PBF: ${supplierName}`,
+          notes: `Restock PBF: ${resolvedSupplierName}`,
           skipInventoryUpdate: true,
         });
 
@@ -161,7 +174,8 @@ export async function POST(request: NextRequest) {
             purchaseRef: journalRef,
             branchId,
             productId,
-            supplierName,
+            partnerId: partner?.id ?? null,
+            supplierName: resolvedSupplierName,
             batchNo: batchNo ?? updatedInv.batchNo,
             expiredDate: expiredDate ?? updatedInv.expiredDate,
             qty,
@@ -170,6 +184,7 @@ export async function POST(request: NextRequest) {
             paymentMethod,
             paidAmount: paymentMethod === "utang" ? 0 : totalCost,
             paymentStatus: paymentMethod === "utang" ? "UNPAID" : "PAID",
+            dueDate: resolvedDueDate,
             refundStatus: "NONE",
             createdBy: session.name,
             createdById: session.userId,
@@ -200,7 +215,7 @@ export async function POST(request: NextRequest) {
           cabang: branch.shortName,
           stokSebelum: result.stockBefore,
           stokSesudah: result.inventory.stockQty,
-          supplier: supplierName,
+          supplier: resolvedSupplierName,
           totalHpp: totalCost,
           metodeBayar: paymentMethod,
         },

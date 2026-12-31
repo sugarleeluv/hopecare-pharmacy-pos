@@ -2,6 +2,7 @@
 
 import React, { Suspense, useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import {
@@ -26,27 +27,65 @@ import {
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { canAccessReports } from "@/lib/session-token";
-import {
-  ADMIN_HEADER_TRANSITION,
-  IOS_SPRING_PILL,
-} from "@/lib/admin-motion";
+import { IOS_SPRING_PILL } from "@/lib/admin-motion";
 import type { AuthUserDTO } from "@/types/hopecare";
-import { PosCashierPanel } from "./PosCashierPanel";
 import { PharmacistChatDesk } from "./PharmacistChatDesk";
-import { InventoryRestockPanel } from "./InventoryRestockPanel";
-import { AccountingWorkspacePanel } from "./AccountingWorkspacePanel";
-import { FinancialReportsSakEmkmPanel } from "./FinancialReportsSakEmkmPanel";
-import { TransactionHistoryReportPanel } from "./TransactionHistoryReportPanel";
-import { StaffManagementPanel } from "./StaffManagementPanel";
-import { SecurityLogsView } from "./SecurityLogsView";
-import { OwnerOverviewView } from "@/components/owner/OwnerOverviewView";
 import { AdminPanelSkeleton } from "./AdminLoadingSkeleton";
-import {
-  AdminSettingsPanel,
-  type AdminThemePreset,
-  type AdminSurfaceStyle,
-  type AdminTableDensity,
+import type {
+  AdminThemePreset,
+  AdminSurfaceStyle,
+  AdminTableDensity,
 } from "./AdminSettingsPanel";
+
+const PosCashierPanel = dynamic(
+  () => import("./PosCashierPanel").then((m) => m.PosCashierPanel),
+  { ssr: false, loading: () => <AdminPanelSkeleton /> }
+);
+const InventoryRestockPanel = dynamic(
+  () =>
+    import("./InventoryRestockPanel").then((m) => m.InventoryRestockPanel),
+  { ssr: false, loading: () => <AdminPanelSkeleton /> }
+);
+const AccountingWorkspacePanel = dynamic(
+  () =>
+    import("./AccountingWorkspacePanel").then(
+      (m) => m.AccountingWorkspacePanel
+    ),
+  { ssr: false, loading: () => <AdminPanelSkeleton /> }
+);
+const FinancialReportsSakEmkmPanel = dynamic(
+  () =>
+    import("./FinancialReportsSakEmkmPanel").then(
+      (m) => m.FinancialReportsSakEmkmPanel
+    ),
+  { ssr: false, loading: () => <AdminPanelSkeleton /> }
+);
+const TransactionHistoryReportPanel = dynamic(
+  () =>
+    import("./TransactionHistoryReportPanel").then(
+      (m) => m.TransactionHistoryReportPanel
+    ),
+  { ssr: false, loading: () => <AdminPanelSkeleton /> }
+);
+const StaffManagementPanel = dynamic(
+  () => import("./StaffManagementPanel").then((m) => m.StaffManagementPanel),
+  { ssr: false, loading: () => <AdminPanelSkeleton /> }
+);
+const SecurityLogsView = dynamic(
+  () => import("./SecurityLogsView").then((m) => m.SecurityLogsView),
+  { ssr: false, loading: () => <AdminPanelSkeleton /> }
+);
+const OwnerOverviewView = dynamic(
+  () =>
+    import("@/components/owner/OwnerOverviewView").then(
+      (m) => m.OwnerOverviewView
+    ),
+  { ssr: false, loading: () => <AdminPanelSkeleton /> }
+);
+const AdminSettingsPanel = dynamic(
+  () => import("./AdminSettingsPanel").then((m) => m.AdminSettingsPanel),
+  { ssr: false, loading: () => <AdminPanelSkeleton /> }
+);
 
 type AdminTab =
   | "pos"
@@ -388,56 +427,93 @@ export function AdminDashboardView({
     }
   }, [effectiveUser?.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fetch initial sidebar badge counts when branch/role loads
+  // Fetch initial sidebar badge counts when branch/role loads (parallel, skip duplicate consultation fetch when chat desk is active)
+  const branchIdForCounts = activeBranch?.id ?? "";
+  const userRoleForCounts = effectiveUser?.role ?? "";
+  const isChatDeskActive =
+    activeTab === "consultation" || activeTab === "prescriptions";
+
   const refreshSidebarCounts = useCallback(async () => {
-    if (!activeBranch || !effectiveUser) return;
+    if (!branchIdForCounts || !userRoleForCounts) return;
+
+    const tasks: Promise<void>[] = [];
+
     if (
-      effectiveUser.role === "cashier_admin" ||
-      effectiveUser.role === "super_admin"
+      userRoleForCounts === "cashier_admin" ||
+      userRoleForCounts === "super_admin"
     ) {
-      try {
-        const res = await fetch(
-          `/api/transactions?branchId=${encodeURIComponent(activeBranch.id)}&channel=web_online`,
-          { cache: "no-store" }
-        );
-        if (res.ok) {
-          const data = await res.json();
-          const active = (data.transactions || []).filter(
-            (t: { status: string }) =>
-              t.status !== "completed" && t.status !== "cancelled"
-          ).length;
-          setWebQueueCount(active);
-        }
-      } catch {
-        // ignore silent badge poll failure
-      }
+      tasks.push(
+        (async () => {
+          try {
+            const res = await fetch(
+              `/api/transactions?branchId=${encodeURIComponent(branchIdForCounts)}&channel=web_online`,
+              { cache: "no-store" }
+            );
+            if (res.ok) {
+              const data = await res.json();
+              const active = (data.transactions || []).filter(
+                (t: { status: string }) =>
+                  t.status !== "completed" && t.status !== "cancelled"
+              ).length;
+              setWebQueueCount(active);
+            }
+          } catch {
+            // ignore silent badge poll failure
+          }
+        })()
+      );
     }
+
     if (
-      effectiveUser.role === "pharmacist" ||
-      effectiveUser.role === "super_admin"
+      !isChatDeskActive &&
+      (userRoleForCounts === "pharmacist" ||
+        userRoleForCounts === "super_admin")
     ) {
-      try {
-        const res = await fetch(
-          `/api/consultations?branchId=${encodeURIComponent(activeBranch.id)}`,
-          { cache: "no-store" }
-        );
-        if (res.ok) {
-          const data = await res.json();
-          const all: Array<{
-            rxCode?: string | null;
-            prescriptionImageUrl?: string | null;
-            prescriptionStatus?: string | null;
-          }> = data.consultations || [];
-          const rxCount = all.filter(isPrescriptionConsultation).length;
-          const consultCount = all.length - rxCount;
-          setConsultationCount(consultCount);
-          setPrescriptionCount(rxCount);
-        }
-      } catch {
-        // ignore silent badge poll failure
-      }
+      tasks.push(
+        (async () => {
+          try {
+            const res = await fetch(
+              `/api/consultations?branchId=${encodeURIComponent(branchIdForCounts)}`,
+              { cache: "no-store" }
+            );
+            if (res.ok) {
+              const data = await res.json();
+              const all: Array<{
+                status?: string | null;
+                mode?: string | null;
+                rxCode?: string | null;
+                prescriptionImageUrl?: string | null;
+                prescriptionStatus?: string | null;
+                messages?: Array<{ sender?: string }>;
+              }> = data.consultations || [];
+              const activeOnly = all.filter(
+                (c) => (c.status || "").toLowerCase() !== "archived"
+              );
+              const rxCount = activeOnly.filter(
+                isPrescriptionConsultation
+              ).length;
+              const consultCount = activeOnly.filter(
+                (c) =>
+                  !isPrescriptionConsultation(c) &&
+                  (c.mode === "pharmacist_live" ||
+                    (c.messages || []).some(
+                      (m) => m.sender === "user" || m.sender === "pharmacist"
+                    ))
+              ).length;
+              setConsultationCount(consultCount);
+              setPrescriptionCount(rxCount);
+            }
+          } catch {
+            // ignore silent badge poll failure
+          }
+        })()
+      );
     }
-  }, [activeBranch, effectiveUser]);
+
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
+    }
+  }, [branchIdForCounts, userRoleForCounts, isChatDeskActive]);
 
   useEffect(() => {
     refreshSidebarCounts();
@@ -678,13 +754,7 @@ export function AdminDashboardView({
               />
 
               {/* Active Module Cute 3D Clay Thumbnail + Title (Zero-Delay Switch) */}
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0.9, y: 3 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={ADMIN_HEADER_TRANSITION}
-                className="hidden sm:flex items-center gap-2.5 min-w-0"
-              >
+              <div className="hidden sm:flex items-center gap-2.5 min-w-0">
                 <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-[#F4F8FF] to-[#DBEAFE] border border-white p-1 shadow-[0_6px_14px_-6px_rgba(11,87,208,0.28),inset_0_2px_3px_rgba(255,255,255,0.95)] flex items-center justify-center shrink-0 overflow-hidden">
                   <img
                     src={TAB_CLAY_ICONS[activeTab]}
@@ -696,7 +766,7 @@ export function AdminDashboardView({
                 <h1 className="text-sm sm:text-base font-extrabold text-slate-900 leading-tight tracking-tight truncate">
                   {currentTitle}
                 </h1>
-              </motion.div>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 text-xs">

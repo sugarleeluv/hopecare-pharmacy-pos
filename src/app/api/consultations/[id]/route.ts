@@ -267,6 +267,17 @@ export async function PATCH(
                 messages: { orderBy: { createdAt: "asc" } },
                 transactions: {
                   where: { status: { not: "cancelled" } },
+                  select: {
+                    id: true,
+                    invoiceNumber: true,
+                    status: true,
+                    totalSales: true,
+                    deliveryMethod: true,
+                    paymentMethod: true,
+                    shippingAddress: true,
+                    deliveryAddress: true,
+                    shippingFee: true,
+                  },
                   orderBy: { createdAt: "desc" },
                   take: 1,
                 },
@@ -421,7 +432,7 @@ export async function PATCH(
 
           const resolvedNote =
             pharmacistNote?.trim() ||
-            `Resep ${consultation.rxCode ?? ""} DISETUJUI Apoteker untuk ${inv.product.name}. Pesanan (${existingOrder.invoiceNumber}) otomatis masuk ke antrean penyiapan obat (${existingOrder.deliveryMethod === "GOSEND" ? "GoSend" : "Pick Up"} • ${existingOrder.paymentMethod === "CASH" ? "Cash / Tunai" : "QRIS"}).`;
+            `Resep disetujui untuk ${inv.product.name}. Pesanan ${existingOrder.invoiceNumber} masuk antrean penyiapan obat.`;
 
           const updatedConsultation = await tx.consultation.update({
             where: { id },
@@ -445,6 +456,17 @@ export async function PATCH(
               messages: { orderBy: { createdAt: "asc" } },
               transactions: {
                 where: { status: { not: "cancelled" } },
+                select: {
+                  id: true,
+                  invoiceNumber: true,
+                  status: true,
+                  totalSales: true,
+                  deliveryMethod: true,
+                  paymentMethod: true,
+                  shippingAddress: true,
+                  deliveryAddress: true,
+                  shippingFee: true,
+                },
                 orderBy: { createdAt: "desc" },
                 take: 1,
               },

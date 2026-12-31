@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { UploadPrescriptionView } from "@/components/storefront/UploadPrescriptionView";
+import { getGoSendFlatFee } from "@/lib/shipping";
 
 export const metadata = {
   title: "Unggah Resep Dokter | HopeCare Apotek",
@@ -8,6 +9,8 @@ export const metadata = {
 };
 
 export default function UnggahResepPage() {
+  const gosendFlatFee = getGoSendFlatFee();
+
   return (
     <Suspense
       fallback={
@@ -16,7 +19,7 @@ export default function UnggahResepPage() {
         </div>
       }
     >
-      <UploadPrescriptionView />
+      <UploadPrescriptionView gosendFlatFee={gosendFlatFee} />
     </Suspense>
   );
 }

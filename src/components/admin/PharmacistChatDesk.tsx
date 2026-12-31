@@ -27,9 +27,14 @@ import {
   AlertCircle,
   Search,
   ChevronDown,
+  MapPin,
+  Truck,
+  Store,
+  Clock,
 } from "lucide-react";
 import { useHopeCare } from "@/context/HopeCareContext";
 import { formatIDR, formatFullDateTimeWIB } from "@/lib/format";
+import { getSwrCache, setSwrCache } from "@/lib/swr-cache";
 import {
   ADMIN_MODAL_BACKDROP_VARIANTS,
   ADMIN_MODAL_CONTENT_VARIANTS,
@@ -93,6 +98,10 @@ interface ConsultationDTO {
   paymentMethod?: string;
   createdAt?: string;
   updatedAt: string;
+  branch?: {
+    shortName?: string | null;
+    address?: string | null;
+  } | null;
   messages: MessageDTO[];
   transactions?: Array<{
     id: string;
@@ -101,8 +110,13 @@ interface ConsultationDTO {
     totalSales: number;
     deliveryMethod: string;
     paymentMethod: string;
+    shippingAddress?: string | null;
+    deliveryAddress?: string | null;
+    shippingFee?: number;
   }>;
 }
+
+const CONSULTATIONS_UPDATED_EVENT = "hopecare:consultations-updated";
 
 interface PharmacistChatDeskProps {
   mode?: "consultation" | "prescriptions";
@@ -122,7 +136,27 @@ function isPrescriptionSession(c: ConsultationDTO): boolean {
 }
 
 function isArchivedSession(c: ConsultationDTO): boolean {
-  return c.status === "archived";
+  return (c.status || "").toLowerCase() === "archived";
+}
+
+function formatPharmacistNoteLines(rawNote: string): string[] {
+  const trimmed = rawNote.trim();
+  if (!trimmed) return [];
+  const legacyMatch = trimmed.match(
+    /^Resep\s+([A-Z0-9-]+)\s+DISETUJUI Apoteker untuk\s+(.+?)\.\s*Pesanan\s*\(([^)]+)\)\s*otomatis masuk ke antrean penyiapan obat/i
+  );
+  if (legacyMatch) {
+    const [, , drugName, invoiceNo] = legacyMatch;
+    return [
+      "Resep telah disetujui Apoteker.",
+      `Obat: ${drugName.trim()}`,
+      `Pesanan ${invoiceNo.trim()} masuk antrean penyiapan obat.`,
+    ];
+  }
+  return trimmed
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 function stripSipa(name?: string | null): string {
@@ -335,6 +369,47 @@ export function PharmacistChatDesk({
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const rxActionLockRef = useRef(false);
+  const loadSeqRef = useRef(0);
+
+  const emitCounts = useCallback(
+    (list: ConsultationDTO[]) => {
+      const activeOnly = list.filter((c) => !isArchivedSession(c));
+      const rxList = activeOnly.filter(isPrescriptionSession);
+      const consultList = activeOnly.filter(
+        (c) => !isPrescriptionSession(c) && hasRealConversation(c)
+      );
+      onCountsChange?.({
+        consultation: consultList.length,
+        prescription: rxList.length,
+      });
+
+      const pendingCount = activeOnly.filter(
+        (c) =>
+          c.mode === "pharmacist_live" ||
+          c.prescriptionStatus === "PENDING_APPROVAL" ||
+          c.prescriptionStatus === "pending" ||
+          c.prescriptionStatus === "NEED_DISCUSSION"
+      ).length;
+      onPendingCountChange?.(pendingCount);
+    },
+    [onCountsChange, onPendingCountChange]
+  );
+
+  const applyConsultationList = useCallback(
+    (branchId: string, nextList: ConsultationDTO[], broadcast = true) => {
+      setConsultations(nextList);
+      setSwrCache(`consultations:${branchId}`, nextList, { persist: true });
+      emitCounts(nextList);
+      if (broadcast && typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent(CONSULTATIONS_UPDATED_EVENT, {
+            detail: { branchId, list: nextList },
+          })
+        );
+      }
+    },
+    [emitCounts]
+  );
 
   const markSessionRead = useCallback((session: ConsultationDTO) => {
     const totalIncoming = countIncomingMessages(session);
@@ -362,56 +437,73 @@ export function PharmacistChatDesk({
     [readCountsById]
   );
 
-  const loadConsultations = useCallback(async (silent = false) => {
-    if (!activeBranch) return;
-    if (!silent) setLoading(true);
-    try {
-      const res = await fetch(
-        `/api/consultations?branchId=${encodeURIComponent(activeBranch.id)}`,
-        { cache: "no-store" }
-      );
-      if (!res.ok) return;
-      const data = await res.json();
-      const list: ConsultationDTO[] = data.consultations || [];
-      setConsultations(list);
+  const loadConsultations = useCallback(
+    async (silent = false) => {
+      if (!activeBranch?.id) return;
+      const targetBranchId = activeBranch.id;
+      const seq = ++loadSeqRef.current;
+      if (!silent) setLoading(true);
+      try {
+        const res = await fetch(
+          `/api/consultations?branchId=${encodeURIComponent(targetBranchId)}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (seq !== loadSeqRef.current) return;
+        const list: ConsultationDTO[] = data.consultations || [];
+        applyConsultationList(targetBranchId, list, true);
+      } catch {
+        // Abaikan error jaringan/HMR sementara agar polling 10 detik tidak memicu runtime error
+      } finally {
+        if (!silent && seq === loadSeqRef.current) setLoading(false);
+      }
+    },
+    [activeBranch?.id, applyConsultationList]
+  );
 
-      const activeOnly = list.filter((c) => !isArchivedSession(c));
-      const rxList = activeOnly.filter(isPrescriptionSession);
-      const consultList = activeOnly.filter(
-        (c) => !isPrescriptionSession(c) && hasRealConversation(c)
-      );
-      onCountsChange?.({
-        consultation: consultList.length,
-        prescription: rxList.length,
-      });
-
-      const pendingCount = activeOnly.filter(
-        (c) =>
-          c.mode === "pharmacist_live" ||
-          c.prescriptionStatus === "PENDING_APPROVAL" ||
-          c.prescriptionStatus === "pending" ||
-          c.prescriptionStatus === "NEED_DISCUSSION"
-      ).length;
-      onPendingCountChange?.(pendingCount);
-    } catch {
-      // Abaikan error jaringan/HMR sementara agar polling 10 detik tidak memicu runtime error
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [activeBranch, onPendingCountChange, onCountsChange]);
-
+  // Hydrate synchronously from SWR cache for instant 0ms display on branch switch/mount
   useEffect(() => {
-    loadConsultations();
-  }, [loadConsultations]);
+    if (!activeBranch?.id) return;
+    const cached = getSwrCache<ConsultationDTO[]>(
+      `consultations:${activeBranch.id}`,
+      { persist: true, maxAgeMs: 5 * 60 * 1000 }
+    );
+    if (cached && cached.length > 0) {
+      setConsultations(cached);
+      emitCounts(cached);
+      void loadConsultations(true);
+    } else {
+      void loadConsultations(false);
+    }
+  }, [activeBranch?.id, emitCounts, loadConsultations]);
+
+  // Cross-tab instant sync between Konsultasi & Persetujuan Resep keep-alive desks
+  useEffect(() => {
+    if (typeof window === "undefined" || !activeBranch?.id) return;
+    const handleSync = (event: Event) => {
+      const customEvent = event as CustomEvent<{
+        branchId: string;
+        list: ConsultationDTO[];
+      }>;
+      if (customEvent.detail?.branchId !== activeBranch.id) return;
+      loadSeqRef.current += 1;
+      setConsultations(customEvent.detail.list);
+      emitCounts(customEvent.detail.list);
+    };
+    window.addEventListener(CONSULTATIONS_UPDATED_EVENT, handleSync);
+    return () =>
+      window.removeEventListener(CONSULTATIONS_UPDATED_EVENT, handleSync);
+  }, [activeBranch?.id, emitCounts]);
 
   // Light 10s polling so new patient messages & Rx uploads appear automatically
   useEffect(() => {
-    if (!activeBranch) return;
+    if (!activeBranch?.id) return;
     const timer = setInterval(() => {
-      loadConsultations(true);
+      void loadConsultations(true);
     }, 10000);
     return () => clearInterval(timer);
-  }, [activeBranch, loadConsultations]);
+  }, [activeBranch?.id, loadConsultations]);
 
   const modeConsultations = consultations.filter((c) =>
     mode === "prescriptions"
@@ -482,10 +574,18 @@ export function PharmacistChatDesk({
   }, [rxTargetBranchId, refreshProducts]);
 
   useEffect(() => {
-    if (rxTargetBranchId) {
+    setBranchRxProducts([]);
+  }, [rxTargetBranchId]);
+
+  useEffect(() => {
+    if (
+      mode === "prescriptions" &&
+      rxTargetBranchId &&
+      products.length === 0
+    ) {
       void loadBranchRxProducts();
     }
-  }, [rxTargetBranchId, loadBranchRxProducts]);
+  }, [mode, rxTargetBranchId, products.length, loadBranchRxProducts]);
 
   useEffect(() => {
     setRxActionError(null);
@@ -600,10 +700,26 @@ export function PharmacistChatDesk({
   };
 
   const handleToggleArchive = async (session: ConsultationDTO) => {
-    if (!canArchive || archivingId) return;
+    if (!canArchive || archivingId || !activeBranch?.id) return;
+    const targetBranchId = activeBranch.id;
     const currentlyArchived = isArchivedSession(session);
     const nextAction = currentlyArchived ? "unarchive" : "archive";
+    const nextStatus = currentlyArchived ? "active" : "archived";
+    const previousList = consultations;
+    const nextList = consultations.map((c) =>
+      c.id === session.id ? { ...c, status: nextStatus } : c
+    );
+
+    // Cancel any in-flight poll response & update UI immediately (0ms)
+    loadSeqRef.current += 1;
     setArchivingId(session.id);
+
+    const remainingInView = visibleConsultations.filter(
+      (c) => c.id !== session.id
+    );
+    applyConsultationList(targetBranchId, nextList, true);
+    setSelectedId(remainingInView[0]?.id ?? null);
+
     try {
       const res = await fetch(`/api/consultations/${session.id}`, {
         method: "PATCH",
@@ -612,6 +728,9 @@ export function PharmacistChatDesk({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        loadSeqRef.current += 1;
+        applyConsultationList(targetBranchId, previousList, true);
+        setSelectedId(session.id);
         showToast(
           data.error ||
             (currentlyArchived
@@ -627,8 +746,10 @@ export function PharmacistChatDesk({
           : "Chat dipindahkan ke Arsip",
         "success"
       );
-      await loadConsultations(true);
     } catch {
+      loadSeqRef.current += 1;
+      applyConsultationList(targetBranchId, previousList, true);
+      setSelectedId(session.id);
       showToast("Gagal menghubungi server. Coba lagi.", "error");
     } finally {
       setArchivingId(null);
@@ -686,42 +807,103 @@ export function PharmacistChatDesk({
 
   const handleApproveAndInjectRx = async () => {
     if (!activeSession || !rxProductId || sending || rxActionLockRef.current) return;
+    const targetBranchId = activeBranch?.id || activeSession.branchId;
+    const targetSessionId = activeSession.id;
+    const resolvedSigna =
+      signaNote.trim() || "3 x sehari 1 tablet sesudah makan";
+    const approvedProductSnap: RecommendedProdSnap | null = selectedRxProduct
+      ? {
+          productId: selectedRxProduct.id,
+          name: selectedRxProduct.name,
+          sellPrice: 0,
+          stockQty: Math.max(0, selectedRxProduct.stockQty - 1),
+        }
+      : null;
+
     rxActionLockRef.current = true;
     setSending(true);
     setRxActionError(null);
     try {
-      const res = await fetch(`/api/consultations/${activeSession.id}`, {
+      const res = await fetch(`/api/consultations/${targetSessionId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "approve_rx",
           productId: rxProductId,
-          signaNote: signaNote.trim() || "3 x sehari 1 tablet sesudah makan",
+          signaNote: resolvedSigna,
           pharmacistNote: pharmacistNote.trim() || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        const returnedTx = data.transaction ?? data.consultation?.transactions?.[0] ?? null;
+        const returnedNote: string =
+          data.consultation?.pharmacistNote ||
+          pharmacistNote.trim() ||
+          (selectedRxProduct
+            ? `Resep disetujui untuk ${selectedRxProduct.name}.`
+            : "Resep telah disetujui Apoteker.");
+        const returnedMessages: MessageDTO[] | undefined = Array.isArray(
+          data.consultation?.messages
+        )
+          ? data.consultation.messages.map((m: MessageDTO) =>
+              m.isRxApproved && !m.recommendedProduct && approvedProductSnap
+                ? { ...m, recommendedProduct: approvedProductSnap }
+                : m
+            )
+          : undefined;
+
+        loadSeqRef.current += 1;
+        const nextList = consultations.map((c) => {
+          if (c.id !== targetSessionId) return c;
+          const fallbackMsg: MessageDTO = {
+            id: `local-approved-${Date.now()}`,
+            sender: "pharmacist",
+            content: returnedNote,
+            isRxApproved: true,
+            signaNote: resolvedSigna,
+            recommendedProduct: approvedProductSnap,
+            createdAt: new Date().toISOString(),
+          };
+          return {
+            ...c,
+            prescriptionStatus: "APPROVED",
+            pharmacistNote: returnedNote,
+            updatedAt: new Date().toISOString(),
+            transactions: returnedTx
+              ? [returnedTx]
+              : c.transactions,
+            messages: returnedMessages
+              ? returnedMessages
+              : [...c.messages, fallbackMsg],
+          };
+        });
+        applyConsultationList(targetBranchId, nextList, true);
+
         setPharmacistNote("");
         setRxActionError(null);
         setRxModalMode(null);
         markSessionRead(activeSession);
-        await Promise.all([loadConsultations(true), loadBranchRxProducts()]);
+        openDetailModal();
+
         if (data.alreadyApproved) {
           showToast(
-            data.transaction?.invoiceNumber
-              ? `Resep ini sudah disetujui sebelumnya (${data.transaction.invoiceNumber}).`
+            returnedTx?.invoiceNumber
+              ? `Resep ini sudah disetujui sebelumnya (${returnedTx.invoiceNumber}).`
               : "Resep ini sudah disetujui sebelumnya.",
             "info"
           );
         } else {
           showToast(
-            data.transaction?.invoiceNumber
-              ? `Resep disetujui! Pesanan ${data.transaction.invoiceNumber} masuk ke Antrean Obat.`
+            returnedTx?.invoiceNumber
+              ? `Resep disetujui! Pesanan ${returnedTx.invoiceNumber} masuk ke Antrean Obat.`
               : "Resep disetujui dan masuk ke antrean apotek.",
             "success"
           );
         }
+
+        void loadConsultations(true);
+        void loadBranchRxProducts();
       } else {
         const errMsg = data.error || "Gagal menyetujui resep";
         setRxActionError(errMsg);
@@ -739,10 +921,12 @@ export function PharmacistChatDesk({
 
   const handleRequestDiscussion = async () => {
     if (!activeSession || sending) return;
+    const targetBranchId = activeBranch?.id || activeSession.branchId;
+    const targetSessionId = activeSession.id;
     setSending(true);
     setRxActionError(null);
     try {
-      const res = await fetch(`/api/consultations/${activeSession.id}`, {
+      const res = await fetch(`/api/consultations/${targetSessionId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -752,12 +936,28 @@ export function PharmacistChatDesk({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        loadSeqRef.current += 1;
+        const nextList = consultations.map((c) => {
+          if (c.id !== targetSessionId) return c;
+          return {
+            ...c,
+            prescriptionStatus: "NEED_DISCUSSION",
+            pharmacistNote:
+              data.consultation?.pharmacistNote ??
+              (pharmacistNote.trim() || c.pharmacistNote),
+            updatedAt: new Date().toISOString(),
+            messages: Array.isArray(data.consultation?.messages)
+              ? data.consultation.messages
+              : c.messages,
+          };
+        });
+        applyConsultationList(targetBranchId, nextList, true);
         setPharmacistNote("");
         setRxActionError(null);
         setRxModalMode(null);
         markSessionRead(activeSession);
-        await loadConsultations(true);
         showToast("Status diubah ke Perlu Diskusi dan pesan klarifikasi terkirim.", "info");
+        void loadConsultations(true);
       } else {
         const errMsg = data.error || "Gagal mengirim permintaan diskusi";
         setRxActionError(errMsg);
@@ -774,10 +974,12 @@ export function PharmacistChatDesk({
 
   const handleRejectRx = async () => {
     if (!activeSession || sending) return;
+    const targetBranchId = activeBranch?.id || activeSession.branchId;
+    const targetSessionId = activeSession.id;
     setSending(true);
     setRxActionError(null);
     try {
-      const res = await fetch(`/api/consultations/${activeSession.id}`, {
+      const res = await fetch(`/api/consultations/${targetSessionId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -787,12 +989,28 @@ export function PharmacistChatDesk({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        loadSeqRef.current += 1;
+        const nextList = consultations.map((c) => {
+          if (c.id !== targetSessionId) return c;
+          return {
+            ...c,
+            prescriptionStatus: "REJECTED",
+            pharmacistNote:
+              data.consultation?.pharmacistNote ??
+              (pharmacistNote.trim() || c.pharmacistNote),
+            updatedAt: new Date().toISOString(),
+            messages: Array.isArray(data.consultation?.messages)
+              ? data.consultation.messages
+              : c.messages,
+          };
+        });
+        applyConsultationList(targetBranchId, nextList, true);
         setPharmacistNote("");
         setRxActionError(null);
         setRxModalMode(null);
         markSessionRead(activeSession);
-        await loadConsultations(true);
         showToast("Resep ditolak dan notifikasi dikirim ke pasien.", "info");
+        void loadConsultations(true);
       } else {
         const errMsg = data.error || "Gagal menolak resep";
         setRxActionError(errMsg);
@@ -817,6 +1035,28 @@ export function PharmacistChatDesk({
     ? activeSession.messages.find((m) => m.isRxApproved)
     : undefined;
   const linkedTx = activeSession?.transactions?.[0] ?? null;
+  const effectiveDelivery = (
+    linkedTx?.deliveryMethod ||
+    activeSession?.deliveryMethod ||
+    "PICKUP"
+  ).toUpperCase();
+  const effectivePayment = (
+    linkedTx?.paymentMethod ||
+    activeSession?.paymentMethod ||
+    "QRIS"
+  ).toUpperCase();
+  const effectiveAddress =
+    linkedTx?.shippingAddress || activeSession?.shippingAddress || null;
+  const effectiveShippingFee =
+    linkedTx?.shippingFee ?? activeSession?.shippingFee ?? 0;
+  const effectiveBranchName =
+    activeSession?.branch?.shortName || activeBranch?.shortName || "Apotek HopeCare";
+  const rxStatusMeta = activeSession
+    ? getPrescriptionStatusMeta(activeSession.prescriptionStatus)
+    : null;
+  const pharmacistNoteLines = activeSession?.pharmacistNote
+    ? formatPharmacistNoteLines(activeSession.pharmacistNote)
+    : [];
 
   // Exclude AI bot messages & deduplicate consecutive identical system handover messages
   const dedupedMessages = activeSession
@@ -1002,13 +1242,7 @@ export function PharmacistChatDesk({
             </span>
           </div>
         ) : (
-          <motion.div
-            key={`${mode}-${activeSession.id}`}
-            initial={{ opacity: 0.92, y: 3 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.09, ease: IOS_EASE }}
-            className="flex-1 flex flex-col min-h-0 overflow-hidden"
-          >
+          <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
             {/* HEADER SESI PASIEN (Paling Atas di Kedua Mode) */}
             <div className="px-3.5 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2.5 sm:gap-3 bg-white shrink-0">
               <div className="flex items-center gap-3 min-w-0">
@@ -1422,7 +1656,7 @@ export function PharmacistChatDesk({
                 </span>
               </div>
             )}
-          </motion.div>
+          </div>
         )}
       </div>
 
@@ -1534,17 +1768,29 @@ export function PharmacistChatDesk({
                     </div>
                   )}
 
-                  <div className="pt-2.5 border-t border-slate-200/80 flex flex-wrap items-center gap-2 text-[11px]">
-                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 font-semibold text-slate-800">
-                      {activeSession.deliveryMethod === "GOSEND" ? "GoSend" : "Pick Up"}
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 font-semibold text-slate-800">
-                      {activeSession.paymentMethod === "CASH" ? "Cash / Tunai" : "QRIS"}
-                    </span>
-                    {activeSession.deliveryMethod === "GOSEND" && activeSession.shippingAddress && (
-                      <span className="text-slate-600 block w-full">
-                        Alamat GoSend: <strong>{activeSession.shippingAddress}</strong>
+                  <div className="pt-2.5 border-t border-slate-200/80 space-y-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border border-slate-200 font-semibold text-slate-800">
+                        {effectiveDelivery === "GOSEND" ? (
+                          <Truck className="w-3 h-3 text-[#0B57D0]" />
+                        ) : (
+                          <Store className="w-3 h-3 text-[#0B57D0]" />
+                        )}
+                        <span>
+                          {effectiveDelivery === "GOSEND"
+                            ? "GoSend — Kirim ke Alamat"
+                            : "Pick Up — Ambil di Apotek"}
+                        </span>
                       </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 font-semibold text-slate-800">
+                        {effectivePayment === "CASH" ? "Cash / Tunai" : "QRIS"}
+                      </span>
+                    </div>
+                    {effectiveDelivery === "GOSEND" && effectiveAddress && (
+                      <div className="flex items-start gap-1.5 rounded-lg bg-white border border-slate-200/80 px-2.5 py-1.5 text-slate-600">
+                        <MapPin className="w-3.5 h-3.5 text-[#0B57D0] shrink-0 mt-0.5" />
+                        <span className="leading-relaxed">{effectiveAddress}</span>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -2139,6 +2385,45 @@ export function PharmacistChatDesk({
               {/* Kolom Kanan: Ringkasan Resep Lengkap (TANPA harga/price) */}
               <div className="md:col-span-5">
                 <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3.5 text-xs">
+                  {/* Status Approval Banner */}
+                  {rxStatusMeta && (
+                    <div
+                      className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 ${
+                        rxStatusMeta.status === "APPROVED"
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          : rxStatusMeta.status === "REJECTED"
+                          ? "bg-rose-50 border-rose-200 text-rose-800"
+                          : "bg-amber-50 border-amber-200 text-amber-800"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {rxStatusMeta.status === "APPROVED" ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        ) : rxStatusMeta.status === "REJECTED" ? (
+                          <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                        ) : rxStatusMeta.status === "NEED_DISCUSSION" ? (
+                          <MessageCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                        ) : (
+                          <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                        )}
+                        <span className="font-semibold text-xs truncate">
+                          {rxStatusMeta.status === "APPROVED"
+                            ? "Resep Disetujui (Approved)"
+                            : rxStatusMeta.status === "REJECTED"
+                            ? "Resep Ditolak"
+                            : rxStatusMeta.status === "NEED_DISCUSSION"
+                            ? "Perlu Diskusi dengan Pasien"
+                            : "Menunggu Persetujuan Apoteker"}
+                        </span>
+                      </div>
+                      {linkedTx && rxStatusMeta.status === "APPROVED" && (
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 font-mono text-[10px] font-semibold text-emerald-800 shrink-0">
+                          {linkedTx.invoiceNumber}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   <div>
                     <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
                       Pasien &amp; Pengajuan
@@ -2207,34 +2492,79 @@ export function PharmacistChatDesk({
                     </div>
                   )}
 
-                  {activeSession.pharmacistNote && (
+                  {pharmacistNoteLines.length > 0 && (
                     <div className="pt-3 border-t border-slate-100">
                       <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
                         Catatan Apoteker
                       </span>
-                      <p className="mt-1 text-slate-700 leading-relaxed bg-blue-50/60 border border-blue-100 rounded-lg px-2.5 py-1.5">
-                        {activeSession.pharmacistNote}
-                      </p>
+                      <div className="mt-1.5 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 space-y-1 text-slate-700 leading-relaxed">
+                        {pharmacistNoteLines.map((line, i) => (
+                          <p
+                            key={`${i}-${line.slice(0, 12)}`}
+                            className={
+                              i === 0 && pharmacistNoteLines.length > 1
+                                ? "font-semibold text-slate-900"
+                                : "text-slate-700"
+                            }
+                          >
+                            {line}
+                          </p>
+                        ))}
+                      </div>
                     </div>
                   )}
 
-                  <div className="pt-3 border-t border-slate-100">
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
                     <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
                       Pengambilan &amp; Pembayaran
                     </span>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      <span className="px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-slate-200 font-semibold text-slate-800">
-                        {activeSession.deliveryMethod === "GOSEND" ? "GoSend" : "Pick Up"}
-                      </span>
-                      <span className="px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-slate-200 font-semibold text-slate-800">
-                        {activeSession.paymentMethod === "CASH" ? "Cash / Tunai" : "QRIS"}
+                    <div className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 px-3 py-2 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0">
+                          {effectiveDelivery === "GOSEND" ? (
+                            <Truck className="w-3.5 h-3.5 text-[#0B57D0] shrink-0 mt-0.5" />
+                          ) : (
+                            <Store className="w-3.5 h-3.5 text-[#0B57D0] shrink-0 mt-0.5" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 leading-snug">
+                              {effectiveDelivery === "GOSEND"
+                                ? "GoSend — Kirim ke Alamat"
+                                : "Pick Up — Ambil di Apotek"}
+                            </p>
+                            {effectiveDelivery === "PICKUP" && (
+                              <p className="text-[11px] text-slate-500 truncate">
+                                Cabang {effectiveBranchName}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        {effectiveDelivery === "GOSEND" && effectiveShippingFee > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-100 text-[10px] font-semibold text-[#0B57D0] tabular-nums shrink-0">
+                            {formatIDR(effectiveShippingFee)}
+                          </span>
+                        )}
+                      </div>
+                      {effectiveDelivery === "GOSEND" && effectiveAddress && (
+                        <div className="pt-1.5 border-t border-slate-200/70 flex items-start gap-1.5 text-[11px] text-slate-600">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                              Alamat Pengiriman
+                            </span>
+                            <p className="text-slate-700 leading-relaxed">
+                              {effectiveAddress}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="text-[11px] text-slate-500">Pembayaran</span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#F8FAFC] border border-slate-200 font-semibold text-slate-800 text-[11px]">
+                        {effectivePayment === "CASH" ? "Cash / Tunai" : "QRIS"}
                       </span>
                     </div>
-                    {activeSession.deliveryMethod === "GOSEND" && activeSession.shippingAddress && (
-                      <p className="text-slate-600 mt-2 leading-relaxed">
-                        {activeSession.shippingAddress}
-                      </p>
-                    )}
                   </div>
 
                   {linkedTx && (
@@ -2258,27 +2588,61 @@ export function PharmacistChatDesk({
             </div>
 
             {/* Footer Modal */}
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDetailModalOpen(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
-              >
-                Tutup
-              </button>
-              {isPharmacist && activeSession.prescriptionStatus !== "APPROVED" && (
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                {isPharmacist && activeSession.prescriptionStatus === "APPROVED" && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Disetujui</span>
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center justify-end gap-2 flex-wrap">
                 <button
                   type="button"
-                  onClick={() => {
-                    setDetailModalOpen(false);
-                    setRxModalMode("approve");
-                  }}
-                  className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  onClick={() => setDetailModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Tindak Lanjuti Resep</span>
+                  Tutup
                 </button>
-              )}
+                {isPharmacist && activeSession.prescriptionStatus !== "APPROVED" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailModalOpen(false);
+                        setRxModalMode("reject");
+                      }}
+                      className="px-3.5 py-2 rounded-xl border border-red-200 bg-red-50/40 hover:bg-red-100/70 text-red-600 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Tolak</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailModalOpen(false);
+                        setRxModalMode("discuss");
+                      }}
+                      className="px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50/40 hover:bg-amber-100/70 text-amber-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Perlu Diskusi</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailModalOpen(false);
+                        setRxModalMode("approve");
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Setujui (Approve)</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </motion.div>
         </motion.div>

@@ -618,6 +618,12 @@ export function PrescriptionChatPageView() {
                                 : "QRIS"}
                             </span>
                           </div>
+                          {activeSession.deliveryMethod === "GOSEND" &&
+                            activeSession.shippingAddress && (
+                              <p className="text-[11px] text-[#475569] mt-1 line-clamp-2 leading-snug">
+                                Alamat GoSend: {activeSession.shippingAddress}
+                              </p>
+                            )}
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">

@@ -14,17 +14,21 @@ function resolveDatasourceUrl(): string | undefined {
     const isSupabasePooler = parsed.hostname.includes("pooler.supabase.com");
 
     if (isSupabasePooler) {
-      if (
-        (parsed.port === "6543" || !parsed.port) &&
-        !parsed.searchParams.has("pgbouncer")
-      ) {
+      const isTransactionPooler = parsed.port === "6543" || !parsed.port;
+      if (isTransactionPooler && !parsed.searchParams.has("pgbouncer")) {
         parsed.searchParams.set("pgbouncer", "true");
       }
       if (
         process.env.NODE_ENV === "production" &&
         !parsed.searchParams.has("connection_limit")
       ) {
-        parsed.searchParams.set("connection_limit", "1");
+        parsed.searchParams.set(
+          "connection_limit",
+          isTransactionPooler ? "5" : "2"
+        );
+      }
+      if (!parsed.searchParams.has("pool_timeout")) {
+        parsed.searchParams.set("pool_timeout", "20");
       }
       if (!parsed.searchParams.has("sslmode")) {
         parsed.searchParams.set("sslmode", "require");

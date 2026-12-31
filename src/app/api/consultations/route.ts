@@ -20,6 +20,28 @@ const createConsultationSchema = z.object({
   paymentMethod: z.enum(["QRIS", "CASH"]).default("QRIS"),
 });
 
+function isTransientDbError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: string; message?: string };
+  if (
+    e.code === "P1001" ||
+    e.code === "P1002" ||
+    e.code === "P1008" ||
+    e.code === "P1017" ||
+    e.code === "P2024"
+  ) {
+    return true;
+  }
+  const msg = (e.message || "").toLowerCase();
+  return (
+    msg.includes("can't reach database") ||
+    msg.includes("timed out fetching a new connection") ||
+    msg.includes("closed the connection") ||
+    msg.includes("econnreset") ||
+    msg.includes("prepared statement")
+  );
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { session, errorResponse } = await requireRoles([
@@ -57,66 +79,6 @@ export async function GET(request: NextRequest) {
 
     if (mode && mode !== "all") where.mode = mode;
 
-    const consultations = await prisma.consultation.findMany({
-      where,
-      include: {
-        customer: {
-          select: {
-            avatarUrl: true,
-          },
-        },
-        branch: {
-          select: {
-            id: true,
-            code: true,
-            shortName: true,
-            pharmacistName: true,
-            sipaNumber: true,
-            isCurrentlyOpen: true,
-            openTime: true,
-            closeTime: true,
-          },
-        },
-        messages: {
-          orderBy: { createdAt: "asc" },
-          include: {
-            recommendationItems: {
-              include: { product: true },
-            },
-          },
-        },
-        transactions: {
-          where: { status: { not: "cancelled" } },
-          select: {
-            id: true,
-            invoiceNumber: true,
-            status: true,
-            totalSales: true,
-            deliveryMethod: true,
-            paymentMethod: true,
-          },
-          orderBy: { createdAt: "desc" },
-          take: 1,
-        },
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 100,
-    });
-
-    // Hydrate recommended product snapshots for messages (without leaking buyPriceHpp)
-    const productIds = new Set<string>();
-    for (const c of consultations) {
-      for (const m of c.messages) {
-        if (m.recommendedProductId) productIds.add(m.recommendedProductId);
-        for (const item of m.recommendationItems) {
-          productIds.add(item.productId);
-        }
-      }
-      for (const pid of parseJsonArray<string>(c.recommendedProductIds)) {
-        productIds.add(pid);
-      }
-    }
-
     const effectiveBranchFilter =
       session.role === "pharmacist"
         ? session.branchId
@@ -124,16 +86,100 @@ export async function GET(request: NextRequest) {
         ? branchId
         : undefined;
 
-    const inventories =
-      productIds.size > 0
-        ? await prisma.branchInventory.findMany({
-            where: {
-              productId: { in: Array.from(productIds) },
-              ...(effectiveBranchFilter ? { branchId: effectiveBranchFilter } : {}),
+    const queryData = async () => {
+      const list = await prisma.consultation.findMany({
+        where,
+        include: {
+          customer: {
+            select: {
+              avatarUrl: true,
             },
-            include: { product: true },
-          })
-        : [];
+          },
+          branch: {
+            select: {
+              id: true,
+              code: true,
+              shortName: true,
+              pharmacistName: true,
+              sipaNumber: true,
+              isCurrentlyOpen: true,
+              openTime: true,
+              closeTime: true,
+            },
+          },
+          messages: {
+            orderBy: { createdAt: "asc" },
+            include: {
+              recommendationItems: {
+                include: { product: true },
+              },
+            },
+          },
+          transactions: {
+            where: { status: { not: "cancelled" } },
+            select: {
+              id: true,
+              invoiceNumber: true,
+              status: true,
+              totalSales: true,
+              deliveryMethod: true,
+              paymentMethod: true,
+            },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+          },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: session.role === "customer" ? 50 : 100,
+      });
+
+      const productIds = new Set<string>();
+      for (const c of list) {
+        for (const m of c.messages) {
+          if (m.recommendedProductId) productIds.add(m.recommendedProductId);
+          for (const item of m.recommendationItems) {
+            productIds.add(item.productId);
+          }
+        }
+        for (const pid of parseJsonArray<string>(c.recommendedProductIds)) {
+          productIds.add(pid);
+        }
+      }
+
+      const invs =
+        productIds.size > 0
+          ? await prisma.branchInventory.findMany({
+              where: {
+                productId: { in: Array.from(productIds) },
+                ...(effectiveBranchFilter ? { branchId: effectiveBranchFilter } : {}),
+              },
+              include: { product: true },
+            })
+          : [];
+
+      return { list, invs };
+    };
+
+    let consultations;
+    let inventories;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        const res = await queryData();
+        consultations = res.list;
+        inventories = res.invs;
+        break;
+      } catch (dbErr) {
+        if (attempt === 1 && isTransientDbError(dbErr)) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          continue;
+        }
+        throw dbErr;
+      }
+    }
+
+    if (!consultations || !inventories) {
+      throw new Error("Gagal memuat data konsultasi");
+    }
 
     const invKeyMap = new Map(
       inventories.map((inv) => [`${inv.branchId}:${inv.productId}`, inv])
@@ -193,9 +239,20 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ consultations: enriched });
   } catch (error) {
-    console.error("GET /api/consultations error:", error);
+    const errObj =
+      error && typeof error === "object"
+        ? (error as { name?: string; code?: string; message?: string })
+        : {};
+    console.error("GET /api/consultations error:", {
+      name: errObj.name || "Error",
+      code: errObj.code || undefined,
+      message: errObj.message || String(error),
+    });
     return NextResponse.json(
-      { error: "Gagal memuat daftar konsultasi" },
+      {
+        error: "Gagal memuat daftar konsultasi",
+        code: errObj.code || errObj.name || "DB_ERROR",
+      },
       { status: 500 }
     );
   }

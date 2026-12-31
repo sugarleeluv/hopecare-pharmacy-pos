@@ -110,6 +110,7 @@ export function PrescriptionChatPageView() {
   );
   const [loading, setLoading] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
+  const [accessErrorStatus, setAccessErrorStatus] = useState<number | null>(null);
   const [messageText, setMessageText] = useState("");
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
@@ -127,7 +128,11 @@ export function PrescriptionChatPageView() {
       try {
         const res = await fetch("/api/consultations", { cache: "no-store" });
         if (!res.ok) {
+          if (silent && res.status >= 500) {
+            return;
+          }
           const err = await res.json().catch(() => ({}));
+          setAccessErrorStatus(res.status);
           setAccessError(
             err.error || "Gagal memuat ruang chat apoteker."
           );
@@ -140,6 +145,7 @@ export function PrescriptionChatPageView() {
         if (targetConsultationId) {
           const found = list.find((c) => c.id === targetConsultationId);
           if (!found) {
+            setAccessErrorStatus(404);
             setAccessError(
               "Ruang chat resep tidak ditemukan atau Anda tidak berwenang mengakses sesi ini."
             );
@@ -147,6 +153,7 @@ export function PrescriptionChatPageView() {
             return;
           }
           setAccessError(null);
+          setAccessErrorStatus(null);
           setSelectedId(found.id);
         } else if (targetRxCode) {
           const foundByCode = list.find(
@@ -154,12 +161,16 @@ export function PrescriptionChatPageView() {
           );
           if (foundByCode) {
             setAccessError(null);
+            setAccessErrorStatus(null);
             setSelectedId(foundByCode.id);
           } else if (list.length > 0) {
+            setAccessError(null);
+            setAccessErrorStatus(null);
             setSelectedId((prev) => prev || list[0].id);
           }
         } else {
           setAccessError(null);
+          setAccessErrorStatus(null);
           setSelectedId((prev) => {
             if (prev && list.some((c) => c.id === prev)) return prev;
             const rxFirst = list.find(
@@ -170,7 +181,8 @@ export function PrescriptionChatPageView() {
         }
       } catch {
         if (!silent) {
-          setAccessError("Gagal terhubung ke server.");
+          setAccessErrorStatus(0);
+          setAccessError("Gagal terhubung ke server. Silakan coba lagi.");
         }
       } finally {
         if (!silent) setLoading(false);
@@ -373,6 +385,11 @@ export function PrescriptionChatPageView() {
   }
 
   if (accessError) {
+    const isAuthOrAccessError =
+      accessErrorStatus === 401 ||
+      accessErrorStatus === 403 ||
+      accessErrorStatus === 404;
+
     return (
       <main className="flex-1 bg-[#F4F9FC] py-12 px-4 flex items-center justify-center">
         <div className="max-w-md w-full bg-white rounded-2xl border border-[#FECACA] p-7 text-center space-y-4">
@@ -380,12 +397,27 @@ export function PrescriptionChatPageView() {
             <ShieldAlert className="w-6 h-6" />
           </div>
           <h1 className="text-base font-extrabold text-[#0B2545]">
-            Akses Ruang Chat Dibatasi
+            {isAuthOrAccessError
+              ? "Akses Ruang Chat Dibatasi"
+              : "Gagal Memuat Ruang Chat"}
           </h1>
           <p className="text-xs text-[#475569] leading-relaxed">
             {accessError}
           </p>
-          <div className="flex justify-center gap-2">
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setAccessError(null);
+                setAccessErrorStatus(null);
+                void loadConsultations(false);
+              }}
+            >
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+              Coba Muat Ulang
+            </Button>
             <Button asChild variant="outline" size="sm">
               <Link href="/">Kembali ke Beranda</Link>
             </Button>

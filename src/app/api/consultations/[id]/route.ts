@@ -42,13 +42,6 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { session, errorResponse: authError } = await requireRoles([
-      "customer",
-      "pharmacist",
-      "super_admin",
-    ]);
-    if (authError) return authError;
-
     const { id } = await context.params;
     const body = await request.json();
     const parsed = patchConsultationSchema.safeParse(body);
@@ -59,6 +52,35 @@ export async function PATCH(
         { status: 400 }
       );
     }
+
+    const {
+      action,
+      productId,
+      signaNote,
+      prescriptionImageUrl,
+      prescriptionNotes,
+      pharmacistNote,
+      deliveryMethod,
+      shippingAddress,
+      paymentMethod,
+    } = parsed.data;
+
+    const isClinicalAction =
+      action === "approve_rx" ||
+      action === "request_discussion" ||
+      action === "reject_rx";
+    const isArchiveAction = action === "archive" || action === "unarchive";
+
+    // Authenticate against the exact role pool FIRST so staff actions always read
+    // the staff session cookie even when a customer cookie exists in the same browser
+    const { session, errorResponse: authError } = await requireRoles(
+      isClinicalAction
+        ? ["pharmacist"]
+        : isArchiveAction
+        ? ["pharmacist", "super_admin"]
+        : ["customer", "pharmacist", "super_admin"]
+    );
+    if (authError) return authError;
 
     const consultation = await prisma.consultation.findUnique({
       where: { id },
@@ -87,18 +109,6 @@ export async function PATCH(
       );
     }
 
-    const {
-      action,
-      productId,
-      signaNote,
-      prescriptionImageUrl,
-      prescriptionNotes,
-      pharmacistNote,
-      deliveryMethod,
-      shippingAddress,
-      paymentMethod,
-    } = parsed.data;
-
     if (
       prescriptionImageUrl &&
       !isPrescriptionFileUrl(
@@ -109,30 +119,9 @@ export async function PATCH(
       return NextResponse.json({ error: "Lampiran resep tidak valid." }, { status: 400 });
     }
 
-    let actingStaffId: string | null = null;
-    if (
-      action === "approve_rx" ||
-      action === "request_discussion" ||
-      action === "reject_rx"
-    ) {
-      const { session: staffSession, errorResponse } = await requireRoles([
-        "pharmacist",
-      ]);
-      if (errorResponse) return errorResponse;
-      const branchErr = assertBranchAccess(staffSession, consultation.branchId);
-      if (branchErr) return branchErr;
-      actingStaffId = staffSession.userId;
-    }
+    const actingStaffId: string | null = isClinicalAction ? session.userId : null;
 
-    if (action === "archive" || action === "unarchive") {
-      const { session: staffSession, errorResponse } = await requireRoles([
-        "pharmacist",
-        "super_admin",
-      ]);
-      if (errorResponse) return errorResponse;
-      const branchErr = assertBranchAccess(staffSession, consultation.branchId);
-      if (branchErr) return branchErr;
-
+    if (isArchiveAction) {
       const updated = await prisma.consultation.update({
         where: { id },
         data: { status: action === "archive" ? "archived" : "active" },
@@ -286,6 +275,7 @@ export async function PATCH(
             return {
               consultation: alreadyApproved,
               transaction: alreadyApproved.transactions[0] ?? null,
+              alreadyApproved: true,
             };
           }
 
@@ -568,9 +558,13 @@ export async function PATCH(
   } catch (error) {
     console.error("PATCH /api/consultations/[id] error:", error);
     const msg = error instanceof Error ? error.message : "";
-    if (msg.startsWith("STOCK_ERROR:")) {
+    if (
+      msg.startsWith("STOCK_ERROR:") ||
+      msg.startsWith("PERIOD_CLOSED:") ||
+      msg.startsWith("JOURNAL_")
+    ) {
       return NextResponse.json(
-        { error: msg.replace("STOCK_ERROR:", "") },
+        { error: msg.split(":").slice(1).join(":") },
         { status: 400 }
       );
     }

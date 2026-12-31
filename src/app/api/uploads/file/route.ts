@@ -80,6 +80,23 @@ export async function GET(request: NextRequest) {
           autoRefreshToken: false,
         },
       });
+
+      // Fast path for images: redirect directly to short-lived Supabase Signed URL
+      // so Vercel Serverless Functions never bottleneck or hit the 4.5 MB payload cap
+      if (contentType !== "application/pdf") {
+        const { data: signData, error: signErr } = await supabase.storage
+          .from(BUCKET_NAME)
+          .createSignedUrl(rawPath, 300);
+        if (!signErr && signData?.signedUrl) {
+          return NextResponse.redirect(signData.signedUrl, {
+            status: 302,
+            headers: {
+              "Cache-Control": "private, no-store",
+            },
+          });
+        }
+      }
+
       const { data, error } = await supabase.storage
         .from(BUCKET_NAME)
         .download(rawPath);

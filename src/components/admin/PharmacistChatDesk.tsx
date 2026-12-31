@@ -284,6 +284,7 @@ export function PharmacistChatDesk({
   const [rxModalMode, setRxModalMode] = useState<"all" | "approve" | "discuss" | "reject" | null>(
     null
   );
+  const [rxActionError, setRxActionError] = useState<string | null>(null);
   const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [imageZoom, setImageZoom] = useState(1);
@@ -292,6 +293,8 @@ export function PharmacistChatDesk({
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState(false);
   const [modalImageError, setModalImageError] = useState(false);
+  const [modalImageLoaded, setModalImageLoaded] = useState(false);
+  const [modalImageRetry, setModalImageRetry] = useState(0);
 
   const openDetailModal = useCallback(() => {
     setImageZoom(1);
@@ -485,6 +488,7 @@ export function PharmacistChatDesk({
   }, [rxTargetBranchId, loadBranchRxProducts]);
 
   useEffect(() => {
+    setRxActionError(null);
     if (rxModalMode === "approve" || rxModalMode === "all") {
       void loadBranchRxProducts();
     } else if (!rxModalMode) {
@@ -545,6 +549,8 @@ export function PharmacistChatDesk({
 
   useEffect(() => {
     setModalImageError(false);
+    setModalImageLoaded(false);
+    setModalImageRetry(0);
     setPdfError(false);
     setPdfBlobUrl(null);
     setPdfLoading(false);
@@ -682,6 +688,7 @@ export function PharmacistChatDesk({
     if (!activeSession || !rxProductId || sending || rxActionLockRef.current) return;
     rxActionLockRef.current = true;
     setSending(true);
+    setRxActionError(null);
     try {
       const res = await fetch(`/api/consultations/${activeSession.id}`, {
         method: "PATCH",
@@ -696,18 +703,34 @@ export function PharmacistChatDesk({
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setPharmacistNote("");
+        setRxActionError(null);
         setRxModalMode(null);
         markSessionRead(activeSession);
-        await loadConsultations(true);
-        showToast(
-          data.transaction?.invoiceNumber
-            ? `Resep disetujui! Pesanan ${data.transaction.invoiceNumber} masuk ke Antrean Obat.`
-            : "Resep disetujui dan masuk ke antrean apotek.",
-          "success"
-        );
+        await Promise.all([loadConsultations(true), loadBranchRxProducts()]);
+        if (data.alreadyApproved) {
+          showToast(
+            data.transaction?.invoiceNumber
+              ? `Resep ini sudah disetujui sebelumnya (${data.transaction.invoiceNumber}).`
+              : "Resep ini sudah disetujui sebelumnya.",
+            "info"
+          );
+        } else {
+          showToast(
+            data.transaction?.invoiceNumber
+              ? `Resep disetujui! Pesanan ${data.transaction.invoiceNumber} masuk ke Antrean Obat.`
+              : "Resep disetujui dan masuk ke antrean apotek.",
+            "success"
+          );
+        }
       } else {
-        showToast(data.error || "Gagal menyetujui resep", "error");
+        const errMsg = data.error || "Gagal menyetujui resep";
+        setRxActionError(errMsg);
+        showToast(errMsg, "error");
       }
+    } catch {
+      const errMsg = "Gagal menghubungi server. Periksa koneksi lalu coba lagi.";
+      setRxActionError(errMsg);
+      showToast(errMsg, "error");
     } finally {
       rxActionLockRef.current = false;
       setSending(false);
@@ -717,6 +740,7 @@ export function PharmacistChatDesk({
   const handleRequestDiscussion = async () => {
     if (!activeSession || sending) return;
     setSending(true);
+    setRxActionError(null);
     try {
       const res = await fetch(`/api/consultations/${activeSession.id}`, {
         method: "PATCH",
@@ -726,13 +750,23 @@ export function PharmacistChatDesk({
           pharmacistNote: pharmacistNote.trim() || undefined,
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setPharmacistNote("");
+        setRxActionError(null);
         setRxModalMode(null);
         markSessionRead(activeSession);
         await loadConsultations(true);
         showToast("Status diubah ke Perlu Diskusi dan pesan klarifikasi terkirim.", "info");
+      } else {
+        const errMsg = data.error || "Gagal mengirim permintaan diskusi";
+        setRxActionError(errMsg);
+        showToast(errMsg, "error");
       }
+    } catch {
+      const errMsg = "Gagal menghubungi server. Periksa koneksi lalu coba lagi.";
+      setRxActionError(errMsg);
+      showToast(errMsg, "error");
     } finally {
       setSending(false);
     }
@@ -741,6 +775,7 @@ export function PharmacistChatDesk({
   const handleRejectRx = async () => {
     if (!activeSession || sending) return;
     setSending(true);
+    setRxActionError(null);
     try {
       const res = await fetch(`/api/consultations/${activeSession.id}`, {
         method: "PATCH",
@@ -750,13 +785,23 @@ export function PharmacistChatDesk({
           pharmacistNote: pharmacistNote.trim() || undefined,
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setPharmacistNote("");
+        setRxActionError(null);
         setRxModalMode(null);
         markSessionRead(activeSession);
         await loadConsultations(true);
         showToast("Resep ditolak dan notifikasi dikirim ke pasien.", "info");
+      } else {
+        const errMsg = data.error || "Gagal menolak resep";
+        setRxActionError(errMsg);
+        showToast(errMsg, "error");
       }
+    } catch {
+      const errMsg = "Gagal menghubungi server. Periksa koneksi lalu coba lagi.";
+      setRxActionError(errMsg);
+      showToast(errMsg, "error");
     } finally {
       setSending(false);
     }
@@ -1135,7 +1180,7 @@ export function PharmacistChatDesk({
                               Lihat Detail Resep
                             </button>
                           )}
-                          {isPharmacist && (
+                          {isPharmacist && activeSession.prescriptionStatus !== "APPROVED" && (
                             <button
                               type="button"
                               onClick={() => setRxModalMode("approve")}
@@ -1166,35 +1211,47 @@ export function PharmacistChatDesk({
 
                       {/* 3 Action Buttons: strictly pharmacist only (SoD) */}
                       {isPharmacist ? (
-                        <div className="flex items-center gap-2 flex-wrap pt-0.5">
-                          <button
-                            type="button"
-                            disabled={sending}
-                            onClick={() => setRxModalMode("approve")}
-                            className="bg-[#0B57D0] hover:bg-[#0947AD] text-white px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Setujui (Approve)</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={sending}
-                            onClick={() => setRxModalMode("discuss")}
-                            className="border border-amber-200 text-amber-700 bg-amber-50/40 hover:bg-amber-100/70 px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                            <span>Perlu Diskusi</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={sending}
-                            onClick={() => setRxModalMode("reject")}
-                            className="border border-red-200 text-red-600 bg-red-50/40 hover:bg-red-100/70 px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                            <span>Tolak</span>
-                          </button>
-                        </div>
+                        activeSession.prescriptionStatus === "APPROVED" ? (
+                          <div className="inline-flex items-center gap-2 flex-wrap px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700">
+                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                            <span>Resep Sudah Disetujui</span>
+                            {linkedTx && (
+                              <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 font-mono text-[10px] text-emerald-800">
+                                {linkedTx.invoiceNumber}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                            <button
+                              type="button"
+                              disabled={sending}
+                              onClick={() => setRxModalMode("approve")}
+                              className="bg-[#0B57D0] hover:bg-[#0947AD] text-white px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Setujui (Approve)</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={sending}
+                              onClick={() => setRxModalMode("discuss")}
+                              className="border border-amber-200 text-amber-700 bg-amber-50/40 hover:bg-amber-100/70 px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>Perlu Diskusi</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={sending}
+                              onClick={() => setRxModalMode("reject")}
+                              className="border border-red-200 text-red-600 bg-red-50/40 hover:bg-red-100/70 px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              <span>Tolak</span>
+                            </button>
+                          </div>
+                        )
                       ) : (
                         <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
                           <ShieldCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -1733,6 +1790,15 @@ export function PharmacistChatDesk({
                   className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-900 focus:outline-none focus:border-[#0B57D0]"
                 />
               </div>
+              {rxActionError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-start gap-2 text-xs font-medium"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                  <span>{rxActionError}</span>
+                </div>
+              )}
             </div>
 
             <div className="px-5 py-3.5 border-t border-slate-100 bg-[#F8FAFC] text-xs">
@@ -1744,8 +1810,12 @@ export function PharmacistChatDesk({
                       onClick={handleApproveAndInjectRx}
                       className="py-2.5 px-3 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                     >
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>Setujui (Approve)</span>
+                      {sending ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{sending ? "Menyetujui..." : "Setujui (Approve)"}</span>
                     </button>
                   <button
                     type="button"
@@ -1753,8 +1823,12 @@ export function PharmacistChatDesk({
                     onClick={handleRequestDiscussion}
                     className="py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 font-semibold border border-amber-200 flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                   >
-                    <MessageCircle className="w-4 h-4 shrink-0" />
-                    <span>Perlu Diskusi</span>
+                    {sending ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    ) : (
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{sending ? "Mengirim..." : "Perlu Diskusi"}</span>
                   </button>
                   <button
                     type="button"
@@ -1762,8 +1836,12 @@ export function PharmacistChatDesk({
                     onClick={handleRejectRx}
                     className="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold border border-rose-200 flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                   >
-                    <XCircle className="w-4 h-4 shrink-0" />
-                    <span>Tolak</span>
+                    {sending ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    ) : (
+                      <XCircle className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{sending ? "Mengirim..." : "Tolak"}</span>
                   </button>
                 </div>
               ) : (
@@ -1782,8 +1860,12 @@ export function PharmacistChatDesk({
                       onClick={handleApproveAndInjectRx}
                       className="py-2.5 px-5 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                     >
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>Konfirmasi Approve</span>
+                      {sending ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{sending ? "Menyetujui..." : "Konfirmasi Approve"}</span>
                     </button>
                   )}
                   {rxModalMode === "discuss" && (
@@ -1793,8 +1875,12 @@ export function PharmacistChatDesk({
                       onClick={handleRequestDiscussion}
                       className="py-2.5 px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                     >
-                      <MessageCircle className="w-4 h-4 shrink-0" />
-                      <span>Kirim Permintaan Diskusi</span>
+                      {sending ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      ) : (
+                        <MessageCircle className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{sending ? "Mengirim..." : "Kirim Permintaan Diskusi"}</span>
                     </button>
                   )}
                   {rxModalMode === "reject" && (
@@ -1804,8 +1890,12 @@ export function PharmacistChatDesk({
                       onClick={handleRejectRx}
                       className="py-2.5 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                     >
-                      <XCircle className="w-4 h-4 shrink-0" />
-                      <span>Konfirmasi Tolak</span>
+                      {sending ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      ) : (
+                        <XCircle className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{sending ? "Mengirim..." : "Konfirmasi Tolak"}</span>
                     </button>
                   )}
                 </div>
@@ -1909,26 +1999,68 @@ export function PharmacistChatDesk({
                       )}
                     </div>
                   ) : modalImageError ? (
-                    <div className="w-full h-80 sm:h-96 rounded-xl border border-amber-200 bg-amber-50/50 p-6 flex flex-col items-center justify-center text-center gap-2">
+                    <div className="w-full h-80 sm:h-96 rounded-xl border border-amber-200 bg-amber-50/50 p-6 flex flex-col items-center justify-center text-center gap-3">
                       <AlertCircle className="w-8 h-8 text-amber-500" />
-                      <p className="text-xs font-semibold text-slate-800">
-                        Gambar resep tidak dapat dimuat
-                      </p>
-                      <p className="text-[11px] text-slate-500 max-w-xs leading-relaxed">
-                        File gambar tidak ditemukan atau format tidak didukung. Anda dapat meminta pasien mengirim ulang foto resep yang jelas.
-                      </p>
+                      <div className="space-y-1">
+                        <p className="text-xs font-semibold text-slate-800">
+                          Gambar resep tidak dapat dimuat
+                        </p>
+                        <p className="text-[11px] text-slate-500 max-w-xs leading-relaxed">
+                          Koneksi ke server gambar mungkin terputus sementara atau berkas tidak ditemukan.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap justify-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalImageError(false);
+                            setModalImageLoaded(false);
+                            setModalImageRetry((n) => n + 1);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#0B57D0] hover:bg-[#0947AD] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Coba Muat Ulang</span>
+                        </button>
+                        <a
+                          href={activeSession.prescriptionImageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Buka Tab Baru</span>
+                        </a>
+                      </div>
                     </div>
                   ) : (
                     <div className="flex flex-col gap-2.5">
-                      <div className="h-80 sm:h-96 rounded-xl border border-slate-200 bg-white overflow-auto flex items-center justify-center p-4">
+                      <div className="relative h-80 sm:h-96 rounded-xl border border-slate-200 bg-slate-50/70 overflow-auto flex items-center justify-center p-4">
+                        {!modalImageLoaded && (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 bg-slate-50/90 z-10">
+                            <Loader2 className="w-6 h-6 animate-spin text-[#0B57D0]" />
+                            <span>Memuat foto resep...</span>
+                          </div>
+                        )}
                         <img
-                          src={activeSession.prescriptionImageUrl}
+                          key={`${activeSession.prescriptionImageUrl}-${modalImageRetry}`}
+                          src={
+                            modalImageRetry > 0
+                              ? `${activeSession.prescriptionImageUrl}${activeSession.prescriptionImageUrl.includes("?") ? "&" : "?"}r=${modalImageRetry}`
+                              : activeSession.prescriptionImageUrl
+                          }
                           alt="Foto Resep Pasien"
-                          onError={() => setModalImageError(true)}
+                          onLoad={() => setModalImageLoaded(true)}
+                          onError={() => {
+                            setModalImageLoaded(true);
+                            setModalImageError(true);
+                          }}
                           style={{
                             transform: `scale(${imageZoom}) rotate(${imageRotation}deg)`,
                           }}
-                          className="max-h-full max-w-full object-contain transition-transform duration-150 origin-center"
+                          className={`w-full h-full object-contain transition-all duration-150 origin-center ${
+                            modalImageLoaded ? "opacity-100" : "opacity-0"
+                          }`}
                         />
                       </div>
 

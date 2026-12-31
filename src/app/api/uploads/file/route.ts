@@ -2,10 +2,28 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { readFile, unlink } from "fs/promises";
 import path from "path";
-import { requireRoles } from "@/lib/auth";
-import { isStaffRole } from "@/lib/session-token";
+import { getAuthenticatedUser } from "@/lib/auth";
 
 const BUCKET_NAME = "prescriptions";
+
+async function resolveUploadSession(
+  allowedStaffRoles: Array<"pharmacist" | "super_admin">
+): Promise<{ userId: string; role: string; isStaff: boolean } | null> {
+  const staffUser = await getAuthenticatedUser("staff");
+  if (
+    staffUser &&
+    allowedStaffRoles.includes(staffUser.role as "pharmacist" | "super_admin")
+  ) {
+    return { userId: staffUser.id, role: staffUser.role, isStaff: true };
+  }
+
+  const customerUser = await getAuthenticatedUser("customer");
+  if (customerUser && customerUser.role === "customer") {
+    return { userId: customerUser.id, role: customerUser.role, isStaff: false };
+  }
+
+  return null;
+}
 
 function getMimeFromPath(filePath: string): string {
   const ext = filePath.split(".").pop()?.toLowerCase();
@@ -17,12 +35,13 @@ function getMimeFromPath(filePath: string): string {
 
 export async function GET(request: NextRequest) {
   try {
-    const { session, errorResponse } = await requireRoles([
-      "customer",
-      "pharmacist",
-      "super_admin",
-    ]);
-    if (errorResponse) return errorResponse;
+    const actor = await resolveUploadSession(["pharmacist", "super_admin"]);
+    if (!actor) {
+      return NextResponse.json(
+        { error: "Autentikasi diperlukan. Silakan login terlebih dahulu." },
+        { status: 401 }
+      );
+    }
 
     const rawPath = request.nextUrl.searchParams.get("path")?.trim() ?? "";
     if (
@@ -40,7 +59,7 @@ export async function GET(request: NextRequest) {
     // Ownership guard: customers can only read files uploaded under their own userId prefix
     const segments = rawPath.split("/");
     const ownerPrefix = segments.length >= 3 ? segments[1] : null;
-    if (!isStaffRole(session.role) && ownerPrefix !== session.userId) {
+    if (!actor.isStaff && ownerPrefix !== actor.userId) {
       return NextResponse.json(
         { error: "Akses ditolak untuk dokumen resep ini." },
         { status: 403 }
@@ -110,11 +129,13 @@ export async function GET(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const { session, errorResponse } = await requireRoles([
-      "customer",
-      "super_admin",
-    ]);
-    if (errorResponse) return errorResponse;
+    const actor = await resolveUploadSession(["super_admin"]);
+    if (!actor) {
+      return NextResponse.json(
+        { error: "Autentikasi diperlukan. Silakan login terlebih dahulu." },
+        { status: 401 }
+      );
+    }
 
     const rawPath = request.nextUrl.searchParams.get("path")?.trim() ?? "";
     if (
@@ -128,7 +149,7 @@ export async function DELETE(request: NextRequest) {
 
     const segments = rawPath.split("/");
     const ownerPrefix = segments.length >= 3 ? segments[1] : null;
-    if (!isStaffRole(session.role) && ownerPrefix !== session.userId) {
+    if (!actor.isStaff && ownerPrefix !== actor.userId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
